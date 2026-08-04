@@ -2,6 +2,6 @@
 - name: Install grub for BIOS
   ansible.builtin.command:
     cmd: '{{ grub_bios_install_command }}'
-  register: grub_bios_install_result
-  changed_when: grub_bios_install_result.rc == 0
+  register: _grub_bios_install
+  changed_when: _grub_bios_install.rc == 0
   notify: Regenerate GRUB config

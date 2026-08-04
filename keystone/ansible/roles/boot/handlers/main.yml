@@ -2,5 +2,5 @@
 - name: Regenerate GRUB config
   ansible.builtin.command:
     cmd: '{{ grub_mkconfig_command }}'
-  register: grub_mkconfig_result
-  changed_when: grub_mkconfig_result.rc == 0
+  register: _grub_mkconfig
+  changed_when: _grub_mkconfig.rc == 0
