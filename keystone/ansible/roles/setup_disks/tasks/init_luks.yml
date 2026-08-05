@@ -1,5 +1,5 @@
 ---
-- name: Create and open the LUKS container
+- name: Create and open the LUKS containers
   community.crypto.luks_device:
     device: '{{ item.device }}'
     state: opened
