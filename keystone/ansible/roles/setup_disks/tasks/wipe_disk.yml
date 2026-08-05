@@ -38,14 +38,15 @@
   loop: "{{ _mapping_status.results }}"
   when:
     - item.skipped is not defined
-    - disk in item.stdout
+    - disk in item.stdout  # Only close containers of the target disk
 
 - name: Wipe filesystem and LUKS signatures from all partitions
   ansible.builtin.command: "wipefs --all --force {{ item.device }}"
   loop: "{{ keystone.partition_plan }}"
   register: _wipefs_part
   changed_when: _wipefs_part.stdout | length > 0
-  failed_when: false  # This task will fail in fresh disks (non-partitioned)
+  # Ignore errors in fresh install where no partitions exist yet
+  failed_when: _wipefs_part.rc != 0 and 'No such file or directory' not in _wipefs_part.stderr
 
 - name: Wipe all filesystem and LUKS signatures from the disk
   ansible.builtin.command: "wipefs --all --force {{ disk }}"
