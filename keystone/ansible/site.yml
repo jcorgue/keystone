@@ -12,12 +12,16 @@
         name: systemd-timesyncd
         state: started
   roles:
-    - setup_disks
-    - base_system
+    - role: setup_disks
+      tags: [setup_disks, destructive, base_only]
+    - role: base_system
+      tags: [base_system, base_only]
 
 - name: Configure boot and desktop desktop environment
   hosts:
     - arch_chroot
   roles:
-    - boot
-    # - desktop_environment
+    - role: boot
+      tags: [boot, chroot_only]
+    # - role: desktop_environment
+    #   tags: [desktop_environment, chroot_only]
