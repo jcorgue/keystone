@@ -32,3 +32,12 @@ _mkinitcpio_cmd: '{{ chroot_command }} mkinitcpio -P'
 _luks_keyfile_size: 512B
 _luks_keystore_path: '{{ system_root }}/etc/cryptsetup-keys.d'
 _luks_keyfile_path: '{{ system_root }}/etc/cryptsetup-keys.d/non-root.key'
+
+_default_user_groups:
+  - wheel
+  - network
+  - audio
+  - video
+  - storage
+  - power
+  - users
