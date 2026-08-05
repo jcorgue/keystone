@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Script to run a headless virtual machine for testing purposes
 
+set -euo pipefail
+
 # Paths
 TEST_ENV_DIR="${PWD}/.test_environment"
 VDA="${TEST_ENV_DIR}/arch.qcow2"
@@ -15,35 +17,54 @@ BIOS_FIRMWARE_FILE="/usr/share/qemu/bios-256k.bin"
 # Machine specs
 CORES=4
 MEM="8G"
-BOOT_TYPE="c"
+BOOT_TYPE="c"                    # internal qemu -boot order value ('c'=disk, 'd'=cdrom)
 DEFAULT_VDA_SIZE="40G"
 VDA_SIZE="${DEFAULT_VDA_SIZE}"
-BOOT_MODE="bios"  # BIOS is the default boot mode
+BOOT_MODE="bios"                 # BIOS is the default boot mode
+BOOT_MODE_EXPLICIT=0             # tracks whether --uefi/--bios was passed, to catch conflicts
+RESET_DISK=0
 
 usage() {
-  echo -e "usage: $0 [-r] [-b boot_type] [-s size] [-e|-m] [-h]"
-  echo -e "\t-r\t\t Delete the virtual disk and recreate it."
-  echo -e "\t-b BOOT_TYPE\t Set boot type ('d' for CD, 'c' for disk). Default is disk (c)."
-  echo -e "\t-s DISK_SIZE\t Set the virtual disk size (e.g. 60G). Default is ${DEFAULT_VDA_SIZE}."
-  echo -e "\t-e\t\t Set the boot mode to UEFI."
-  echo -e "\t-m\t\t Set the boot mode to BIOS."
-  echo -e "\t-h\t\t Display this help message."
+  cat <<EOF
+usage: $0 [--reset-disk] [--from cd|disk] [--disk-size SIZE] [--uefi|--bios] [--help]
+
+  --reset-disk           Delete the virtual disk and recreate it.
+  --from cd|disk         Boot from 'cd' (the ISO) or 'disk' (the qcow2 image). Default is disk.
+  --disk-size SIZE       Set the virtual disk size (e.g. 60G). Default is ${DEFAULT_VDA_SIZE}.
+  --uefi                 Set the boot mode to UEFI.
+  --bios                 Set the boot mode to BIOS.
+  --help                 Display this help message.
+EOF
   exit 0
 }
 
-validate_boot_type() {
-  if [[ ! "$1" =~ ^(d|c)$ ]]; then
-    echo "error: invalid boot type '$1'. valid options are 'd' (cdrom) or 'c' (disk)."
-    exit 1
-  fi
+resolve_boot_type() {
+# Translates the user-facing --from value into the letter qemu's -boot order expects.
+  case "$1" in
+    cd)   echo "d" ;;
+    disk) echo "c" ;;
+    *)
+      echo "error: invalid --from value '$1'. valid options are 'cd' or 'disk'." >&2
+      exit 1
+      ;;
+  esac
 }
 
 validate_disk_size() {
   # Accepts formats like 40, 500M, 60G, 2T (case-insensitive for the unit)
   if [[ ! "$1" =~ ^[1-9][0-9]*[kKmMgGtT]?$ ]]; then
-    echo "error: invalid disk size '$1'. format should be a number followed by an optional unit (e.g. 40G, 500M)."
+    echo "error: invalid disk size '$1'. format should be a number followed by an optional unit (e.g. 40G, 500M)." >&2
     exit 1
   fi
+}
+
+set_boot_mode() {
+  if [[ "${BOOT_MODE_EXPLICIT}" -eq 1 && "${BOOT_MODE}" != "$1" ]]; then
+    echo "error: --uefi and --bios are mutually exclusive." >&2
+    exit 1
+  fi
+  BOOT_MODE="$1"
+  BOOT_MODE_EXPLICIT=1
 }
 
 reset_vm() {
@@ -51,39 +72,51 @@ reset_vm() {
     kill -TERM "${pid}" >/dev/null 2>&1
     wait "${pid}" 2>/dev/null
   fi
-
   rm -f "${VDA}"
   rm -f "${UEFI_FIRMWARE_VARS}"
 }
 
-main() {
-  while getopts "rmeb:s:h" opt; do
-    case "${opt}" in
-      r)
-        reset_vm
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --reset-disk)
+        RESET_DISK=1
+        shift
         ;;
-      b)
-        BOOT_TYPE="${OPTARG}"
-        validate_boot_type "${BOOT_TYPE}"
+      --from)
+        [[ $# -ge 2 ]] || { echo "error: --from requires a value ('cd' or 'disk')." >&2; exit 1; }
+        BOOT_TYPE="$(resolve_boot_type "$2")"
+        shift 2
         ;;
-      s)
-        VDA_SIZE="${OPTARG}"
+      --disk-size)
+        [[ $# -ge 2 ]] || { echo "error: --disk-size requires a value (e.g. 60G)." >&2; exit 1; }
+        VDA_SIZE="$2"
         validate_disk_size "${VDA_SIZE}"
+        shift 2
         ;;
-      e)
-        BOOT_MODE="uefi"
+      --uefi)
+        set_boot_mode "uefi"
+        shift
         ;;
-      m)
-        BOOT_MODE="bios"
+      --bios)
+        set_boot_mode "bios"
+        shift
         ;;
-      h)
+      --help)
         usage
         ;;
       *)
+        echo "error: unknown option '$1'" >&2
         usage
         ;;
     esac
   done
+}
+
+main() {
+  parse_args "$@"
+
+  [[ "${RESET_DISK}" -eq 1 ]] && reset_vm
 
   # Create disk if it doesn't exist
   if [[ ! -f "${VDA}" ]]; then
@@ -126,9 +159,7 @@ main() {
   fi
 
   qemu-system-x86_64 "${QEMU_ARGS[@]}" & disown
-
   QEMU_PID=$!
-
   echo "info: virtual machine is running with process id: '${QEMU_PID}'"
 }
 
