@@ -2,6 +2,7 @@
   // files associations
   "files.associations": {
     "*.yml": "ansible",
+    "config.yml": "yaml",
     "*.yml.example": "yaml"
   },
 
