@@ -6,7 +6,7 @@
 
 - name: Configure kernel parameters in /etc/default/grub
   ansible.builtin.lineinfile:
-    path: '{{ system_root }}/etc/default/grub'
+    path: '/etc/default/grub'
     regexp: '^GRUB_CMDLINE_LINUX='
     line: >-
       GRUB_CMDLINE_LINUX="cryptdevice=UUID={{ _root_physical_device_uuid.stdout }}:{{ keystone.encryption_root_device.container_name }}

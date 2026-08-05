@@ -1,12 +1,23 @@
 ---
-- ansible.builtin.import_tasks: check.yml
-- ansible.builtin.import_tasks: install_packages.yml
+- name: Check if grub is installed already
+  ansible.builtin.stat:
+    path: '{{ _grub_cfg_path }}'
+  register: _grub_stat
 
-- ansible.builtin.import_tasks: grub_install_efi.yml
-  when: not grub_stat.stat.exists and boot_mode == 'efi'
+- name: Install needed packages for grub installation
+  community.general.pacman:
+    name: '{{ _grub_package_dependencies }}'
+    state: present
+    update_cache: true
 
-- ansible.builtin.import_tasks: grub_install_bios.yml
-  when: not grub_stat.stat.exists and boot_mode == 'bios'
+- name: Install grub
+  when: not _grub_stat.stat.exists
+  block:
+    - ansible.builtin.import_tasks: grub_install_efi.yml
+      when: boot_mode == 'efi'
+    - ansible.builtin.import_tasks: grub_install_bios.yml
+      when: boot_mode == 'bios'
 
-- ansible.builtin.import_tasks: add_kernel_params.yml
+- name: Add needed kernel parameters for encrypted root filesystems
   when: keystone.disks.encryption.enabled
+  ansible.builtin.import_tasks: add_kernel_params.yml
