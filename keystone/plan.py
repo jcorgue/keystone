@@ -452,6 +452,7 @@ class Plan:
         plan = self._config.model_dump(exclude_none=True)
         plan["parted_unit"] = _PARTED_UNIT
         plan["system_root"] = _SYSTEM_ROOT
+        plan["is_boot_efi"] = self._is_boot_efi
         plan["lvm_enabled"] = self._is_lvm
 
         # Dynamic calculations

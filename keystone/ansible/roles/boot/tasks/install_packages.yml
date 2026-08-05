@@ -1,7 +1,0 @@
----
-- name: Install boot package dependencies
-  community.general.pacman:
-    name: '{{ _grub_package_dependencies }}'
-    state: present
-    update_cache: true
-  delegate_to: arch_chroot
