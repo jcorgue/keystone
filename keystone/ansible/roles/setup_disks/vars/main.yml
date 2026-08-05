@@ -1,0 +1,3 @@
+---
+_run_keystone_path: /run/keystone
+_disk_sentinel_path: '{{ _run_keystone_path }}/disk_done'

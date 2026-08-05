@@ -1,15 +1,35 @@
 ---
-- ansible.builtin.import_tasks: create_partitions.yml
+- name: Check if disk setup already completed in this session
+  ansible.builtin.stat:
+    path: '{{ _disk_sentinel_path }}'
+  register: _disks_sentinel
 
-- ansible.builtin.import_tasks: init_swap.yml
-  when: keystone.swap_device | default(none) is not none
+- name: Wipe the disk
+  when: not _disks_sentinel.stat.exists
+  ansible.builtin.import_tasks: wipe_disk.yml
 
-- ansible.builtin.import_tasks: init_luks.yml
-  when: keystone.disks.encryption.enabled
+- name: Setup the disk
+  block:
+    - ansible.builtin.import_tasks: create_partitions.yml
+    - ansible.builtin.import_tasks: init_swap.yml
+      when: keystone.swap_device is not none
+    - ansible.builtin.import_tasks: init_luks.yml
+      when: keystone.disks.encryption.enabled
+    - ansible.builtin.import_tasks: init_lvm.yml
+      when: keystone.lvm_enabled
+    - ansible.builtin.import_tasks: format_partitions.yml
+    - ansible.builtin.import_tasks: mount.yml
 
-- ansible.builtin.import_tasks: init_lvm.yml
-  when: keystone.lvm_enabled
-
-- ansible.builtin.import_tasks: format_partitions.yml
-
-- ansible.builtin.import_tasks: mount.yml
+- name: Mark disk setup as complete
+  when: not _disks_sentinel.stat.exists
+  block:
+    - name: Create directory '{{ _run_keystone_path }}'
+      ansible.builtin.file:
+        path: '{{ _run_keystone_path }}'
+        state: directory
+        mode: '0700'
+    - name: Create sentinel file '{{ _disk_sentinel_path }}'
+      ansible.builtin.copy:
+        content: '{{ ansible_date_time.iso8601 }}'
+        dest: '{{ _disk_sentinel_path }}'
+        mode: '0600'
