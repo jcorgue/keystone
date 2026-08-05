@@ -1,7 +1,6 @@
 ---
-# TODO: Move the creation of the user from `desktop_environment` to `base_system`
 - ansible.builtin.import_tasks: update_keyring.yml
-- ansible.builtin.import_tasks: pactrap.yml
+- ansible.builtin.import_tasks: pacstrap.yml
 - ansible.builtin.import_tasks: genfstab.yml
 - ansible.builtin.import_tasks: timezone.yml
 - ansible.builtin.import_tasks: hostname.yml
@@ -10,7 +9,5 @@
 - ansible.builtin.import_tasks: mkinitcpio.yml
 - ansible.builtin.import_tasks: edit_sudoers.yml
 - ansible.builtin.import_tasks: create_user.yml
-
-- name: Decrypt on boot non-root partitions without password prompted (standard + encrypted layouts only)
-  ansible.builtin.include_tasks: decrypt_non_root_partitions.yml
+- ansible.builtin.import_tasks: decrypt_non_root_partitions.yml
   when: keystone.disks.encryption.enabled and keystone.disks.layout == "standard"
