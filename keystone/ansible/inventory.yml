@@ -13,5 +13,5 @@ targets:
     disk: '{{ keystone.disks.disk  }}'
     system_root: '{{ keystone.system_root }}'
     chroot_command: 'arch-chroot {{ system_root }}'
-    boot_mode: "{{ 'efi' if keystone.is_boot_efi else 'bios' }}"
+    boot_mode: '{{ "efi" if keystone.is_boot_efi else "bios" }}'
     ansible_python_interpreter: /usr/bin/python
