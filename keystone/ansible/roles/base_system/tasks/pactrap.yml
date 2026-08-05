@@ -1,11 +1,11 @@
 ---
 - name: Check if the base system was already installed
   ansible.builtin.stat:
-    path: '{{ file.release }}'
-  register: register_base_system_stat
+    path: '{{ _release_file_path }}'
+  register: _base_system_stat
 
 - name: Install the base system
   ansible.builtin.command:
-    cmd: '{{ command.pacstrap }}'
-  when: not register_base_system_stat.stat.exists
+    cmd: '{{ _pacstrap_cmd }}'
+  when: not _base_system_stat.stat.exists
   changed_when: true

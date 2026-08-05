@@ -1,7 +1,7 @@
 ---
 - name: Set the hostname
   ansible.builtin.lineinfile:
-    path: '{{ file.hostname }}'
-    line: '{{ hostname }}'
+    path: '{{ _hostname_path }}'
+    line: '{{ keystone.network.hostname }}'
     create: true
     mode: '0644'

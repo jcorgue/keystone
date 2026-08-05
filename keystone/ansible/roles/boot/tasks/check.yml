@@ -1,5 +1,5 @@
 ---
 - name: Check if grub is installed already
   ansible.builtin.stat:
-    path: '{{ grub_check_file }}'
-  register: register_grub_stat
+    path: '{{ _grub_check_file_path }}'
+  register: grub_stat

@@ -1,7 +1,7 @@
 ---
 - name: Allow users on wheel group execute root commands
   ansible.builtin.lineinfile:
-    path: '{{ file.sudoers }}'
+    path: '{{ _sudoers_path }}'
     regexp: '^#?\s*%wheel\s+ALL=\(ALL(:ALL)?\)\s+ALL\s*$'
     line: '%wheel ALL=(ALL) ALL'
     state: present

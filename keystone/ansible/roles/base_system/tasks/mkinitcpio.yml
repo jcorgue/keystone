@@ -1,7 +1,7 @@
 ---
 - name: Add needed HOOKS in initramfs (only for encrypted and/or LVM layouts)
   ansible.builtin.lineinfile:
-    path: '{{ file.mkinitcpio }}'
+    path: '{{ _mkinitcpio_path }}'
     regexp: '^HOOKS='
     line: 'HOOKS=({{ keystone.mkinitcpio_hooks | join(" ") }})'
     backrefs: true

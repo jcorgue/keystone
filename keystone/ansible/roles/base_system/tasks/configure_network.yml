@@ -1,7 +1,7 @@
 ---
 - name: Install network manager
   community.general.pacman:
-    name: '{{ network_manager.package }}'
+    name: '{{ _network_manager_pkg }}'
     state: present
     update_cache: true
   notify: Enable network manager

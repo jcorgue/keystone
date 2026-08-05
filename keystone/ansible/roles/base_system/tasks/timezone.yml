@@ -1,17 +1,17 @@
 ---
 - name: Set the time zone
   ansible.builtin.file:
-    src: '{{ timezone_file }}'
-    dest: '{{ file.localtime }}'
+    src: '{{ _timezone_file_path }}'
+    dest: '{{ _localtime_path }}'
     state: link
 
 - name: Check if the hardware clock was already synchronized
   ansible.builtin.stat:
-    path: '{{ file.hardware_clock }}'
-  register: register_hardware_clock_stat
+    path: '{{ _hardware_clock_path }}'
+  register: _hardware_clock_stat
 
 - name: Set the hardware clock
   ansible.builtin.command:
-    cmd: '{{ command.hwclock }}'
-  when: not register_hardware_clock_stat.stat.exists
+    cmd: '{{ _hwclock_cmd }}'
+  when: not _hardware_clock_stat.stat.exists
   changed_when: true

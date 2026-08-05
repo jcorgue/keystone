@@ -1,9 +1,9 @@
 ---
 - name: Edit locale.gen file
   ansible.builtin.lineinfile:
-    path: '{{ file.locale_gen }}'
-    regexp: '^#.*{{ locale }}'
-    line: '{{ locale }}'
+    path: '{{ _locale_gen_path }}'
+    regexp: '^#.*{{ keystone.system.locale }}'
+    line: '{{ keystone.system.locale }}'
     state: present
   notify:
     - Generate locale
@@ -14,7 +14,7 @@
     content: '{{ item.content }}'
     mode: '0644'
   loop:
-    - dest: '{{ file.locale_conf }}'
-      content: "LANG={{ locale }}\n"
-    - dest: '{{ file.vconsole_conf }}'
-      content: "KEYMAP={{ keymap }}\n"
+    - dest: '{{ _locale_conf_path }}'
+      content: "LANG={{ keystone.system.locale }}\n"
+    - dest: '{{ _vconsole_conf_path }}'
+      content: "KEYMAP={{ keystone.system.keymap }}\n"

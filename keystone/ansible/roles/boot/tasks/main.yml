@@ -3,10 +3,10 @@
 - ansible.builtin.import_tasks: install_packages.yml
 
 - ansible.builtin.import_tasks: grub_install_efi.yml
-  when: not register_grub_stat.stat.exists and fact_boot_mode == 'efi'
+  when: not grub_stat.stat.exists and boot_mode == 'efi'
 
 - ansible.builtin.import_tasks: grub_install_bios.yml
-  when: not register_grub_stat.stat.exists and fact_boot_mode == 'bios'
+  when: not grub_stat.stat.exists and boot_mode == 'bios'
 
 - ansible.builtin.import_tasks: add_kernel_params.yml
-  when: encryption_enabled
+  when: keystone.disks.encryption.enabled

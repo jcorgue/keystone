@@ -1,12 +1,12 @@
 ---
 - name: Generate the fstab output
   ansible.builtin.command:
-    cmd: '{{ command.genfstab }}'
+    cmd: '{{ _genfstab_cmd }}'
   changed_when: false
-  register: register_genfstab_output
+  register: _genfstab_output
 
-- name: Write the output of the genfstab command to '{{ file.fstab }}'
+- name: Write the output of the genfstab command to '{{ _fstab_path }}'
   ansible.builtin.lineinfile:
     line: '{{ item }}'
-    dest: '{{ file.fstab }}'
-  loop: "{{ register_genfstab_output.stdout_lines | map('trim') | select() | list }}"
+    dest: '{{ _fstab_path }}'
+  loop: "{{ _genfstab_output.stdout_lines | map('trim') | select() | list }}"

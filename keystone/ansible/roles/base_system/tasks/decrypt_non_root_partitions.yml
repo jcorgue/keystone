@@ -1,7 +1,7 @@
 ---
 - name: Create the directory to store LUKS key files
   ansible.builtin.file:
-    path: '{{ file.luks_keyfile_dir }}'
+    path: '{{ _luks_keystore_path }}'
     state: directory
     owner: root
     group: root
@@ -9,8 +9,8 @@
 
 - name: Create a keyfile to unlock non-root partitions
   community.general.filesize:
-    path: '{{ file.luks_keyfile }}'
-    size: '{{ luks_keyfile_size }}'
+    path: '{{ _luks_keyfile_path }}'
+    size: '{{ _luks_keyfile_size }}'
     source: /dev/urandom
     owner: root
     group: root
@@ -20,13 +20,13 @@
   community.crypto.luks_device:
     device: '{{ item.device }}'
     passphrase: "{{ lookup('env', keystone.encryption_luks_passphrase_env_var) }}"
-    new_keyfile: '{{ file.luks_keyfile }}'
+    new_keyfile: '{{ _luks_keyfile_path }}'
   # Filter out root partition
   loop: "{{ keystone.encryption_plan | rejectattr('name', 'equalto', 'crypt_root') | list }}"
 
 - name: Get UUID of non-root encrypted partitions
   ansible.builtin.command: "blkid -s UUID -o value {{ item.device }}"
-  register: fact_non_root_luks_uuids
+  register: _non_root_luks_devices_uuids
   changed_when: false
   loop: "{{ keystone.encryption_plan | rejectattr('name', 'equalto', 'crypt_root') | list }}"
 
@@ -34,9 +34,9 @@
   community.general.crypttab:
     name: '{{ item.item.name }}'
     backing_device: 'UUID={{ item.stdout }}'
-    password: "{{ file.luks_keyfile | regex_replace('^/mnt', '') }}"
+    password: "{{ _luks_keyfile_path | regex_replace('^/mnt', '') }}"
     opts: 'luks'
     state: present
-  loop: '{{ fact_non_root_luks_uuids.results }}'
+  loop: '{{ _non_root_luks_devices_uuids.results }}'
   delegate_to: arch_chroot
   no_log: true

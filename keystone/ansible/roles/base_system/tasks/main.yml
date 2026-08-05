@@ -1,4 +1,5 @@
 ---
+# TODO: Move the creation of the user from `desktop_environment` to `base_system`
 - ansible.builtin.import_tasks: update_keyring.yml
 - ansible.builtin.import_tasks: pactrap.yml
 - ansible.builtin.import_tasks: genfstab.yml

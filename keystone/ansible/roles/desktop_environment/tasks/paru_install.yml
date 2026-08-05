@@ -9,21 +9,21 @@
 
 - name: Read PKGBUILD again since it changes after building package
   ansible.builtin.set_fact:
-    fact_pkgbuild_info: "{{ lookup('file', pkgbuild_file) }}"
+    _pkgbuild_info: "{{ lookup('file', pkgbuild_file) }}"
 
 - name: Register the package name, version and release
   ansible.builtin.set_fact:
-    pkgver: '{{ fact_pkgbuild_info | regex_findall("\npkgver=([^\n]+)") | first }}'
-    pkgname: '{{ fact_pkgbuild_info | regex_findall("\npkgname=([^\n]+)") | first }}'
-    pkgrel: '{{ fact_pkgbuild_info | regex_findall("\npkgrel=([^\n]+)") | first }}'
+    _pkgver: '{{ _pkgbuild_info | regex_findall("\npkgver=([^\n]+)") | first }}'
+    _pkgname: '{{ _pkgbuild_info | regex_findall("\npkgname=([^\n]+)") | first }}'
+    _pkgrel: '{{ _pkgbuild_info | regex_findall("\npkgrel=([^\n]+)") | first }}'
 
 - name: Register the full path of the paru package file
   ansible.builtin.set_fact:
-    fact_paru_package: '{{ paru.install_dir }}/{{ pkgname }}-{{ pkgver }}-{{ pkgrel }}-{{ ansible_architecture }}.pkg.tar.zst'
+    _paru_package: '{{ paru.install_dir }}/{{ _pkgname }}-{{ _pkgver }}-{{ _pkgrel }}-{{ ansible_architecture }}.pkg.tar.zst'
 
 - name: Install paru
   community.general.pacman:
-    name: '{{ fact_paru_package }}'
+    name: '{{ _paru_package }}'
 
 - name: Delete paru build directory
   ansible.builtin.file:

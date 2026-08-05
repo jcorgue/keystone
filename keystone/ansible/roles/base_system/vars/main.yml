@@ -1,24 +1,17 @@
 ---
-hostname: '{{ keystone.network.hostname }}'
-locale: '{{ keystone.system.locale }}'
-keymap: '{{ keystone.system.keymap }}'
-mkinitcpio_hooks: '{{ keystone.mkinitcpio_hooks }}'
+_release_file_path: '{{ system_root }}/etc/arch-release'
+_fstab_path: '{{ system_root }}/etc/fstab'
+_localtime_path: '{{ system_root }}/etc/localtime'
+_hardware_clock_path: '{{ system_root }}/etc/adjtime'
+_hostname_path: '{{ system_root }}/etc/hostname'
+_locale_gen_path: '{{ system_root }}/etc/locale.gen'
+_locale_conf_path: '{{ system_root }}/etc/locale.conf'
+_vconsole_conf_path: '{{ system_root }}/etc/vconsole.conf'
+_mkinitcpio_path: '{{ system_root }}/etc/mkinitcpio.conf'
+_sudoers_path: '{{ system_root }}/etc/sudoers'
+_timezone_file_path: '{{ system_root }}/usr/share/zoneinfo/{{ keystone.system.time_region }}'
 
-file:
-  release: '{{ system_root }}/etc/arch-release'
-  fstab: '{{ system_root }}/etc/fstab'
-  localtime: '{{ system_root }}/etc/localtime'
-  hardware_clock: '{{ system_root }}/etc/adjtime'
-  hostname: '{{ system_root }}/etc/hostname'
-  locale_gen: '{{ system_root }}/etc/locale.gen'
-  locale_conf: '{{ system_root }}/etc/locale.conf'
-  vconsole_conf: '{{ system_root }}/etc/vconsole.conf'
-  mkinitcpio: '{{ system_root }}/etc/mkinitcpio.conf'
-  sudoers: '{{ system_root }}/etc/sudoers'
-  luks_keyfile_dir: '{{ system_root }}/etc/cryptsetup-keys.d'
-  luks_keyfile: '{{ system_root }}/etc/cryptsetup-keys.d/non-root.key'
-
-base_system_packages:
+_base_system_packages:
   - base
   - base-devel
   - linux
@@ -27,16 +20,15 @@ base_system_packages:
   - python
   - git
 
-network_manager:
-  package: networkmanager
-  service: NetworkManager
+_network_manager_pkg: networkmanager
+_network_manager_service: NetworkManager
 
-command:
-  pacstrap: 'pacstrap -K {{ system_root }} {{ base_system_packages | join(" ") }}'
-  genfstab: 'genfstab -U {{ system_root }}'
-  hwclock: '{{ chroot_command }} hwclock --systohc'
-  locale_gen: '{{ chroot_command }} locale-gen'
-  mkinitcpio: '{{ chroot_command }} mkinitcpio -P'
+_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ _base_system_packages | join(" ") }}'
+_genfstab_cmd: 'genfstab -U {{ system_root }}'
+_hwclock_cmd: '{{ chroot_command }} hwclock --systohc'
+_locale_gen_cmd: '{{ chroot_command }} locale-gen'
+_mkinitcpio_cmd: '{{ chroot_command }} mkinitcpio -P'
 
-timezone_file: '{{ system_root }}/usr/share/zoneinfo/{{ keystone.system.time_region }}'
-luks_keyfile_size: 512B
+_luks_keyfile_size: 512B
+_luks_keystore_path: '{{ system_root }}/etc/cryptsetup-keys.d'
+_luks_keyfile_path: '{{ system_root }}/etc/cryptsetup-keys.d/non-root.key'

@@ -1,4 +1,4 @@
 ---
-efi_info_file: /sys/firmware/efi/fw_platform_size
-check_net_url: https://archlinux.org
-time_service: systemd-timesyncd
+_efi_info_file: /sys/firmware/efi/fw_platform_size
+_check_net_url: https://archlinux.org
+_time_service: systemd-timesyncd
