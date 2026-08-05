@@ -1,6 +1,7 @@
 ---
 _boot_path: /boot
-_grub_cfg_path: '{{ _boot_path }}/grub/grub.cfg'
+_grub_dir_path: '{{ _boot_path }}/grub'
+_grub_cfg_path: '{{ _grub_dir_path }}/grub.cfg'
 
 _grub_efi_package_dependencies:
   - grub

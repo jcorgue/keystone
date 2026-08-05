@@ -1,7 +1,7 @@
 ---
 - name: Check if grub is installed already
   ansible.builtin.stat:
-    path: '{{ _grub_cfg_path }}'
+    path: '{{ _grub_dir_path }}'
   register: _grub_stat
 
 - name: Install needed packages for grub installation
