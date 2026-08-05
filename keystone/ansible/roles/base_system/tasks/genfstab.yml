@@ -9,4 +9,4 @@
   ansible.builtin.lineinfile:
     line: '{{ item }}'
     dest: '{{ file.fstab }}'
-  with_items: '{{ register_genfstab_output.stdout_lines }}'
+  loop: "{{ register_genfstab_output.stdout_lines | map('trim') | select() | list }}"
