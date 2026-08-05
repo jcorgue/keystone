@@ -42,6 +42,9 @@ def run_install(
     Args:
         plan: The formatted execution plan.
         event_handler: Optional callback invoked for every Ansible event.
+        quiet: Omit Ansible's output.
+        skip_tags: Tags to be omitted.
+        force_wipe: Force disk wipe even if a previous setup is detected.
 
     Returns:
         ansible_runner.runner.Runner: The `Runner` object.
