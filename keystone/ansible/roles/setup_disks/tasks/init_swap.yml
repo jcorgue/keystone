@@ -1,5 +1,17 @@
 ---
-- name: Initialize the SWAP partition
+- name: Create swap filesystem
   community.general.filesystem:
-    dev: '{{ keystone.swap_device }}'
+    dev: "{{ keystone.swap_device }}"
     fstype: swap
+
+- name: Read currently active swap devices
+  ansible.builtin.command:
+    cmd: swapon --show=NAME --noheadings
+  register: _active_swaps
+  changed_when: false
+
+- name: Activate swap partition
+  ansible.builtin.command:
+    cmd: swapon "{{ keystone.swap_device }}"
+  changed_when: true
+  when: keystone.swap_device not in _active_swaps.stdout
