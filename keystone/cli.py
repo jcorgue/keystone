@@ -6,8 +6,11 @@ Main entry point for the CLI application.
 
 # TODO: Add `--dry-run` mode
 # TODO: Check a way to make easier to the user to get their config file inside of the ISO
+# TODO: Add flags --from and --skip-flags to skip flags and run playbook from an specific role
+# TODO: Add flags --force-wipe so its force the wipe of the disk no matter if the installation was already done
 
 from collections.abc import Callable
+from enum import StrEnum
 from functools import wraps
 from pathlib import Path
 from typing import Annotated, Literal
@@ -25,6 +28,7 @@ from .exceptions import (
     ERROR_VALIDATION_ERROR,
     InstallationFailed,
     KeystoneException,
+    MutuallyExclusiveOpts,
     NotArchISOEnvironment,
 )
 from .plan import Plan
@@ -42,12 +46,35 @@ _ConfigFileOption = Annotated[
 ]
 """Annotated alias used for `--config-file` option."""
 
+
+class Role(StrEnum):
+    """
+    Valid installation roles, in execution order.
+    """
+
+    SETUP_DISKS = "setup_disks"
+    BASE_SYSTEM = "base_system"
+    BOOT = "boot"
+    DESKTOP_ENVIRONMENT = "desktop_environment"
+
+
+_ROLE_ORDER: list[Role] = list(Role)
+"""List with all the roles in execution order."""
+
 app = typer.Typer(rich_markup_mode="rich", no_args_is_help=True)
 console = Console()
+
 
 # ----------------------
 # Helper functions
 # ----------------------
+
+
+def _roles_before(role: Role) -> list[Role]:
+    """
+    Return all roles preceding the given role in installation order.
+    """
+    return _ROLE_ORDER[: _ROLE_ORDER.index(role)]
 
 
 def _print_panel(msg: str, panel_type: _PanelType) -> None:
@@ -198,6 +225,17 @@ def install(
     config_file: _ConfigFileOption = _DEFAULT_CONFIG_FILE,
     no_confirm: Annotated[bool, typer.Option("--no-confirm", help="Avoid prompting for any confirmation.")] = False,
     quiet: Annotated[bool, typer.Option("--quiet", help="Don't print Ansible installation progress.")] = False,
+    force_wipe: Annotated[
+        bool, typer.Option("--force-wipe", help="Force disk wipe even if a previous setup is detected.")
+    ] = False,
+    from_role: Annotated[
+        Role | None,
+        typer.Option("--from", help="Run installation from a specific role, skipping all preceding ones."),
+    ] = None,
+    skip_roles: Annotated[
+        list[Role] | None,
+        typer.Option("--skip-tags", help="Skip specific roles. Can be repeated."),
+    ] = None,
 ) -> None:
     """
     Install Arch Linux via TUI or configuration file.
@@ -214,8 +252,18 @@ def install(
             abort=True,
         )
 
+    if from_role and skip_roles:
+        raise MutuallyExclusiveOpts("--from and --skip-tags are mutually exclusive.")
+
+    computed_skip_tags = None
+
+    if from_role:
+        computed_skip_tags = [r.value for r in _roles_before(from_role)]
+    elif skip_roles:
+        computed_skip_tags = [r.value for r in skip_roles]
+
     plan = Plan(config)
-    runner = run_install(plan, quiet=quiet)
+    runner = run_install(plan, quiet=quiet, skip_tags=computed_skip_tags, force_wipe=force_wipe)
 
     if runner.status != "successful":
         raise InstallationFailed(f"Installation {runner.status} (rc={runner.rc})")

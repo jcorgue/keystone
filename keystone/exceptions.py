@@ -76,3 +76,9 @@ class NotArchISOEnvironment(KeystoneException):
     """Raised when running the install script from outside an Arch ISO."""
 
     exit_code = 21
+
+
+class MutuallyExclusiveOpts(KeystoneException):
+    """Raised when user set mutually exclusive options together."""
+
+    exit_code = 22

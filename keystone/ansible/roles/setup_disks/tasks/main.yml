@@ -5,7 +5,7 @@
   register: _disks_sentinel
 
 - name: Wipe the disk
-  when: not _disks_sentinel.stat.exists
+  when: not _disks_sentinel.stat.exists and not keystone_force_wipe
   ansible.builtin.import_tasks: wipe_disk.yml
 
 - name: Setup the disk

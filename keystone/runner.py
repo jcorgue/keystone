@@ -29,6 +29,8 @@ def run_install(
     plan: Plan,
     *,
     quiet: bool = True,
+    skip_tags: list[str] | None = None,
+    force_wipe: bool = False,
     event_handler: Callable[[dict[str, Any]], bool] | None = None,
 ) -> ansible_runner.runner.Runner:
     """
@@ -44,7 +46,7 @@ def run_install(
     Returns:
         ansible_runner.runner.Runner: The `Runner` object.
     """
-    extravars = {"keystone": plan.ansible_vars}
+    extravars = {"keystone": plan.ansible_vars, "keystone_force_wipe": force_wipe}
 
     with as_file(files("keystone.ansible")) as ansible_root:
         return ansible_runner.run(
@@ -57,4 +59,5 @@ def run_install(
             rotate_artifacts=_MAX_ARTIFACTS,
             event_handler=event_handler,
             quiet=quiet,
+            skip_tags=skip_tags,
         )  # type: ignore
