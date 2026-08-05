@@ -1,5 +1,0 @@
----
-- name: Check if the machine has Internet connection
-  ansible.builtin.uri:
-    url: '{{ _check_net_url }}'
-    method: GET

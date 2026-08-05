@@ -1,5 +1,0 @@
----
-- name: Ensure that the clock is synced
-  ansible.builtin.service:
-    name: '{{ _time_service }}'
-    state: started

@@ -1,15 +1,23 @@
 ---
 - name: Install the base system
-  hosts:
-    - arch_iso
+  hosts: arch_iso
+  pre_tasks:
+    - name: Check internet connectivity
+      ansible.builtin.uri:
+        url: https://archlinux.org
+        method: GET
+
+    - name: Ensure clock is synced
+      ansible.builtin.service:
+        name: systemd-timesyncd
+        state: started
   roles:
-    - check
     - setup_disks
     - base_system
-    - boot
 
-# - name: Setup the desktop environment
-#   hosts:
-#     - arch_chroot
-#   roles:
-#     - desktop_environment
+- name: Configure boot and desktop desktop environment
+  hosts:
+    - arch_chroot
+  roles:
+    - boot
+    # - desktop_environment
