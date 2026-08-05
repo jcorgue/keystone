@@ -1,13 +1,23 @@
 ---
-- ansible.builtin.import_tasks: update_keyring.yml
-- ansible.builtin.import_tasks: pacstrap.yml
-- ansible.builtin.import_tasks: genfstab.yml
-- ansible.builtin.import_tasks: timezone.yml
-- ansible.builtin.import_tasks: hostname.yml
-- ansible.builtin.import_tasks: configure_network.yml
-- ansible.builtin.import_tasks: locale_gen.yml
-- ansible.builtin.import_tasks: mkinitcpio.yml
-- ansible.builtin.import_tasks: edit_sudoers.yml
-- ansible.builtin.import_tasks: create_user.yml
-- ansible.builtin.import_tasks: decrypt_non_root_partitions.yml
+- name: Bootstrap the base system
+  block:
+    - ansible.builtin.import_tasks: update_keyring.yml
+    - ansible.builtin.import_tasks: pacstrap.yml
+    - ansible.builtin.import_tasks: genfstab.yml
+
+- name: Configure base system
+  block:
+    - ansible.builtin.import_tasks: hostname.yml
+    - ansible.builtin.import_tasks: timezone.yml
+    - ansible.builtin.import_tasks: locale_gen.yml
+    - ansible.builtin.import_tasks: configure_network.yml
+    - ansible.builtin.import_tasks: mkinitcpio.yml
+
+- name: Create main user and set 'wheel' as super-users group
+  block:
+    - ansible.builtin.import_tasks: create_user.yml
+    - ansible.builtin.import_tasks: edit_sudoers.yml
+
+- name: Configure automatic mount on non-root encrypted partitions
   when: keystone.disks.encryption.enabled and keystone.disks.layout == "standard"
+  ansible.builtin.import_tasks: decrypt_non_root_partitions.yml
