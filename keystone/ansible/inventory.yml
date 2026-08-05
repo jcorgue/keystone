@@ -5,12 +5,12 @@ targets:
       ansible_host: localhost
       ansible_connection: local
     arch_chroot:
-      ansible_host: /mnt
+      ansible_host: '{{ keystone.system_root }}'
       ansible_chroot_exe: arch-chroot
       ansible_chroot_disable_root_check: true
       ansible_connection: community.general.chroot
   vars:
-    disk: '{{ keystone.disks.disk  }}'  # (dynamic var)
+    disk: '{{ keystone.disks.disk  }}'
     system_root: '{{ keystone.system_root }}'
     chroot_command: 'arch-chroot {{ system_root }}'
     ansible_python_interpreter: /usr/bin/python
