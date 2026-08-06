@@ -1,7 +1,9 @@
 ---
-- ansible.builtin.import_tasks: install_packages.yml
-- ansible.builtin.import_tasks: paru_check.yml
-- ansible.builtin.import_tasks: paru_dependencies.yml
-  when: not paru_stat.stat.exists
-- ansible.builtin.import_tasks: paru_install.yml
-  when: not paru_stat.stat.exists
+- name: Check if paru binary is already installed
+  ansible.builtin.stat:
+    path: '{{ _paru_bin }}'
+  register: _paru_stat
+
+- name: Install paru
+  when: not _paru_stat.stat.exists
+  ansible.builtin.import_tasks: paru_install.yml

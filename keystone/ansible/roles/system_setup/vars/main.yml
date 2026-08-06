@@ -1,41 +1,9 @@
 ---
-# Most of these vars will be obtained through the user input
-package:  # (dynamic var)
-  display_server:
-    name: xorg
-  desktop_environment:
-    name: gnome
-    service: gdm
-  shell:
-    name: bash
-  terminal:
-    name: alacritty
-  editor:
-    name: neovim
-  visual_editor:
-    name: code
-  navigator:
-    name: firefox
-
-user:
-  name: user1 # (dynamic var)
-  password: $6$IrxAh2Pm5LYZacEW$8ChtQyiYgsWuC471lyI5J0G8quwhTYJD94fvg.3.8deANXpz6rhZZ6KQaopHnX3KYJ/wAORm0V6pnSP9KkRW01  # (dynamic var)
-  shell: /usr/bin/{{ package.shell.name }}
-  groups:
-    - wheel
-    - network
-    - audio
-    - video
-    - storage
-    - power
-    - users
-
-paru:
-  bin: /usr/bin/paru
-  install_dir: /home/{{ user.name }}/paru
-  repo: https://aur.archlinux.org/paru-git.git
-  command: makepkg -C --noconfirm
-  git_branch: master
-  depends:
-    - cargo
-pkgbuild_file: '/mnt/{{ paru.install_dir }}/PKGBUILD'
+_makepkg_cmd: makepkg -s --noconfirm
+_paru_bin: /usr/bin/paru
+_paru_repo: https://aur.archlinux.org/paru-git.git
+_paru_build_dir: /home/{{ keystone.system.user.name }}/paru-git
+_paru_pkg_pattern: 'paru-*.pkg.tar.zst'
+_paru_dependencies:
+  - cargo
+  - git

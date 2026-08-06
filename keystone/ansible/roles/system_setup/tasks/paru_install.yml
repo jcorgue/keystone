@@ -1,31 +1,36 @@
 ---
+- name: Install paru build dependencies
+  community.general.pacman:
+    name: '{{ _paru_dependencies }}'
+    state: present
+    update_cache: true
+
+- name: Clone paru repository
+  ansible.builtin.git:
+    repo: "{{ _paru_repo }}"
+    dest: "{{ _paru_build_dir }}"
+    version: master
+    single_branch: true
+    update: true
+    force: true
+  become: true
+  become_user: "{{ keystone.system.user.name }}"
+
 - name: Build paru package
   ansible.builtin.command:
-    cmd: '{{ paru.command }}'
-    chdir: '{{ paru.install_dir }}'
+    cmd: '{{ _makepkg_cmd }}'
+    chdir: "{{ _paru_build_dir }}"
   become: true
-  become_user: '{{ user.name }}'
+  become_user: "{{ keystone.system.user.name }}"
   changed_when: true
 
-- name: Read PKGBUILD again since it changes after building package
-  ansible.builtin.set_fact:
-    _pkgbuild_info: "{{ lookup('file', pkgbuild_file) }}"
+- name: Find built paru package
+  ansible.builtin.find:
+    paths: "{{ _paru_build_dir }}"
+    patterns: '{{ _paru_pkg_pattern }}'
+  register: _paru_pkg
 
-- name: Register the package name, version and release
-  ansible.builtin.set_fact:
-    _pkgver: '{{ _pkgbuild_info | regex_findall("\npkgver=([^\n]+)") | first }}'
-    _pkgname: '{{ _pkgbuild_info | regex_findall("\npkgname=([^\n]+)") | first }}'
-    _pkgrel: '{{ _pkgbuild_info | regex_findall("\npkgrel=([^\n]+)") | first }}'
-
-- name: Register the full path of the paru package file
-  ansible.builtin.set_fact:
-    _paru_package: '{{ paru.install_dir }}/{{ _pkgname }}-{{ _pkgver }}-{{ _pkgrel }}-{{ ansible_architecture }}.pkg.tar.zst'
-
-- name: Install paru
+- name: Install paru package
   community.general.pacman:
-    name: '{{ _paru_package }}'
-
-- name: Delete paru build directory
-  ansible.builtin.file:
-    path: '{{ paru.install_dir }}'
-    state: absent
+    name: "{{ _paru_pkg.files[0].path }}"
+    state: present
