@@ -1,14 +1,33 @@
 ---
+- name: Initialize kernel parameters
+  ansible.builtin.set_fact:
+    kernel_params: []
+
 - name: Get UUID of root encrypted physical device
+  when: keystone.disks.encryption.enabled
   ansible.builtin.command: "blkid -s UUID -o value {{ keystone.encryption_root_device.physical_device }}"
-  register: _root_physical_device_uuid
+  register: root_physical_device_uuid
   changed_when: false
+
+- name: Add encryption kernel parameters
+  when: keystone.disks.encryption.enabled
+  ansible.builtin.set_fact:
+    kernel_params: >-
+      {{
+        kernel_params + [
+          'cryptdevice=UUID=' ~ root_physical_device_uuid.stdout ~ ':' ~ keystone.encryption_root_device.container_name,
+          'root=' ~ keystone.encryption_root_device.logical_device
+        ]
+      }}
+
+- name: Disable predictable network interface names
+  when: keystone.network.default_if_names
+  ansible.builtin.set_fact:
+    kernel_params: '{{ kernel_params + ["net.ifnames=0"] }}'
 
 - name: Configure kernel parameters in /etc/default/grub
   ansible.builtin.lineinfile:
-    path: '/etc/default/grub'
+    path: /etc/default/grub
     regexp: '^GRUB_CMDLINE_LINUX='
-    line: >-
-      GRUB_CMDLINE_LINUX="cryptdevice=UUID={{ _root_physical_device_uuid.stdout }}:{{ keystone.encryption_root_device.container_name }}
-      root={{ keystone.encryption_root_device.logical_device }}"
+    line: 'GRUB_CMDLINE_LINUX="{{ kernel_params | join(" ") }}"'
   notify: Regenerate GRUB config

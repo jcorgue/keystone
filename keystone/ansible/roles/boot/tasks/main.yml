@@ -18,6 +18,5 @@
     - ansible.builtin.import_tasks: grub_install_bios.yml
       when: boot_mode == 'bios'
 
-- name: Add needed kernel parameters for encrypted root filesystems
-  when: keystone.disks.encryption.enabled
+- name: Add needed kernel parameters
   ansible.builtin.import_tasks: add_kernel_params.yml
