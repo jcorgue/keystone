@@ -1,4 +1,13 @@
 ---
+- name: Add hostname to '{{ _etc_hosts_path }}'
+  ansible.builtin.lineinfile:
+    path: '{{ _etc_hosts_path }}'
+    line: '127.0.1.1 {{ keystone.network.hostname }} {{ keystone.network.hostname }}.{{ _domain }}'
+    state: present
+    mode: '0644'
+  vars:
+    _domain: '{{ keystone.network.domain if keystone.network.domain is defined else "localdomain" }}'
+
 - name: Install network manager
   community.general.pacman:
     name: '{{ _network_manager_pkg }}'
