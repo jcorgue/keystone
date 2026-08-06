@@ -483,7 +483,6 @@ class Plan:
 
         if self._config.network.wifi.enabled:
             wifi_passphrase = getenv(self._config.network.wifi.passphrase_env_var, "")
-            plan["wifi_ssid"] = self._config.network.wifi.ssid
             plan["wifi_psk"] = _derive_wifi_psk(self._config.network.wifi.ssid, wifi_passphrase)  # type: ignore
             plan["wifi_iface"] = wifi_interface()
 
