@@ -1,5 +1,0 @@
----
-- name: Check if paru binary is already installed
-  ansible.builtin.stat:
-    path: '{{ paru.bin }}'
-  register: paru_stat

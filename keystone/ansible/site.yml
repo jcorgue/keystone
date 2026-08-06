@@ -39,11 +39,12 @@
     - role: base_system
       tags: [base_system, base_only]
 
+# TODO: Improve this playbook name and change system_setup role name
 - name: Configure boot and desktop desktop environment
   hosts:
     - arch_chroot
   roles:
     - role: boot
       tags: [boot, chroot_only]
-    # - role: system_setup
-    #   tags: [system_setup, chroot_only]
+    - role: system_setup
+      tags: [system_setup, chroot_only]
