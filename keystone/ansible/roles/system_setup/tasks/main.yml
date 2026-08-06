@@ -1,5 +1,4 @@
 ---
-- ansible.builtin.import_tasks: create_user.yml
 - ansible.builtin.import_tasks: install_packages.yml
 - ansible.builtin.import_tasks: paru_check.yml
 - ansible.builtin.import_tasks: paru_dependencies.yml
