@@ -45,5 +45,5 @@
   roles:
     - role: boot
       tags: [boot, chroot_only]
-    # - role: desktop_environment
-    #   tags: [desktop_environment, chroot_only]
+    # - role: system_setup
+    #   tags: [system_setup, chroot_only]
