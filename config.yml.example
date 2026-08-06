@@ -42,7 +42,7 @@ network:
   wifi:
     enabled: false  # Optional - Default: false
     ssid: null  # Required if enabled = true is set
-    psk_env_var: KEYSTONE_WIFI_PSK  # Optional - Default: KEYSTONE_WIFI_PSK. Read from this env var, never stored here
+    passphrase_env_var: KEYSTONE_WIFI_PASSPHRASE  # Optional - Default: KEYSTONE_WIFI_PASSPHRASE. Read from this env var, never stored here
 
 system:
   user:

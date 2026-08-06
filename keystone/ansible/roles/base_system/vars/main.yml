@@ -22,6 +22,7 @@ _base_system_packages:
 
 _network_manager_pkg: networkmanager
 _network_manager_service: NetworkManager
+_network_manager_wifi_config_path: '{{ system_root }}/etc/NetworkManager/system-connections/{{ keystone.network.wifi.ssid }}.nmconnection'
 
 _pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ (_base_system_packages + keystone.extra_packages) | join(" ") }}'
 _genfstab_cmd: 'genfstab -U {{ system_root }}'

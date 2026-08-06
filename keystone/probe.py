@@ -7,8 +7,10 @@ Live-system probing functions used for semantic config validation.
 # TODO: Improve the way of getting the disk available size since `lsblk` doesn't care about used/free space
 # TODO: Improve `disk_exists` so its only True when device is not already partitioned
 # TODO: Add probe functions to ensure user has enough RAM for installation
+# TODO: Improve the general usage of `subprocess.run`
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -150,3 +152,14 @@ def keymap_exists(keymap: str) -> bool:
         return False
 
     return keymap in result.stdout.splitlines()
+
+
+def wifi_interface() -> str | None:
+    """Detect the first available wireless interface on the system.
+
+    Returns:
+        The interface name (e.g. 'wlp3s0') or None if no wireless interface is found.
+    """
+    result = subprocess.run(["iw", "dev"], capture_output=True, text=True)
+    match = re.search(r"Interface (\w+)", result.stdout)
+    return match.group(1) if match else None

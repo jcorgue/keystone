@@ -1,4 +1,26 @@
 ---
+- name: Configure live ISO environment
+  hosts: arch_iso
+  gather_facts: false
+  tasks:
+    # NOTE: WiFi tasks untested - no wireless hardware available at time of writing
+    - name: Setup WiFi connection
+      when: keystone.network.wifi.enabled
+      block:
+        - name: Write iwd network profile
+          ansible.builtin.copy:
+            content: |
+              [Security]
+              PreSharedKey={{ keystone.wifi_psk }}
+            dest: '/var/lib/iwd/{{ keystone.network.wifi.ssid }}.psk'
+            mode: '0600'
+
+        - name: Connect to WiFi network
+          ansible.builtin.command: >
+            iwctl station '{{ keystone.wifi_iface }}' connect '{{ keystone.network.wifi.ssid }}'
+          register: _iwctl
+          changed_when: _iwctl.rc == 0
+
 - name: Install the base system
   hosts: arch_iso
   pre_tasks:

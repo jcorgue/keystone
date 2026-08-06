@@ -32,6 +32,7 @@ from .probe import (
     keymap_exists,
     locale_exists,
     timezone_exists,
+    wifi_interface,
 )
 
 # ----------------------
@@ -103,6 +104,9 @@ _HOSTNAME_PATTERN = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-
 
 _DOMAIN_PATTERN = _HOSTNAME_PATTERN
 """Domain pattern: alphanumeric and hyphens, no leading/trailing hyphen per label"""
+
+_SSID_PATTERN = re.compile(r"^[\x20-\x7E]{1,32}$")
+"""IEEE 802.11 SSID: printable ASCII characters, 1-32 characters."""
 
 _USERNAME_PATTERN = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 """POSIX portable username: lowercase start, alphanumeric/underscore/hyphen, <=32 chars"""
@@ -332,6 +336,11 @@ PasswordHash = Annotated[
     ),
 ]
 
+WiFiSSID = Annotated[
+    str,
+    Field(pattern=_SSID_PATTERN.pattern, description="WiFi network name (SSID)"),
+]
+
 SSHPublicKey = Annotated[
     str,
     AfterValidator(
@@ -504,11 +513,11 @@ class WifiConfig(BaseModel):
     """
 
     enabled: bool = _DEFAULT_WIFI_ENABLED
-    ssid: str | None = None
-    psk_env_var: str = _DEFAULT_PSK_PASSPHRASE_ENV_VAR
+    ssid: WiFiSSID | None = None
+    passphrase_env_var: str = _DEFAULT_PSK_PASSPHRASE_ENV_VAR
 
     @model_validator(mode="after")
-    def check_enabled_requires_ssid(self) -> WifiConfig:
+    def validate_ssid_is_declared(self) -> WifiConfig:
         """
         Ensure that `ssid` has a value if `enabled` is True.
 
@@ -527,11 +536,26 @@ class WifiConfig(BaseModel):
         Raises:
             ValueError: If wifi.enabled is True but no `psk_env_var` set.
         """
-        if self.enabled and not getenv(self.psk_env_var):
+        if self.enabled and not getenv(self.passphrase_env_var):
             raise ValueError(
-                f"You must set the environmental variable '{self.psk_env_var}' to enable WiFi. "
-                f"E.g: `{self.psk_env_var}=SOME_PASSWORD keystone install`."
+                f"You must set the environmental variable '{self.passphrase_env_var}' to enable WiFi. "
+                f"E.g: `{self.passphrase_env_var}=SOME_PASSWORD keystone install`."
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_wifi_interface_exists(self, info: ValidationInfo) -> WifiConfig:
+        """
+        Check that a wireless interface is available if WiFi is configured.
+
+        Raises:
+            ValueError: If wifi.enabled but no wireless interface was found.
+        """
+        if _is_schema_only(info):
+            return self
+
+        if self.enabled and wifi_interface() is None:
+            raise ValueError("WiFi is configured but no wireless interface was detected on this system.")
         return self
 
 

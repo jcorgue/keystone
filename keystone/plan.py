@@ -8,10 +8,12 @@ This module exposes `Plan` object that will be consumed by Ansible through `runn
 
 # TODO: Avoid importing `convert_size_to_bytes` from `contract`. Maybe move those functions to `helpers` module
 
+from hashlib import pbkdf2_hmac
+from os import getenv
 from typing import Any, NotRequired, TypedDict
 
 from .contract import REST_OF_DISK_KEYWORD, Config, Shell, convert_size_to_bytes
-from .probe import disk_usable_space, is_boot_efi
+from .probe import disk_usable_space, is_boot_efi, wifi_interface
 
 # Partition and filesystem related constants
 _FIRST_PARTITION_START_MIB = 1
@@ -42,6 +44,11 @@ def _bytes_to_mib(b: int) -> int:
     Convert bytes to MiB.
     """
     return b // (1024**2)
+
+
+def _derive_wifi_psk(ssid: str, passphrase: str) -> str:
+    """Derive WPA2 PSK from SSID and passphrase using PBKDF2-HMAC-SHA1 (IEEE 802.11)."""
+    return pbkdf2_hmac("sha1", passphrase.encode(), ssid.encode(), 4096, 32).hex()
 
 
 def _align_down(x: int, multiple: int) -> int:
@@ -474,7 +481,13 @@ class Plan:
         swap_part = self._partition_plan_map.get("swap")
         plan["swap_device"] = swap_part["device"] if swap_part else None
 
-        # Crypt specific variables
+        if self._config.network.wifi.enabled:
+            wifi_passphrase = getenv(self._config.network.wifi.passphrase_env_var, "")
+            plan["wifi_ssid"] = self._config.network.wifi.ssid
+            plan["wifi_psk"] = _derive_wifi_psk(self._config.network.wifi.ssid, wifi_passphrase)  # type: ignore
+            plan["wifi_iface"] = wifi_interface()
+
+        # Crypt-specific variables
         if self._is_encrypt:
             encryption_plan = self._build_encryption_plan()
             plan["encryption_luks_passphrase_env_var"] = self._config.disks.encryption.passphrase_env_var
