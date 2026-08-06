@@ -6,7 +6,7 @@
     state: present
     mode: '0644'
   vars:
-    _domain: '{{ keystone.network.domain if keystone.network.domain is defined else "localdomain" }}'
+    _domain: '{{ keystone.network.domain | default("localdomain") }}'
 
 - name: Install network manager
   community.general.pacman:
