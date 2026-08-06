@@ -23,7 +23,7 @@ _base_system_packages:
 _network_manager_pkg: networkmanager
 _network_manager_service: NetworkManager
 
-_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ _base_system_packages | join(" ") }}'
+_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ (_base_system_packages + keystone.extra_packages) | join(" ") }}'
 _genfstab_cmd: 'genfstab -U {{ system_root }}'
 _hwclock_cmd: '{{ chroot_command }} hwclock --systohc'
 _locale_gen_cmd: '{{ chroot_command }} locale-gen'

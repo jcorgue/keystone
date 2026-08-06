@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from enum import StrEnum
 from os import getenv
 from pathlib import Path
 from typing import Annotated, Literal
@@ -358,6 +359,15 @@ HttpsUrl = Annotated[
     ),
 ]
 
+
+class Shell(StrEnum):
+    """Shell elegible as default shell by user."""
+
+    BASH = "bash"
+    ZSH = "zsh"
+    FISH = "fish"
+
+
 # ----------------------
 # Models
 # ----------------------
@@ -536,13 +546,20 @@ class NetworkConfig(BaseModel):
     wifi: WifiConfig = Field(default_factory=WifiConfig)
 
 
+class UserConfig(BaseModel):
+    """User account settings."""
+
+    name: Username
+    password: PasswordHash
+    shell: Shell = Shell.BASH
+
+
 class SystemConfig(BaseModel):
     """
     User account, password, and locale settings.
     """
 
-    user: Username
-    password: PasswordHash
+    user: UserConfig
     locale: str = _DEFAULT_LOCALE
     time_region: str
     keymap: str = _DEFAULT_KEYMAP

@@ -45,8 +45,10 @@ network:
     psk_env_var: KEYSTONE_WIFI_PSK  # Optional - Default: KEYSTONE_WIFI_PSK. Read from this env var, never stored here
 
 system:
-  user: example-user  # Required - Lowercase start, alphanumeric/underscore/hyphen, max 32 chars
-  password: "$6$examplesalt$REPLACE_WITH_REAL_HASH..."  # Required - SHA-512 hash, e.g. `mkpasswd -m sha-512`
+  user:
+    name: example-user  # Required - Lowercase start, alphanumeric/underscore/hyphen, max 32 chars
+    password: "$6$examplesalt$REPLACE_WITH_REAL_HASH..."  # Required - SHA-512 hash, e.g. `mkpasswd -m sha-512`
+    shell: bash  # Optional - Default: bash
   time_region: Europe/Madrid  # Required - Must exist in /usr/share/zoneinfo
   locale: en_US.UTF-8  # Optional - Default: en_US.UTF-8
   keymap: us  # Optional - Default: us

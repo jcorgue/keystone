@@ -1,9 +1,9 @@
 ---
 - name: Create the main user
   ansible.builtin.user:
-    name: '{{ keystone.system.user }}'
-    password: '{{ keystone.system.password }}'
-    shell: /usr/bin/bash
+    name: '{{ keystone.system.user.name }}'
+    password: '{{ keystone.system.user.password }}'
+    shell: '/usr/bin/{{ keystone.system.user.shell }}'
     groups: '{{ _default_user_groups }}'
     append: true
     update_password: on_create

@@ -10,7 +10,7 @@ This module exposes `Plan` object that will be consumed by Ansible through `runn
 
 from typing import Any, NotRequired, TypedDict
 
-from .contract import REST_OF_DISK_KEYWORD, Config, convert_size_to_bytes
+from .contract import REST_OF_DISK_KEYWORD, Config, Shell, convert_size_to_bytes
 from .probe import disk_usable_space, is_boot_efi
 
 # Partition and filesystem related constants
@@ -445,6 +445,16 @@ class Plan:
 
         return {"physical_device": physical_device, "logical_device": logical_device, "container_name": container_name}
 
+    def _build_extra_packages(self) -> list[str]:
+        """
+        Builds the extra packages needed for the `base_system`. For now it will only add the selected user's shell
+        if not equal to Bash.
+        """
+        packages = []
+        if self._config.system.user.shell != Shell.BASH:
+            packages.append(self._config.system.user.shell.value)
+        return packages
+
     def _build_plan(self) -> dict[str, Any]:
         """
         Builds the final dictionary to pass to ansible-runner.
@@ -459,6 +469,7 @@ class Plan:
         plan["mkinitcpio_hooks"] = self._build_mkinitcpio_hooks()
         plan["partition_plan"] = self._partition_plan
         plan["mount_plan"] = self._build_mount_plan()
+        plan["extra_packages"] = self._build_extra_packages()
 
         swap_part = self._partition_plan_map.get("swap")
         plan["swap_device"] = swap_part["device"] if swap_part else None
