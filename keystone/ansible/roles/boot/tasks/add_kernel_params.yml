@@ -12,6 +12,7 @@
 - name: Add encryption kernel parameters
   when: keystone.disks.encryption.enabled
   ansible.builtin.set_fact:
+    # Params to boot with encrypted root partition: cryptdevice=UUID=<device-UUID>:<luks-container> root=<logical-device-path>
     kernel_params: >-
       {{
         kernel_params + [
