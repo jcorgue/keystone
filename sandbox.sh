@@ -70,8 +70,9 @@ set_boot_mode() {
 reset_vm() {
   if pid=$(pidof qemu-system-x86_64); then
     kill -TERM "${pid}" >/dev/null 2>&1
-    wait "${pid}" 2>/dev/null
+    sleep 1
   fi
+
   rm -f "${VDA}"
   rm -f "${UEFI_FIRMWARE_VARS}"
 }
