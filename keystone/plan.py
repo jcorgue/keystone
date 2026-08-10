@@ -13,7 +13,7 @@ from os import getenv
 from typing import Any, NotRequired, TypedDict
 
 from .contract import REST_OF_DISK_KEYWORD, Config, Shell, convert_size_to_bytes
-from .probe import disk_usable_space, is_boot_efi, wifi_interface
+from .probe import detect_gpus, disk_usable_space, is_boot_efi, wifi_interface
 
 # Partition and filesystem related constants
 _FIRST_PARTITION_START_MIB = 1
@@ -33,6 +33,22 @@ _LUKS_CONTAINER_SIZE_MIB = 16
 _CRYPT_DEVICE_PREFIX = "crypt_"
 """Prefix used to name the LUKS containers."""
 
+_GPU_VENDOR_TO_DRIVERS_MAP = {
+    "nvidia": ["nvidia-open"],
+    "amd": ["mesa", "vulkan-radeon", "libva-mesa-driver"],
+    "intel": ["mesa", "vulkan-intel", "intel-media-driver"],
+    "qemu": ["mesa"],
+    "virtualbox": ["mesa"],
+    "vmware": ["mesa", "open-vm-tools"],
+}
+"""GPU vendor to drivers package map."""
+
+_AUDIO_SERVER_PACKAGES = {
+    "pipewire": ["pipewire", "pipewire-pulse", "pipewire-alsa", "wireplumber"],
+    "pulseaudio": ["pulseaudio", "pulseaudio-alsa"],
+    "none": [],
+}
+"""Audio server to packages map."""
 
 # ----------------------
 # Helper functions
@@ -97,6 +113,20 @@ def _encrypted_device_name(partition_name: str) -> str:
     Returns the path to the encrypted device relative to a partition.
     """
     return "/dev/mapper/" + _encrypted_container_name(partition_name)
+
+
+def _resolve_video_drivers(vendor: str) -> list[str]:
+    """
+    Resolve the GPU driver based on the vendor (Nvidia, AMD, etc.).
+    """
+    return _GPU_VENDOR_TO_DRIVERS_MAP.get(vendor, [])
+
+
+def _resolve_audio_drivers(audio_server: str) -> list[str]:
+    """
+    Resolve the list of packages for the selected audio server (Pulseaudio or Pipewire).
+    """
+    return _AUDIO_SERVER_PACKAGES.get(audio_server, [])
 
 
 # ----------------------
@@ -462,6 +492,34 @@ class Plan:
             packages.append(self._config.system.user.shell.value)
         return packages
 
+    def _build_gpu_driver_packages(self) -> list[str]:
+        """
+        Builds the list of packages needed for GPU drivers depending on the user hardware.
+        Dynamical detection only will be performed if `packages.drivers.video` is null, will return
+        the user input otherwise.
+        """
+        if video_drivers := self._config.packages.drivers.video:
+            # If user selected 'none', omit drivers installation by returning empty list
+            if video_drivers == "none":
+                return []
+
+            # Parse into list if user choose a single driver
+            return [video_drivers] if isinstance(video_drivers, str) else video_drivers
+
+        packages = []
+
+        for vendor, _ in detect_gpus():
+            packages.extend(_resolve_video_drivers(vendor))
+
+        # Return a deduplicate list
+        return list(dict.fromkeys(packages))
+
+    def _build_audio_server_packages(self) -> list[str]:
+        """
+        Build the needed packages for the audio server selected by user.
+        """
+        return _resolve_audio_drivers(self._config.packages.audio_server)
+
     def _build_plan(self) -> dict[str, Any]:
         """
         Builds the final dictionary to pass to ansible-runner.
@@ -477,6 +535,9 @@ class Plan:
         plan["partition_plan"] = self._partition_plan
         plan["mount_plan"] = self._build_mount_plan()
         plan["extra_packages"] = self._build_extra_packages()
+        plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
+        plan["audio_server_packages"] = self._build_audio_server_packages()
+        print(plan["gpu_drivers_packages"])
 
         swap_part = self._partition_plan_map.get("swap")
         plan["swap_device"] = swap_part["device"] if swap_part else None

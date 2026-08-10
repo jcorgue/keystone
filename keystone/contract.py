@@ -20,15 +20,17 @@ from collections.abc import Callable
 from enum import StrEnum
 from os import getenv
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, model_validator
+from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from .exceptions import ConfigFileNotFound, InvalidYAMLConfigFile, UnreadableConfigFile
 from .probe import (
+    detect_gpus,
     disk_exists,
     disk_usable_space,
+    is_legacy_nvidia_gpu,
     keymap_exists,
     locale_exists,
     timezone_exists,
@@ -70,6 +72,7 @@ _DEFAULT_LVM_LV_VAR = "lv_var"
 
 # System defaults
 _DEFAULT_LOCALE = "en_US.UTF-8"
+_DEFAULT_TIME_REGION = "Europe/Madrid"
 _DEFAULT_KEYMAP = "us"
 
 # Security defaults
@@ -377,6 +380,14 @@ class Shell(StrEnum):
     FISH = "fish"
 
 
+class AudioServer(StrEnum):
+    """Audio server to install on the system."""
+
+    PIPEWIRE = "pipewire"
+    PULSEAUDIO = "pulseaudio"
+    NONE = "none"
+
+
 # ----------------------
 # Models
 # ----------------------
@@ -401,7 +412,7 @@ class EncryptionConfig(BaseModel):
         if self.enabled and not getenv(self.passphrase_env_var):
             raise ValueError(
                 f"You must set the environmental variable '{self.passphrase_env_var}' to enable encryption. "
-                f"E.g: `{self.passphrase_env_var}=SOME_PASSPHRASE keystone install`."
+                f"E.g: `{self.passphrase_env_var}=SOME_PASSPHRASE keystone install`"
             )
         return self
 
@@ -575,7 +586,14 @@ class UserConfig(BaseModel):
 
     name: Username
     password: PasswordHash
+    root_password: PasswordHash | None = None
     shell: Shell = Shell.BASH
+
+    @field_validator("shell", mode="before")
+    @classmethod
+    def coerce_shell(cls, value: Any) -> object:
+        """Set `shell` to default value if null or empty."""
+        return Shell.BASH if value is None else value
 
 
 class SystemConfig(BaseModel):
@@ -585,7 +603,7 @@ class SystemConfig(BaseModel):
 
     user: UserConfig
     locale: str = _DEFAULT_LOCALE
-    time_region: str
+    time_region: str = _DEFAULT_TIME_REGION
     keymap: str = _DEFAULT_KEYMAP
 
     @model_validator(mode="after")
@@ -637,22 +655,45 @@ class SSHConfig(BaseModel):
 
 
 class SecurityConfig(BaseModel):
-    """SSH, firewall, and root login settings. Defaults are secure-by-default."""
+    """SSH settings. Defaults are secure-by-default."""
 
     ssh: SSHConfig = Field(default_factory=SSHConfig)
-    firewall: bool = True
-    disable_root_login: bool = True
 
 
 class DriversOverride(BaseModel):
     """
     Manual driver override.
 
-    Hardware (GPU/audio) drivers are autodetected, but maybe overrriden by user.
+    Hardware (GPU) drivers are autodetected, but maybe overrriden by user.
     """
 
-    video: list[PackageName] | None = None
-    audio: list[PackageName] | None = None
+    video: list[PackageName] | PackageName | None = None
+
+    @field_validator("video", mode="after")
+    @classmethod
+    def validate_video_drivers(cls, value: list[str] | str | None, info: ValidationInfo) -> list[str] | str | None:
+        if _is_schema_only(info):
+            return value
+
+        if value is not None:
+            return value  # User override - trust it, pacman will reject bad names naturally
+
+        gpus = detect_gpus()
+
+        if not gpus:
+            raise ValueError(
+                "No GPU detected (or unrecognized). If this is unexpected, set `packages.drivers.video` manually. "
+                "If want to skip drivers installation, set `packages.drivers.video` to 'none' (video: 'none')"
+            )
+
+        for vendor, chip in gpus:
+            if vendor == "nvidia" and is_legacy_nvidia_gpu(chip):
+                raise ValueError(
+                    f"Legacy NVIDIA GPU detected ({chip}) - automatic driver selection is not supported. "
+                    "Set packages.drivers.video manually. See: https://wiki.archlinux.org/title/NVIDIA"
+                )
+
+        return value
 
 
 class PackagesConfig(BaseModel):
@@ -661,9 +702,16 @@ class PackagesConfig(BaseModel):
     """
 
     drivers: DriversOverride = Field(default_factory=DriversOverride)
+    audio_server: AudioServer = AudioServer.NONE
     video_server: Literal["wayland", "xorg", "none"] = _DEFAULT_VIDEO_SERVER
     desktop_env: Literal["gnome", "kde", "hyprland", "none"] = _DEFAULT_DESKTOP_ENV
     extra: list[PackageName] = Field(default_factory=list)
+
+    @field_validator("audio_server", mode="before")
+    @classmethod
+    def coerce_audio_server(cls, value: Any) -> object:
+        """Set `audio_server` to default value if null or empty."""
+        return AudioServer.NONE if value is None else value
 
 
 class ExtrasConfig(BaseModel):

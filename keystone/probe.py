@@ -7,7 +7,7 @@ Live-system probing functions used for semantic config validation.
 # TODO: Improve the way of getting the disk available size since `lsblk` doesn't care about used/free space
 # TODO: Improve `disk_exists` so its only True when device is not already partitioned
 # TODO: Add probe functions to ensure user has enough RAM for installation
-# TODO: Improve the general usage of `subprocess.run`
+# TODO: Improve the general usage of `subprocess.run` and the handling of exceptions
 
 import json
 import re
@@ -17,13 +17,27 @@ from pathlib import Path
 _FIRST_PARTITION_START_RESERVED = 1 * (1024**2)  # 1 MiB - the first start partition offset
 _GPT_END_BYTES_RESERVED = 1 * (1024**2)  # 1 MiB - saved at the end of disk for GPT backup
 _LVM_PE_RESERVED = 4 * (1024**2)  # 4 MiB - 1 Physical Extend reserved for LVM metadata
-_LUKS2_CONTAINER_RESERVED = 16 * (1024**2)  # 16 MiB for LUKS container
+_LUKS2_CONTAINER_RESERVED = 16 * (1024**2)  # 16 MiB - LUKS container size
 _RESERVED_BYTES = _FIRST_PARTITION_START_RESERVED + _GPT_END_BYTES_RESERVED
 
 _ZONEINFO_ROOT = Path("/usr/share/zoneinfo")
 _LOCALE_GEN = Path("/etc/locale.gen")
 _EFI_CHECK_FILE = Path("/sys/firmware/efi/fw_platform_size")
 _ARCHISO_ROOT = Path("/run/archiso/airootfs")
+
+_SIGNATURE_TO_VENDOR = [
+    ("nvidia", "nvidia"),
+    ("advanced micro", "amd"),
+    ("intel", "intel"),
+    ("red hat", "qemu"),
+    ("virtio", "qemu"),
+    ("innotek", "virtualbox"),
+    ("vmware", "vmware"),
+]
+"""Tuple association between `lscpi` output signature with GPU vendor."""
+
+_NVIDIA_LEGACY_FAMILIES = frozenset({"GV", "GP", "GM", "GK", "GF", "GT"})
+"""List of Nvidia chips considered legacy (Volta through Tesla)."""
 
 
 def is_archiso() -> bool:
@@ -160,6 +174,56 @@ def wifi_interface() -> str | None:
     Returns:
         The interface name (e.g. 'wlp3s0') or None if no wireless interface is found.
     """
-    result = subprocess.run(["iw", "dev"], capture_output=True, text=True)
+    try:
+        result = subprocess.run(["iw", "dev"], capture_output=True, text=True, check=True)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+
     match = re.search(r"Interface (\w+)", result.stdout)
     return match.group(1) if match else None
+
+
+def detect_gpus() -> list[tuple[str, str]]:
+    """
+    Detect GPU vendor(s) and chip codes present in the system via PCI bus.
+
+    Returns:
+        A list of (vendor, chip_code) tuples e.g. [('nvidia', 'TU104'), ('amd', '')].
+        Empty list if no GPU detected.
+    """
+    try:
+        result = subprocess.run(["lspci", "-mm", "-d", "::0300"], capture_output=True, text=True, check=True)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return []
+
+    def _extract_nvidia_chip(line: str) -> str:
+        """Extract the chip from lspci output e.g. 'TU104', 'GM204'."""
+        chips_pattern = r"\b(G[A-Z]\d+|T[A-Z]\d+|AD\d+|GB\d+)\b"
+        match = re.search(chips_pattern, line, re.IGNORECASE)
+        chip = match.group(1)[:2].upper() if match else ""  # Extract the two first chip letters ('AD', 'GV, etc.)
+        return chip
+
+    vendors = []
+    seen = set()
+
+    for line in result.stdout.splitlines():
+        for signature, vendor in _SIGNATURE_TO_VENDOR:
+            if signature in line.lower() and vendor not in seen:
+                chip = _extract_nvidia_chip(line) if vendor == "nvidia" else ""
+                vendors.append((vendor, chip))
+                seen.add(vendor)
+
+    return vendors
+
+
+def is_legacy_nvidia_gpu(chip: str) -> bool:
+    """
+    Check if the Nvidia Chip is considered legacy (Volta, Pascal, Maxwell, etc.)
+
+    Args:
+        chip (str): Code of the chip (GV, GP, etc.)
+
+    Returns:
+        bool: True if chip is legacy, False otherwise.
+    """
+    return chip in _NVIDIA_LEGACY_FAMILIES

@@ -6,4 +6,7 @@
 
 - name: Install paru
   when: not _paru_stat.stat.exists
-  ansible.builtin.import_tasks: paru_install.yml
+  ansible.builtin.import_tasks: install_paru.yml
+
+- name: Install video and sound drivers
+  ansible.builtin.import_tasks: install_drivers.yml

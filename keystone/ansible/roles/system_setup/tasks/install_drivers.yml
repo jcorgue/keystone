@@ -1,0 +1,14 @@
+---
+- name: Install GPU drivers
+  community.general.pacman:
+    name: '{{ keystone.gpu_drivers_packages }}'
+    state: present
+    update_cache: true
+  when: keystone.gpu_drivers_packages | length > 0
+
+- name: Install audio server
+  community.general.pacman:
+    name: '{{ keystone.audio_server_packages }}'
+    state: present
+    update_cache: true
+  when: keystone.audio_server_packages | length > 0
