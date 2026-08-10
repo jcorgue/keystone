@@ -687,7 +687,8 @@ class DriversOverride(BaseModel):
             )
 
         for vendor, chip in gpus:
-            if vendor == "nvidia" and is_legacy_nvidia_gpu(chip):
+            chip_prefix = chip[:2] if chip else ""  # Extract the two first letter of the chip
+            if vendor == "nvidia" and is_legacy_nvidia_gpu(chip_prefix):
                 raise ValueError(
                     f"Legacy NVIDIA GPU detected ({chip}) - automatic driver selection is not supported. "
                     "Set packages.drivers.video manually. See: https://wiki.archlinux.org/title/NVIDIA"

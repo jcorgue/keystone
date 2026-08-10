@@ -200,7 +200,7 @@ def detect_gpus() -> list[tuple[str, str]]:
         """Extract the chip from lspci output e.g. 'TU104', 'GM204'."""
         chips_pattern = r"\b(G[A-Z]\d+|T[A-Z]\d+|AD\d+|GB\d+)\b"
         match = re.search(chips_pattern, line, re.IGNORECASE)
-        chip = match.group(1)[:2].upper() if match else ""  # Extract the two first chip letters ('AD', 'GV, etc.)
+        chip = match.group(1).upper() if match else ""  # Extract the two first chip letters ('AD', 'GV, etc.)
         return chip
 
     vendors = []
