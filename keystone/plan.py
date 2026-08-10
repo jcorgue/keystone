@@ -503,7 +503,7 @@ class Plan:
             if video_drivers == "none":
                 return []
 
-            # Parse into list if user choose a single driver
+            # Parse into list if user chose a single driver
             return [video_drivers] if isinstance(video_drivers, str) else video_drivers
 
         packages = []
