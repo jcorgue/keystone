@@ -58,13 +58,15 @@ security:
     enabled: false  # Optional - Default: false
     ssh_key: null  # Required if security.ssh.enabled = true - Public key only, e.g. "ssh-ed25519 AAAA... user@host"
     ssh_port: 22  # Optional - Default: 22 - Range: 1-65535
+    permit_root_login: no  # Optional - Default: no (recommended) - Choose one of: yes | no | "prohibit-password"
 
 packages:
   drivers:
-    video: null  # Optional overrides - Leave null to auto-detect or set to 'none' to skip drivers installation
+    video: null # Optional overrides - Leave null to auto-detect, set to "none" to omit drivers installation or explicitly indicate the drivers: e.g "mesa", ["mesa", "vulkan-radeon"]
   audio_server: pipewire  # Optional - Default: pipewire - Choose one of: pipewire | pulseaudio | none
   video_server: none  # Optional - Default: none - Choose one of: wayland | xorg | none
   desktop_env: none  # Optional - Default: none - Choose one of: gnome | kde | hyprland | none
+  install_paru: true  # Optional - Default: true
   extra:  # Optional - Default: empty - Omit if don't want to install any extra packages
     - neovim
     - git
