@@ -84,6 +84,7 @@ _DEFAULT_PSK_PASSPHRASE_ENV_VAR = "KEYSTONE_WIFI_PSK"
 # Packages defaults
 _DEFAULT_VIDEO_SERVER: Literal["wayland", "xorg", "none"] = "wayland"
 _DEFAULT_DESKTOP_ENV: Literal["gnome", "kde", "hyprland", "none"] = "none"
+_DEFAULT_INSTALL_PARU = True
 
 # Network defaults
 _DEFAULT_HOSTNAME = "keystone"
@@ -388,6 +389,14 @@ class AudioServer(StrEnum):
     NONE = "none"
 
 
+class SSHPermitRootLogin(StrEnum):
+    """Elegible options for `PermitRootLogin` sshd config keyword."""
+
+    YES = "yes"
+    NO = "no"
+    PROHIBIT_PASSWORD = "prohibit-password"
+
+
 # ----------------------
 # Models
 # ----------------------
@@ -637,6 +646,7 @@ class SSHConfig(BaseModel):
     enabled: bool = _DEFAULT_SSH_ENABLED
     ssh_key: SSHPublicKey | None = None
     ssh_port: int = Field(default=_DEFAULT_SSH_PORT, ge=1, le=65535)
+    permit_root_login: SSHPermitRootLogin = SSHPermitRootLogin.NO
 
     @model_validator(mode="after")
     def check_enabled_requires_key(self) -> SSHConfig:
@@ -652,6 +662,20 @@ class SSHConfig(BaseModel):
                 "SSH would be enabled with no way to authenticate"
             )
         return self
+
+    @field_validator("permit_root_login", mode="before")
+    @classmethod
+    def coerce_none_permit_root_login(cls, value: Any) -> object:
+        """Set `permit_root_login` to default value if null or empty."""
+        return SSHPermitRootLogin.NO if value is None else value
+
+    @field_validator("permit_root_login", mode="before")
+    @classmethod
+    def coerce_bool_permit_root_login(cls, value: Any) -> object:
+        """Parse boolean into 'yes' or 'no' as expected by `PermitRootLogin` keyword in sshd_config."""
+        if isinstance(value, bool):
+            return SSHPermitRootLogin.YES if value else SSHPermitRootLogin.NO
+        return value
 
 
 class SecurityConfig(BaseModel):
@@ -706,6 +730,7 @@ class PackagesConfig(BaseModel):
     audio_server: AudioServer = AudioServer.NONE
     video_server: Literal["wayland", "xorg", "none"] = _DEFAULT_VIDEO_SERVER
     desktop_env: Literal["gnome", "kde", "hyprland", "none"] = _DEFAULT_DESKTOP_ENV
+    install_paru: bool = _DEFAULT_INSTALL_PARU
     extra: list[PackageName] = Field(default_factory=list)
 
     @field_validator("audio_server", mode="before")

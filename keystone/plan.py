@@ -537,7 +537,6 @@ class Plan:
         plan["extra_packages"] = self._build_extra_packages()
         plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
         plan["audio_server_packages"] = self._build_audio_server_packages()
-        print(plan["gpu_drivers_packages"])
 
         swap_part = self._partition_plan_map.get("swap")
         plan["swap_device"] = swap_part["device"] if swap_part else None

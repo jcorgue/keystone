@@ -1,0 +1,45 @@
+---
+- name: Install SSH package
+  community.general.pacman:
+    name: '{{ _ssh_pkg }}'
+    state: present
+    update_cache: true
+
+- name: Configure SSH port
+  ansible.builtin.lineinfile:
+    path: '{{ _ssh_config_path }}'
+    regexp: '^#?Port '
+    line: 'Port {{ keystone.security.ssh.ssh_port }}'
+
+- name: Disable password authentication
+  ansible.builtin.lineinfile:
+    path: '{{ _ssh_config_path }}'
+    regexp: '^#?PasswordAuthentication '
+    line: 'PasswordAuthentication no'
+
+- name: Configure PermitRootLogin
+  ansible.builtin.lineinfile:
+    path: '{{ _ssh_config_path }}'
+    regexp: '^#?PermitRootLogin '
+    line: 'PermitRootLogin {{ keystone.security.ssh.permit_root_login }}'
+
+- name: Create .ssh directory for user
+  ansible.builtin.file:
+    path: '{{ _ssh_dir_path }}'
+    state: directory
+    owner: '{{ keystone.system.user.name }}'
+    group: '{{ keystone.system.user.name }}'
+    mode: '0700'
+
+- name: Write '{{ _ssh_authorized_keys_path }}'
+  ansible.builtin.copy:
+    content: '{{ keystone.security.ssh.ssh_key }}'
+    dest: '{{ _ssh_authorized_keys_path }}'
+    owner: '{{ keystone.system.user.name }}'
+    group: '{{ keystone.system.user.name }}'
+    mode: '0600'
+
+- name: Enable sshd service
+  ansible.builtin.service:
+    name: '{{ _ssh_service }}'
+    enabled: true

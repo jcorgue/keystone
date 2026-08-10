@@ -2,11 +2,16 @@
 - name: Check if paru binary is already installed
   ansible.builtin.stat:
     path: '{{ _paru_bin }}'
+  when: keystone.packages.install_paru
   register: _paru_stat
 
 - name: Install paru
-  when: not _paru_stat.stat.exists
+  when: keystone.packages.install_paru and not _paru_stat.stat.exists
   ansible.builtin.import_tasks: install_paru.yml
 
 - name: Install video and sound drivers
   ansible.builtin.import_tasks: install_drivers.yml
+
+- name: Install and configure SSH
+  when: keystone.security.ssh.enabled
+  ansible.builtin.import_tasks: configure_ssh.yml

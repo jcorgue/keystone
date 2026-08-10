@@ -7,3 +7,9 @@ _paru_pkg_pattern: 'paru-*.pkg.tar.zst'
 _paru_dependencies:
   - cargo
   - git
+
+_ssh_pkg: openssh
+_ssh_service: sshd
+_ssh_dir_path: '/home/{{ keystone.system.user.name }}/.ssh'
+_ssh_config_path: /etc/ssh/sshd_config
+_ssh_authorized_keys_path: '{{ _ssh_dir_path }}/authorized_keys'
