@@ -15,4 +15,4 @@
     password: '{{ keystone.system.user.root_password }}'
     update_password: always
   delegate_to: arch_chroot
-  when: keystone.system.user.root_password
+  when: keystone.system.user.root_password is defined
