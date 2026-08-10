@@ -7,30 +7,30 @@
 
 - name: Clone paru repository
   ansible.builtin.git:
-    repo: "{{ _paru_repo }}"
-    dest: "{{ _paru_build_dir }}"
+    repo: '{{ _paru_repo }}'
+    dest: '{{ _paru_build_dir }}'
     version: master
     single_branch: true
     update: true
     force: true
   become: true
-  become_user: "{{ keystone.system.user.name }}"
+  become_user: '{{ keystone.system.user.name }}'
 
 - name: Build paru package
   ansible.builtin.command:
     cmd: '{{ _makepkg_cmd }}'
-    chdir: "{{ _paru_build_dir }}"
+    chdir: '{{ _paru_build_dir }}'
   become: true
-  become_user: "{{ keystone.system.user.name }}"
+  become_user: '{{ keystone.system.user.name }}'
   changed_when: true
 
 - name: Find built paru package
   ansible.builtin.find:
-    paths: "{{ _paru_build_dir }}"
+    paths: '{{ _paru_build_dir }}'
     patterns: '{{ _paru_pkg_pattern }}'
   register: _paru_pkg
 
 - name: Install paru package
   community.general.pacman:
-    name: "{{ _paru_pkg.files[0].path }}"
+    name: '{{ _paru_pkg.files[0].path }}'
     state: present
