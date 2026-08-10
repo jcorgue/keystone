@@ -20,10 +20,10 @@ from collections.abc import Callable
 from enum import StrEnum
 from os import getenv
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 import yaml
-from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, ValidationInfo, field_validator, model_validator
 
 from .exceptions import ConfigFileNotFound, InvalidYAMLConfigFile, UnreadableConfigFile
 from .probe import (
@@ -61,7 +61,6 @@ _MIN_SIZE_MAP = {
 """Map used to dinamically calculate the minimum size of the partition that chose `REST_OF_DISK_KEYWORD`."""
 
 # Disk defaults
-_DEFAULT_PARTITION_LAYOUT: Literal["standard", "lvm"] = "standard"
 _DEFAULT_ENCRYPTION_ENABLED = False
 
 # LVM default config
@@ -82,8 +81,6 @@ _DEFAULT_LUKS_PASSPHRASE_ENV_VAR = "KEYSTONE_LUKS_PASSPHRASE"
 _DEFAULT_PSK_PASSPHRASE_ENV_VAR = "KEYSTONE_WIFI_PSK"
 
 # Packages defaults
-_DEFAULT_VIDEO_SERVER: Literal["wayland", "xorg", "none"] = "wayland"
-_DEFAULT_DESKTOP_ENV: Literal["gnome", "kde", "hyprland", "none"] = "none"
 _DEFAULT_INSTALL_PARU = True
 
 # Network defaults
@@ -135,6 +132,66 @@ _LVM_NAME_PATTERN = re.compile(r"^(?!(?:\.|\.\.|snapshot|pvmove)$)[a-zA-Z0-9_.+]
 LVM name pattern. Enforces lvm(8) rules: allowed characters (a-z, A-Z, 0-9, +, _, ., -),
 cannot begin with a hyphen, and cannot be a reserved name (., .., snapshot, pvmove).
 """
+
+
+# ----------------------
+# Helper functions
+# ----------------------
+
+
+class PartitionLayoutEnum(StrEnum):
+    """Different available partition layouts."""
+
+    STANDARD = "standard"
+    LVM = "lvm"
+
+
+class ShellEnum(StrEnum):
+    """Shell elegible as default shell by user."""
+
+    BASH = "bash"
+    ZSH = "zsh"
+    FISH = "fish"
+
+
+class AudioServerEnum(StrEnum):
+    """Audio server to install on the system."""
+
+    PIPEWIRE = "pipewire"
+    PULSEAUDIO = "pulseaudio"
+    NONE = "none"
+
+
+class SSHPermitRootLoginEnum(StrEnum):
+    """Elegible options for `PermitRootLogin` sshd config keyword."""
+
+    YES = "yes"
+    NO = "no"
+    PROHIBIT_PASSWORD = "prohibit-password"
+
+
+class VideoServerEnum(StrEnum):
+    """Elegible video servers."""
+
+    XORG = "xorg"
+    WAYLAND = "wayland"
+    NONE = "none"
+
+
+class DesktopEnvEnum(StrEnum):
+    """Elegible desktop enviroments."""
+
+    GNOME = "gnome"
+    KDE = "kde"
+    NONE = "none"
+
+
+_DEFAULT_PARTITION_LAYOUT = PartitionLayoutEnum.STANDARD
+_DEFAULT_SHELL = ShellEnum.BASH
+_DEFAULT_AUDIO_SERVER = AudioServerEnum.NONE
+_DEFAULT_SSH_PERMIT_ROOT_LOGIN = SSHPermitRootLoginEnum.NO
+_DEFAULT_VIDEO_SERVER = VideoServerEnum.NONE
+_DEFAULT_DESKTOP_ENV = DesktopEnvEnum.NONE
 
 
 # ----------------------
@@ -211,6 +268,25 @@ def _pattern_validator(pattern: re.Pattern[str], err_msg: str) -> Callable[[str]
         return value
 
     return _validate
+
+
+def _default_if_none(default_value: Any) -> Callable[[Any], Any]:
+    """
+    Build a function that coerce a None value into a default value.
+    Use to set the default value instead to raise an error when user
+    leave empty a field that expect a series of values only.
+
+    Args:
+        default_value (Any): Default value to parse the null value.
+
+    Returns:
+        A callable suitable for `Annotated[str, BeforeValidator(...)]`.
+    """
+
+    def _coerce(value: Any) -> Any:
+        return default_value if value is None else value
+
+    return _coerce
 
 
 def _size_validator(pattern: re.Pattern[str], min_size_bytes: int, err_msg: str) -> Callable[[str], str]:
@@ -372,30 +448,14 @@ HttpsUrl = Annotated[
     ),
 ]
 
-
-class Shell(StrEnum):
-    """Shell elegible as default shell by user."""
-
-    BASH = "bash"
-    ZSH = "zsh"
-    FISH = "fish"
-
-
-class AudioServer(StrEnum):
-    """Audio server to install on the system."""
-
-    PIPEWIRE = "pipewire"
-    PULSEAUDIO = "pulseaudio"
-    NONE = "none"
-
-
-class SSHPermitRootLogin(StrEnum):
-    """Elegible options for `PermitRootLogin` sshd config keyword."""
-
-    YES = "yes"
-    NO = "no"
-    PROHIBIT_PASSWORD = "prohibit-password"
-
+PartitionLayout = Annotated[PartitionLayoutEnum, BeforeValidator(_default_if_none(_DEFAULT_PARTITION_LAYOUT))]
+Shell = Annotated[ShellEnum, BeforeValidator(_default_if_none(_DEFAULT_SHELL))]
+SSHPermitRootLogin = Annotated[
+    SSHPermitRootLoginEnum, BeforeValidator(_default_if_none(_DEFAULT_SSH_PERMIT_ROOT_LOGIN))
+]
+VideoServer = Annotated[VideoServerEnum, BeforeValidator(_default_if_none(_DEFAULT_VIDEO_SERVER))]
+AudioServer = Annotated[AudioServerEnum, BeforeValidator(_default_if_none(_DEFAULT_AUDIO_SERVER))]
+DesktopEnv = Annotated[DesktopEnvEnum, BeforeValidator(_default_if_none(_DEFAULT_DESKTOP_ENV))]
 
 # ----------------------
 # Models
@@ -466,7 +526,7 @@ class DiskConfig(BaseModel):
     """
 
     disk: str
-    layout: Literal["standard", "lvm"] = _DEFAULT_PARTITION_LAYOUT
+    layout: PartitionLayout = _DEFAULT_PARTITION_LAYOUT
     partitions: PartitionsConfig
     lvm_config: LVMConfig = Field(default_factory=LVMConfig)
     encryption: EncryptionConfig = Field(default_factory=EncryptionConfig)
@@ -596,13 +656,7 @@ class UserConfig(BaseModel):
     name: Username
     password: PasswordHash
     root_password: PasswordHash | None = None
-    shell: Shell = Shell.BASH
-
-    @field_validator("shell", mode="before")
-    @classmethod
-    def coerce_shell(cls, value: Any) -> object:
-        """Set `shell` to default value if null or empty."""
-        return Shell.BASH if value is None else value
+    shell: Shell = ShellEnum.BASH
 
 
 class SystemConfig(BaseModel):
@@ -646,7 +700,7 @@ class SSHConfig(BaseModel):
     enabled: bool = _DEFAULT_SSH_ENABLED
     ssh_key: SSHPublicKey | None = None
     ssh_port: int = Field(default=_DEFAULT_SSH_PORT, ge=1, le=65535)
-    permit_root_login: SSHPermitRootLogin = SSHPermitRootLogin.NO
+    permit_root_login: SSHPermitRootLogin = SSHPermitRootLoginEnum.NO
 
     @model_validator(mode="after")
     def check_enabled_requires_key(self) -> SSHConfig:
@@ -665,16 +719,10 @@ class SSHConfig(BaseModel):
 
     @field_validator("permit_root_login", mode="before")
     @classmethod
-    def coerce_none_permit_root_login(cls, value: Any) -> object:
-        """Set `permit_root_login` to default value if null or empty."""
-        return SSHPermitRootLogin.NO if value is None else value
-
-    @field_validator("permit_root_login", mode="before")
-    @classmethod
     def coerce_bool_permit_root_login(cls, value: Any) -> object:
         """Parse boolean into 'yes' or 'no' as expected by `PermitRootLogin` keyword in sshd_config."""
         if isinstance(value, bool):
-            return SSHPermitRootLogin.YES if value else SSHPermitRootLogin.NO
+            return SSHPermitRootLoginEnum.YES if value else SSHPermitRootLoginEnum.NO
         return value
 
 
@@ -727,17 +775,11 @@ class PackagesConfig(BaseModel):
     """
 
     drivers: DriversOverride = Field(default_factory=DriversOverride)
-    audio_server: AudioServer = AudioServer.NONE
-    video_server: Literal["wayland", "xorg", "none"] = _DEFAULT_VIDEO_SERVER
-    desktop_env: Literal["gnome", "kde", "hyprland", "none"] = _DEFAULT_DESKTOP_ENV
+    audio_server: AudioServer = AudioServerEnum.NONE
+    video_server: VideoServer = _DEFAULT_VIDEO_SERVER
+    desktop_env: DesktopEnv = _DEFAULT_DESKTOP_ENV
     install_paru: bool = _DEFAULT_INSTALL_PARU
     extra: list[PackageName] = Field(default_factory=list)
-
-    @field_validator("audio_server", mode="before")
-    @classmethod
-    def coerce_audio_server(cls, value: Any) -> object:
-        """Set `audio_server` to default value if null or empty."""
-        return AudioServer.NONE if value is None else value
 
 
 class ExtrasConfig(BaseModel):

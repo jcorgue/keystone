@@ -12,7 +12,7 @@ from hashlib import pbkdf2_hmac
 from os import getenv
 from typing import Any, NotRequired, TypedDict
 
-from .contract import REST_OF_DISK_KEYWORD, Config, Shell, convert_size_to_bytes
+from .contract import REST_OF_DISK_KEYWORD, Config, ShellEnum, convert_size_to_bytes
 from .probe import detect_gpus, disk_usable_space, is_boot_efi, wifi_interface
 
 # Partition and filesystem related constants
@@ -488,7 +488,7 @@ class Plan:
         if not equal to Bash.
         """
         packages = []
-        if self._config.system.user.shell != Shell.BASH:
+        if self._config.system.user.shell != ShellEnum.BASH:
             packages.append(self._config.system.user.shell.value)
         return packages
 
