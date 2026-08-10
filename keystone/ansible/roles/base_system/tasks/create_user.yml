@@ -8,3 +8,11 @@
     append: true
     update_password: on_create
   delegate_to: arch_chroot
+
+- name: Set root password
+  ansible.builtin.user:
+    name: root
+    password: '{{ keystone.system.user.root_password }}'
+    update_password: always
+  delegate_to: arch_chroot
+  when: keystone.system.user.root_password
