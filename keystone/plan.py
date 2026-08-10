@@ -12,7 +12,7 @@ from hashlib import pbkdf2_hmac
 from os import getenv
 from typing import Any, NotRequired, TypedDict
 
-from .contract import REST_OF_DISK_KEYWORD, Config, ShellEnum, convert_size_to_bytes
+from .contract import REST_OF_DISK_KEYWORD, Config, DriversModeEnum, ShellEnum, convert_size_to_bytes
 from .probe import detect_gpus, disk_usable_space, is_boot_efi, wifi_interface
 
 # Partition and filesystem related constants
@@ -498,21 +498,17 @@ class Plan:
         Dynamical detection only will be performed if `packages.drivers.video` is null, will return
         the user input otherwise.
         """
-        if video_drivers := self._config.packages.drivers.video:
-            # If user selected 'none', omit drivers installation by returning empty list
-            if video_drivers == "none":
+        match self._config.packages.video_drivers.mode:
+            case DriversModeEnum.NONE:
                 return []
-
-            # Parse into list if user chose a single driver
-            return [video_drivers] if isinstance(video_drivers, str) else video_drivers
-
-        packages = []
-
-        for vendor, _ in detect_gpus():
-            packages.extend(_resolve_video_drivers(vendor))
-
-        # Return a deduplicate list
-        return list(dict.fromkeys(packages))
+            case DriversModeEnum.MANUAL:
+                return self._config.packages.video_drivers.packages or []
+            case DriversModeEnum.AUTO:
+                packages = []
+                for vendor, _ in detect_gpus():
+                    packages.extend(_resolve_video_drivers(vendor))
+                # Return a deduplicated list
+                return list(dict.fromkeys(packages))
 
     def _build_audio_server_packages(self) -> list[str]:
         """

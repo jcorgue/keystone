@@ -61,8 +61,9 @@ security:
     permit_root_login: no  # Optional - Default: no (recommended) - Choose one of: yes | no | "prohibit-password"
 
 packages:
-  drivers:
-    video: null # Optional overrides - Leave null to auto-detect, set to "none" to omit drivers installation or explicitly indicate the drivers: e.g "mesa", ["mesa", "vulkan-radeon"]
+  video_drivers:
+    mode: none  # Optional - Default: none - Choose one of: auto | manual | none - Set to auto to auto-detect GPU and install its drivers
+    packages:  # Required if mode = manual, ignored if mode = none or auto - List of drivers packages to install
   audio_server: pipewire  # Optional - Default: pipewire - Choose one of: pipewire | pulseaudio | none
   video_server: none  # Optional - Default: none - Choose one of: wayland | xorg | none
   desktop_env: none  # Optional - Default: none - Choose one of: gnome | kde | hyprland | none

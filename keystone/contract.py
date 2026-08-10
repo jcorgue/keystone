@@ -12,6 +12,7 @@ This module exposes different models responsible of validating the user input ob
 # TODO: Validate wifi.ssid using a pattern instead of a raw str
 # TODO: Type size arguments in converting functions (i.e `convert_size_to_bytes`)
 #       so the get Size types instead of raw strings
+# TODO: Raise a warning when video_drivers.mode is manual and video_drivers.packages is not None
 
 from __future__ import annotations
 
@@ -186,12 +187,21 @@ class DesktopEnvEnum(StrEnum):
     NONE = "none"
 
 
+class DriversModeEnum(StrEnum):
+    """Elegible drivers installation mode."""
+
+    AUTO = "auto"
+    MANUAL = "manual"
+    NONE = "none"
+
+
 _DEFAULT_PARTITION_LAYOUT = PartitionLayoutEnum.STANDARD
 _DEFAULT_SHELL = ShellEnum.BASH
 _DEFAULT_AUDIO_SERVER = AudioServerEnum.NONE
 _DEFAULT_SSH_PERMIT_ROOT_LOGIN = SSHPermitRootLoginEnum.NO
 _DEFAULT_VIDEO_SERVER = VideoServerEnum.NONE
 _DEFAULT_DESKTOP_ENV = DesktopEnvEnum.NONE
+_DEFAULT_DRIVERS_MODE = DriversModeEnum.NONE
 
 
 # ----------------------
@@ -456,6 +466,7 @@ SSHPermitRootLogin = Annotated[
 VideoServer = Annotated[VideoServerEnum, BeforeValidator(_default_if_none(_DEFAULT_VIDEO_SERVER))]
 AudioServer = Annotated[AudioServerEnum, BeforeValidator(_default_if_none(_DEFAULT_AUDIO_SERVER))]
 DesktopEnv = Annotated[DesktopEnvEnum, BeforeValidator(_default_if_none(_DEFAULT_DESKTOP_ENV))]
+DriversMode = Annotated[DriversModeEnum, BeforeValidator(_default_if_none(_DEFAULT_DRIVERS_MODE))]
 
 # ----------------------
 # Models
@@ -732,30 +743,40 @@ class SecurityConfig(BaseModel):
     ssh: SSHConfig = Field(default_factory=SSHConfig)
 
 
-class DriversOverride(BaseModel):
+class VideoDrivers(BaseModel):
     """
     Manual driver override.
 
     Hardware (GPU) drivers are autodetected, but maybe overrriden by user.
     """
 
-    video: list[PackageName] | PackageName | None = None
+    mode: DriversMode = _DEFAULT_DRIVERS_MODE
+    packages: list[PackageName] | None = None
 
-    @field_validator("video", mode="after")
-    @classmethod
-    def validate_video_drivers(cls, value: list[str] | str | None, info: ValidationInfo) -> list[str] | str | None:
+    @model_validator(mode="after")
+    def validate_manual_requires_packages(self) -> VideoDrivers:
+        if self.mode == DriversModeEnum.MANUAL and not self.packages:
+            raise ValueError(
+                "packages.drivers.mode is 'manual' but no packages were provided - "
+                "set packages.drivers.packages to a list of driver package names."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_auto_drivers(self, info: ValidationInfo) -> VideoDrivers:
         if _is_schema_only(info):
-            return value
+            return self
 
-        if value is not None:
-            return value  # User override - trust it, pacman will reject bad names naturally
+        # If not auto mode, skip
+        if self.mode != DriversModeEnum.AUTO:
+            return self
 
         gpus = detect_gpus()
 
         if not gpus:
             raise ValueError(
-                "No GPU detected (or unrecognized). If this is unexpected, set `packages.drivers.video` manually. "
-                "If want to skip drivers installation, set `packages.drivers.video` to 'none' (video: 'none')"
+                "No GPU detected (or unrecognized). If this is unexpected, set `packages.drivers.mode` to 'manual' and "
+                "set packages manually. If want to skip drivers installation, set `packages.drivers.mode` to 'none'"
             )
 
         for vendor, chip in gpus:
@@ -763,10 +784,11 @@ class DriversOverride(BaseModel):
             if vendor == "nvidia" and is_legacy_nvidia_gpu(chip_prefix):
                 raise ValueError(
                     f"Legacy NVIDIA GPU detected ({chip}) - automatic driver selection is not supported. "
-                    "Set packages.drivers.video manually. See: https://wiki.archlinux.org/title/NVIDIA"
+                    "Set packages.drivers.mode to 'manual'. See: https://wiki.archlinux.org/title/NVIDIA. "
+                    "If want to skip drivers installation, set `packages.drivers.mode` to 'none'."
                 )
 
-        return value
+        return self
 
 
 class PackagesConfig(BaseModel):
@@ -774,7 +796,7 @@ class PackagesConfig(BaseModel):
     Driver overrides, display server, desktop environment, and extra packages.
     """
 
-    drivers: DriversOverride = Field(default_factory=DriversOverride)
+    video_drivers: VideoDrivers = Field(default_factory=VideoDrivers)
     audio_server: AudioServer = AudioServerEnum.NONE
     video_server: VideoServer = _DEFAULT_VIDEO_SERVER
     desktop_env: DesktopEnv = _DEFAULT_DESKTOP_ENV
