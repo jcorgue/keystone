@@ -6,7 +6,6 @@
 #   - disks.partitions.root
 #   - system.user
 #   - system.password
-#   - system.time_region
 #
 # Everything else is optional and falls back to the default shown.
 
@@ -48,8 +47,9 @@ system:
   user:
     name: example-user  # Required - Lowercase start, alphanumeric/underscore/hyphen, max 32 chars
     password: "$6$examplesalt$REPLACE_WITH_REAL_HASH..."  # Required - SHA-512 hash, e.g. `mkpasswd -m sha-512`
+    root_password: null  # Optional - Leave null to disable root login (recommended)
     shell: bash  # Optional - Default: bash
-  time_region: Europe/Madrid  # Required - Must exist in /usr/share/zoneinfo
+  time_region: Europe/Madrid  # Optional - Default: Europe/Madrid - Must exist in /usr/share/zoneinfo
   locale: en_US.UTF-8  # Optional - Default: en_US.UTF-8
   keymap: us  # Optional - Default: us
 
@@ -58,15 +58,13 @@ security:
     enabled: false  # Optional - Default: false
     ssh_key: null  # Required if security.ssh.enabled = true - Public key only, e.g. "ssh-ed25519 AAAA... user@host"
     ssh_port: 22  # Optional - Default: 22 - Range: 1-65535
-  firewall: true  # Optional - Default: true
-  disable_root_login: true  # Optional - Default: true
 
 packages:
-  drivers:  # Optional overrides - Leave null to auto-detect
-    video: null  # Optional - Default: null. E.g. ["nvidia", "nvidia-utils"]
-    audio: null  # Optional - Default: null. E.g. ["pipewire", "pipewire-pulse"]
-  video_server: wayland  # Optional - Default: none - Choose one of: wayland | xorg | none
-  desktop_env: gnome  # Optional - Default: none - Choose one of: gnome | kde | hyprland | none
+  drivers:
+    video: null  # Optional overrides - Leave null to auto-detect or set to 'none' to skip drivers installation
+  audio_server: pipewire  # Optional - Default: pipewire - Choose one of: pipewire | pulseaudio | none
+  video_server: none  # Optional - Default: none - Choose one of: wayland | xorg | none
+  desktop_env: none  # Optional - Default: none - Choose one of: gnome | kde | hyprland | none
   extra:  # Optional - Default: empty - Omit if don't want to install any extra packages
     - neovim
     - git
