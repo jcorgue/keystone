@@ -9,6 +9,7 @@ Main entry point for the CLI application.
 # TODO: Print a summary after installation finished depending on failure of success.
 #       If failure, indicate the user what to solve and how to re-run, if success,
 #       print a little summary of the installation
+# TODO: Improve error message when installation fails
 
 from collections.abc import Callable
 from enum import StrEnum
