@@ -144,7 +144,8 @@ main() {
     -netdev bridge,br=virbr0,id=net0
     -device virtio-net-pci,netdev=net0
     -spice port=5900,addr=127.0.0.1,disable-ticketing=on
-    -device qxl
+    -device virtio-tablet-pci
+    -vga qxl
   )
 
   # shellcheck disable=SC2054
