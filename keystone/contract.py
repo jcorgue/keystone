@@ -13,7 +13,7 @@ This module exposes different models responsible of validating the user input ob
 # TODO: Type size arguments in converting functions (i.e `convert_size_to_bytes`)
 #       so the get Size types instead of raw strings
 # TODO: Raise a warning when video_drivers.mode is manual and video_drivers.packages is not None
-# TODO: Add gnome-minimal to desktop environment options (gnome but with few packages instead all the gnome suite)
+# TODO: Add gnome-minimal to desktop environment options (Gnome but with few packages instead all the Gnome suite)
 
 from __future__ import annotations
 
@@ -207,7 +207,7 @@ def convert_size_to_bytes(size: str | None) -> int:
 
     m = _SIZE_PATTERN.match(size)
 
-    # The size pattern is already validated by `PartitionConfig` model,
+    # The size pattern is already validated by `Config.PartitionConfig` model,
     # just double check for cases when it's used outside Config
     if m is None:
         raise ValueError(f"'{size}' does not match the expected size format")
