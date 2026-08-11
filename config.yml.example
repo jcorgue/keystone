@@ -10,7 +10,7 @@
 # Everything else is optional and falls back to the default shown.
 
 disks:
-  disk: /dev/nvme0n1  # Required - must be a valid disk
+  disk: /dev/vda  # Required - must be a valid disk
 
   layout: standard  # Optional - Choose one of: standard | lvm - Default: standard
 
@@ -64,8 +64,6 @@ packages:
   video_drivers:
     mode: none  # Optional - Default: none - Choose one of: auto | manual | none - Set to auto to auto-detect GPU and install its drivers
     packages:  # Required if mode = manual, ignored if mode = none or auto - List of drivers packages to install
-  audio_server: pipewire  # Optional - Default: pipewire - Choose one of: pipewire | pulseaudio | none
-  video_server: none  # Optional - Default: none - Choose one of: wayland | xorg | none
   desktop_env: none  # Optional - Default: none - Choose one of: gnome | kde | hyprland | none
   install_paru: true  # Optional - Default: true
   extra:  # Optional - Default: empty - Omit if don't want to install any extra packages

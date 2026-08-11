@@ -12,7 +12,7 @@ from hashlib import pbkdf2_hmac
 from os import getenv
 from typing import Any, NotRequired, TypedDict
 
-from .contract import REST_OF_DISK_KEYWORD, Config, DriversModeEnum, ShellEnum, convert_size_to_bytes
+from .contract import REST_OF_DISK_KEYWORD, Config, DesktopEnvEnum, DriversModeEnum, ShellEnum, convert_size_to_bytes
 from .probe import detect_gpus, disk_usable_space, is_boot_efi, wifi_interface
 
 # Partition and filesystem related constants
@@ -43,12 +43,38 @@ _GPU_VENDOR_TO_DRIVERS_MAP = {
 }
 """GPU vendor to drivers package map."""
 
-_AUDIO_SERVER_PACKAGES = {
-    "pipewire": ["pipewire", "pipewire-pulse", "pipewire-alsa", "wireplumber"],
-    "pulseaudio": ["pulseaudio", "pulseaudio-alsa"],
-    "none": [],
+_DESKTOP_ENV_PACKAGES = {
+    "gnome": [
+        "gnome",
+        "gnome-tweaks",
+        "gdm",
+        "wayland",
+        "xorg-xwayland",
+        "pipewire",
+        "pipewire-pulse",
+        "pipewire-alsa",
+        "wireplumber",
+    ],
+    "kde": [
+        "plasma",
+        "plasma-wayland-session",
+        "sddm",
+        "wayland",
+        "xorg-xwayland",
+        "pipewire",
+        "pipewire-pulse",
+        "pipewire-alsa",
+        "wireplumber",
+    ],
 }
-"""Audio server to packages map."""
+"""Packages to be installed depending on the DE selected by the user."""
+
+_DESKTOP_ENV_SERVICE = {
+    "gnome": "gdm",
+    "kde": "sddm",
+}
+"""Services to be enabled depending on the DE selected by the user."""
+
 
 # ----------------------
 # Helper functions
@@ -113,20 +139,6 @@ def _encrypted_device_name(partition_name: str) -> str:
     Returns the path to the encrypted device relative to a partition.
     """
     return "/dev/mapper/" + _encrypted_container_name(partition_name)
-
-
-def _resolve_video_drivers(vendor: str) -> list[str]:
-    """
-    Resolve the GPU driver based on the vendor (Nvidia, AMD, etc.).
-    """
-    return _GPU_VENDOR_TO_DRIVERS_MAP.get(vendor, [])
-
-
-def _resolve_audio_drivers(audio_server: str) -> list[str]:
-    """
-    Resolve the list of packages for the selected audio server (Pulseaudio or Pipewire).
-    """
-    return _AUDIO_SERVER_PACKAGES.get(audio_server, [])
 
 
 # ----------------------
@@ -506,15 +518,9 @@ class Plan:
             case DriversModeEnum.AUTO:
                 packages = []
                 for vendor, _ in detect_gpus():
-                    packages.extend(_resolve_video_drivers(vendor))
+                    packages.extend(_GPU_VENDOR_TO_DRIVERS_MAP[vendor])
                 # Return a deduplicated list
                 return list(dict.fromkeys(packages))
-
-    def _build_audio_server_packages(self) -> list[str]:
-        """
-        Build the needed packages for the audio server selected by user.
-        """
-        return _resolve_audio_drivers(self._config.packages.audio_server)
 
     def _build_plan(self) -> dict[str, Any]:
         """
@@ -532,10 +538,15 @@ class Plan:
         plan["mount_plan"] = self._build_mount_plan()
         plan["extra_packages"] = self._build_extra_packages()
         plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
-        plan["audio_server_packages"] = self._build_audio_server_packages()
 
         swap_part = self._partition_plan_map.get("swap")
         plan["swap_device"] = swap_part["device"] if swap_part else None
+
+        selected_de = self._config.packages.desktop_env
+
+        if selected_de != DesktopEnvEnum.NONE:
+            plan["de_packages"] = _DESKTOP_ENV_PACKAGES[selected_de]
+            plan["dm_service"] = _DESKTOP_ENV_SERVICE[selected_de]
 
         if self._config.network.wifi.enabled:
             wifi_passphrase = getenv(self._config.network.wifi.passphrase_env_var, "")

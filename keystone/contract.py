@@ -13,6 +13,7 @@ This module exposes different models responsible of validating the user input ob
 # TODO: Type size arguments in converting functions (i.e `convert_size_to_bytes`)
 #       so the get Size types instead of raw strings
 # TODO: Raise a warning when video_drivers.mode is manual and video_drivers.packages is not None
+# TODO: Add gnome-minimal to desktop environment options (gnome but with few packages instead all the gnome suite)
 
 from __future__ import annotations
 
@@ -155,28 +156,12 @@ class ShellEnum(StrEnum):
     FISH = "fish"
 
 
-class AudioServerEnum(StrEnum):
-    """Audio server to install on the system."""
-
-    PIPEWIRE = "pipewire"
-    PULSEAUDIO = "pulseaudio"
-    NONE = "none"
-
-
 class SSHPermitRootLoginEnum(StrEnum):
     """Elegible options for `PermitRootLogin` sshd config keyword."""
 
     YES = "yes"
     NO = "no"
     PROHIBIT_PASSWORD = "prohibit-password"
-
-
-class VideoServerEnum(StrEnum):
-    """Elegible video servers."""
-
-    XORG = "xorg"
-    WAYLAND = "wayland"
-    NONE = "none"
 
 
 class DesktopEnvEnum(StrEnum):
@@ -197,9 +182,7 @@ class DriversModeEnum(StrEnum):
 
 _DEFAULT_PARTITION_LAYOUT = PartitionLayoutEnum.STANDARD
 _DEFAULT_SHELL = ShellEnum.BASH
-_DEFAULT_AUDIO_SERVER = AudioServerEnum.NONE
 _DEFAULT_SSH_PERMIT_ROOT_LOGIN = SSHPermitRootLoginEnum.NO
-_DEFAULT_VIDEO_SERVER = VideoServerEnum.NONE
 _DEFAULT_DESKTOP_ENV = DesktopEnvEnum.NONE
 _DEFAULT_DRIVERS_MODE = DriversModeEnum.NONE
 
@@ -458,13 +441,12 @@ HttpsUrl = Annotated[
     ),
 ]
 
-PartitionLayout = Annotated[PartitionLayoutEnum, BeforeValidator(_default_if_none(_DEFAULT_PARTITION_LAYOUT))]
-Shell = Annotated[ShellEnum, BeforeValidator(_default_if_none(_DEFAULT_SHELL))]
 SSHPermitRootLogin = Annotated[
     SSHPermitRootLoginEnum, BeforeValidator(_default_if_none(_DEFAULT_SSH_PERMIT_ROOT_LOGIN))
 ]
-VideoServer = Annotated[VideoServerEnum, BeforeValidator(_default_if_none(_DEFAULT_VIDEO_SERVER))]
-AudioServer = Annotated[AudioServerEnum, BeforeValidator(_default_if_none(_DEFAULT_AUDIO_SERVER))]
+
+PartitionLayout = Annotated[PartitionLayoutEnum, BeforeValidator(_default_if_none(_DEFAULT_PARTITION_LAYOUT))]
+Shell = Annotated[ShellEnum, BeforeValidator(_default_if_none(_DEFAULT_SHELL))]
 DesktopEnv = Annotated[DesktopEnvEnum, BeforeValidator(_default_if_none(_DEFAULT_DESKTOP_ENV))]
 DriversMode = Annotated[DriversModeEnum, BeforeValidator(_default_if_none(_DEFAULT_DRIVERS_MODE))]
 
@@ -667,7 +649,7 @@ class UserConfig(BaseModel):
     name: Username
     password: PasswordHash
     root_password: PasswordHash | None = None
-    shell: Shell = ShellEnum.BASH
+    shell: Shell = _DEFAULT_SHELL
 
 
 class SystemConfig(BaseModel):
@@ -711,7 +693,7 @@ class SSHConfig(BaseModel):
     enabled: bool = _DEFAULT_SSH_ENABLED
     ssh_key: SSHPublicKey | None = None
     ssh_port: int = Field(default=_DEFAULT_SSH_PORT, ge=1, le=65535)
-    permit_root_login: SSHPermitRootLogin = SSHPermitRootLoginEnum.NO
+    permit_root_login: SSHPermitRootLogin = _DEFAULT_SSH_PERMIT_ROOT_LOGIN
 
     @model_validator(mode="after")
     def check_enabled_requires_key(self) -> SSHConfig:
@@ -797,8 +779,6 @@ class PackagesConfig(BaseModel):
     """
 
     video_drivers: VideoDrivers = Field(default_factory=VideoDrivers)
-    audio_server: AudioServer = AudioServerEnum.NONE
-    video_server: VideoServer = _DEFAULT_VIDEO_SERVER
     desktop_env: DesktopEnv = _DEFAULT_DESKTOP_ENV
     install_paru: bool = _DEFAULT_INSTALL_PARU
     extra: list[PackageName] = Field(default_factory=list)

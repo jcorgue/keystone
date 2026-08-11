@@ -1,6 +1,5 @@
 ---
-- name: Enable services
+- name: Enable desktop manager service
   ansible.builtin.service:
-    name: '{{ item.value.service }}'
+    name: '{{ keystone.dm_service }}'
     enabled: true
-  loop: '{{ package | dict2items | selectattr("value.service", "defined") | list }}'
