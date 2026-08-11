@@ -28,10 +28,10 @@
           changed_when: true
           tags: skip_ansible_lint
 
-      # NOTE: Rescue block for cases when $HOME files collide with the repo files
+      # NOTE: Rescue block for cases when $HOME files collide with the repo files.
       # In this case, the colliding files will be moved into `_dotfiles_backup_dir`
       # and the repo files will take their place. If `git checkout` fails for any other reason
-      # module will hard fail and will print the error to the user.
+      # playbook will hard fail and will print the error to the user.
       rescue:
         - name: Determine whether checkout failed due to pre-existing untracked files
           ansible.builtin.set_fact:
