@@ -57,7 +57,7 @@ class Role(StrEnum):
     SETUP_DISKS = "setup_disks"
     BASE_SYSTEM = "base_system"
     BOOT = "boot"
-    DESKTOP_ENVIRONMENT = "desktop_environment"
+    DESKTOP_ENVIRONMENT = "system_setup"
 
 
 _ROLE_ORDER: list[Role] = list(Role)
