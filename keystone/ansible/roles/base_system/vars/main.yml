@@ -25,7 +25,7 @@ _network_manager_pkg: networkmanager
 _network_manager_service: NetworkManager
 _network_manager_wifi_config_path: '{{ system_root }}/etc/NetworkManager/system-connections/{{ keystone.network.wifi.ssid }}.nmconnection'
 
-_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ (_base_system_packages + keystone.extra_packages) | join(" ") }}'
+_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ (_base_system_packages + keystone.extra_base_packages) | join(" ") }}'
 _genfstab_cmd: 'genfstab -U {{ system_root }}'
 _hwclock_cmd: '{{ chroot_command }} hwclock --systohc'
 _locale_gen_cmd: '{{ chroot_command }} locale-gen'

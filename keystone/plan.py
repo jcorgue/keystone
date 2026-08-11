@@ -494,7 +494,7 @@ class Plan:
 
         return {"physical_device": physical_device, "logical_device": logical_device, "container_name": container_name}
 
-    def _build_extra_packages(self) -> list[str]:
+    def _build_base_extra_packages(self) -> list[str]:
         """
         Builds the extra packages needed for the `base_system`. For now it will only add the selected user's shell
         if not equal to Bash.
@@ -536,7 +536,7 @@ class Plan:
         plan["mkinitcpio_hooks"] = self._build_mkinitcpio_hooks()
         plan["partition_plan"] = self._partition_plan
         plan["mount_plan"] = self._build_mount_plan()
-        plan["extra_packages"] = self._build_extra_packages()
+        plan["extra_base_packages"] = self._build_base_extra_packages()
         plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
 
         swap_part = self._partition_plan_map.get("swap")
