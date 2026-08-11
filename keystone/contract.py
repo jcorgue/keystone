@@ -449,6 +449,7 @@ PartitionLayout = Annotated[PartitionLayoutEnum, BeforeValidator(_default_if_non
 Shell = Annotated[ShellEnum, BeforeValidator(_default_if_none(_DEFAULT_SHELL))]
 DesktopEnv = Annotated[DesktopEnvEnum, BeforeValidator(_default_if_none(_DEFAULT_DESKTOP_ENV))]
 DriversMode = Annotated[DriversModeEnum, BeforeValidator(_default_if_none(_DEFAULT_DRIVERS_MODE))]
+ExtraPackages = Annotated[list[PackageName], BeforeValidator(_default_if_none([]))]
 
 # ----------------------
 # Models
@@ -781,7 +782,7 @@ class PackagesConfig(BaseModel):
     video_drivers: VideoDrivers = Field(default_factory=VideoDrivers)
     desktop_env: DesktopEnv = _DEFAULT_DESKTOP_ENV
     install_paru: bool = _DEFAULT_INSTALL_PARU
-    extra: list[PackageName] = Field(default_factory=list)
+    extra: ExtraPackages = Field(default_factory=list)
 
 
 class ExtrasConfig(BaseModel):
