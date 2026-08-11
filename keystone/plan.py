@@ -57,7 +57,7 @@ _DESKTOP_ENV_PACKAGES = {
     ],
     "kde": [
         "plasma",
-        "plasma-wayland-session",
+        "kde-applications",
         "sddm",
         "wayland",
         "xorg-xwayland",
