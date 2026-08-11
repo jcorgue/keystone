@@ -4,4 +4,3 @@
     cmd: '{{ _grub_bios_install_cmd }}'
   register: _grub_bios_install
   changed_when: _grub_bios_install.rc == 0
-  notify: Regenerate GRUB config
