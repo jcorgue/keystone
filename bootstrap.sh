@@ -170,7 +170,7 @@ install_keystone() {
     ex ln -sf "${VENV_DIR}/bin/ansible-playbook" "${ANSIBLE_PLAYBOOK_LINK}"
 
     echo "info: Installing Ansible collections..."
-    ex ansible-galaxy collection install "${ANSIBLE_COLLECTIONS[@]}"
+    ex ansible-galaxy collection install "${ANSIBLE_COLLECTIONS[@]}" >/dev/null 2>&1
 }
 
 main() {
