@@ -3,7 +3,7 @@ _makepkg_cmd: makepkg -s --noconfirm
 _paru_bin: /usr/bin/paru
 _paru_repo: https://aur.archlinux.org/paru-git.git
 _paru_build_dir: /home/{{ keystone.system.user.name }}/paru-git
-_paru_pkg_pattern: 'paru-*.pkg.tar.zst'
+_paru_pkg_pattern: 'paru-git-[0-9]*.pkg.tar.zst'
 _paru_dependencies:
   - cargo
   - git
