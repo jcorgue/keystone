@@ -17,7 +17,12 @@
       when: boot_mode == 'efi'
     - ansible.builtin.import_tasks: grub_install_bios.yml
       when: boot_mode == 'bios'
-    - ansible.builtin.import_tasks: generate_grub_config.yml
+
+- name: Generate GRUB config
+  ansible.builtin.command:
+    cmd: '{{ _grub_mkconfig_cmd }}'
+  register: _grub_mkconfig
+  changed_when: _grub_mkconfig.rc == 0
 
 - name: Add needed kernel parameters
   ansible.builtin.import_tasks: add_kernel_params.yml
