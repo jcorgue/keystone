@@ -6,8 +6,9 @@ Main entry point for the CLI application.
 
 # TODO: Add `--dry-run` mode
 # TODO: Check a way to make easier to the user to get their config file inside of the ISO
-# TODO: Add flags --from and --skip-flags to skip flags and run playbook from an specific role
-# TODO: Add flags --force-wipe so its force the wipe of the disk no matter if the installation was already done
+# TODO: Print a summary after installation finished depending on failure of success.
+#       If failure, indicate the user what to solve and how to re-run, if success,
+#       print a little summary of the installation
 
 from collections.abc import Callable
 from enum import StrEnum
