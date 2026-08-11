@@ -47,7 +47,7 @@ system:
   user:
     name: example-user  # Required - Lowercase start, alphanumeric/underscore/hyphen, max 32 chars
     password: "$6$examplesalt$REPLACE_WITH_REAL_HASH..."  # Required - SHA-512 hash, e.g. `mkpasswd -m sha-512`
-    root_password: null  # Optional - Leave null to disable root login (recommended)
+    root_password: null  # Optional - Leave empty to disable root login (recommended)
     shell: bash  # Optional - Default: bash
   time_region: Europe/Madrid  # Optional - Default: Europe/Madrid - Must exist in /usr/share/zoneinfo
   locale: en_US.UTF-8  # Optional - Default: en_US.UTF-8
