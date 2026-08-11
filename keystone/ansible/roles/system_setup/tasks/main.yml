@@ -21,3 +21,7 @@
 - name: Install desktop environment and enable desktop manager
   when: keystone.packages.desktop_env != "none"
   ansible.builtin.import_tasks: install_desktop_env.yml
+
+- name: Install extra packages
+  when: keystone.packages.extra | length > 0
+  ansible.builtin.import_tasks: install_extra_packages.yml

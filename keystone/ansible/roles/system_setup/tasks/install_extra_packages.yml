@@ -1,0 +1,13 @@
+---
+- name: Install extra packages
+  block:
+    - name: Install extra packages
+      community.general.pacman:
+        name: "{{ keystone.packages.extra }}"
+        state: present
+  rescue:
+    - name: Warn that extra packages failed to install
+      ansible.builtin.debug:
+        msg: >-
+          Failed to install one or more packages in packages.extra: {{ keystone.packages.extra }}.
+          Continuing install - check package names and install manually afterward if needed.
