@@ -13,3 +13,8 @@ _ssh_service: sshd
 _ssh_dir_path: '/home/{{ keystone.system.user.name }}/.ssh'
 _ssh_config_path: /etc/ssh/sshd_config
 _ssh_authorized_keys_path: '{{ _ssh_dir_path }}/authorized_keys'
+
+_dotfiles_home: "/home/{{ keystone.system.user.name }}"
+_dotfiles_bare_dir: "{{ _dotfiles_home }}/.dotfiles.git"
+_dotfiles_backup_dir: "{{ _dotfiles_home }}/.dotfiles-backup"
+_dotfiles_git_config: '{{ _dotfiles_bare_dir }}/config'

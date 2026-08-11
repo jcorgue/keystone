@@ -11,7 +11,7 @@
       ansible.builtin.import_tasks: install_paru.yml
       when: not _paru_stat.stat.exists
 
-- name: Install video and sound drivers
+- name: Install video drivers
   ansible.builtin.import_tasks: install_drivers.yml
 
 - name: Install and configure SSH
@@ -19,9 +19,13 @@
   ansible.builtin.import_tasks: configure_ssh.yml
 
 - name: Install desktop environment and enable desktop manager
-  when: keystone.packages.desktop_env != "none"
+  when: keystone.packages.desktop_env != 'none'
   ansible.builtin.import_tasks: install_desktop_env.yml
 
 - name: Install extra packages
   when: keystone.packages.extra | length > 0
   ansible.builtin.import_tasks: install_extra_packages.yml
+
+- name: Clone dotfiles as a bare repository and checkout
+  when: keystone.extras.dotfiles_repo is defined
+  ansible.builtin.import_tasks: create_dotfiles_bare_repo.yml

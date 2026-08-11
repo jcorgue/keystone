@@ -34,3 +34,8 @@
   community.general.pacman:
     name: '{{ _paru_pkg.files[0].path }}'
     state: present
+
+- name: Remove paru build dir
+  ansible.builtin.file:
+    path: '{{ _paru_build_dir }}'
+    state: absent

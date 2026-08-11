@@ -1,0 +1,85 @@
+---
+- name: Clone and check out dotfiles
+  become: true
+  become_user: '{{ keystone.system.user.name }}'
+  block:
+    - name: Clone dotfiles as a bare repository
+      ansible.builtin.git:
+        repo: '{{ keystone.extras.dotfiles_repo }}'
+        dest: '{{ _dotfiles_bare_dir }}'
+        bare: true
+        version: HEAD  # Use HEAD to ensure that newest changes are cloned
+      tags: skip_ansible_lint
+
+    - name: Hide untracked files from git status in $HOME
+      community.general.git_config:
+        scope: file
+        file: '{{ _dotfiles_git_config }}'
+        name: status.showUntrackedFiles
+        value: 'no'
+
+    - name: Check out dotfiles into $HOME
+      block:
+        - name: Attempt dotfiles checkout
+          ansible.builtin.command:
+            cmd: >-
+              git --git-dir={{ _dotfiles_bare_dir }} --work-tree={{ _dotfiles_home }} checkout
+          register: _dotfiles_checkout
+          changed_when: true
+          tags: skip_ansible_lint
+
+      # NOTE: Rescue block for cases when $HOME files collide with the repo files
+      # In this case, the colliding files will be moved into `_dotfiles_backup_dir`
+      # and the repo files will take their place. If `git checkout` fails for any other reason
+      # module will hard fail and will print the error to the user.
+      rescue:
+        - name: Determine whether checkout failed due to pre-existing untracked files
+          ansible.builtin.set_fact:
+            _dotfiles_untracked_collision: '{{ "untracked working tree files" in _dotfiles_checkout.stderr }}'
+
+        - name: Fail clearly if checkout failed for any other reason
+          ansible.builtin.fail:
+            msg: >-
+              Dotfiles checkout failed and it wasn't due to pre-existing untracked files
+              (e.g. locally modified tracked files, unreachable remote, auth failure).
+              Resolve manually and re-run. Original error: {{ _dotfiles_checkout.stderr }}
+          when: not _dotfiles_untracked_collision
+
+        - name: Identify files colliding with the checkout
+          ansible.builtin.set_fact:
+            _dotfiles_conflicts: "{{ _dotfiles_checkout.stderr_lines | select('match', '^\t') | map('trim') | list }}"
+
+        - name: Ensure backup directory exists
+          ansible.builtin.file:
+            path: '{{ _dotfiles_backup_dir }}'
+            state: directory
+            mode: '0755'
+
+        - name: Ensure backup subdirectories exist
+          ansible.builtin.file:
+            path: '{{ _dotfiles_backup_dir }}/{{ item | dirname }}'
+            state: directory
+            mode: '0755'
+          loop: '{{ _dotfiles_conflicts }}'
+          when: (item | dirname) != '.'
+
+        - name: Copy colliding files into the backup directory
+          ansible.builtin.copy:
+            src: '{{ _dotfiles_home }}/{{ item }}'
+            dest: '{{ _dotfiles_backup_dir }}/{{ item }}'
+            remote_src: true
+            mode: preserve
+          loop: '{{ _dotfiles_conflicts }}'
+
+        - name: Remove originals now that they're backed up
+          ansible.builtin.file:
+            path: '{{ _dotfiles_home }}/{{ item }}'
+            state: absent
+          loop: '{{ _dotfiles_conflicts }}'
+
+        - name: Retry dotfiles checkout now that collisions are cleared
+          ansible.builtin.command:
+            cmd: >-
+              git --git-dir={{ _dotfiles_bare_dir }} --work-tree={{ _dotfiles_home }} checkout
+          changed_when: true
+          tags: skip_ansible_lint
