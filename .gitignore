@@ -1,6 +1,5 @@
 .*
 !.vscode
-CLAUDE.md
 config.yml
 !.gitignore
 *__pycache__*
@@ -8,3 +7,8 @@ config.yml
 !.ansible-lint
 !.python-version
 !.pre-commit-config.yaml
+!.claude/
+
+# Personal Claude Code config
+.claude/settings.local.json
+CLAUDE.local.md
