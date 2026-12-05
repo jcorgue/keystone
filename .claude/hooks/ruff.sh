@@ -7,7 +7,7 @@
 
 set -uo pipefail
 
-file_path="$(python3 -c 'import json, sys; i = json.load(sys.stdin).get("tool_input", {}); print(i.get("file_path", ""))')"
+file_path="$(jq -r '.tool_input.file_path // empty')"
 
 [[ "${file_path}" == *.py && -f "${file_path}" ]] || exit 0
 
