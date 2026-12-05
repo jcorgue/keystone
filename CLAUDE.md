@@ -25,6 +25,8 @@ feature exists or building on legacy code.
 - `docs/development/decisions.md`: numbered design decisions (D-001…). Don't contradict one silently; propose superseding it.
 - `docs/development/roadmap.md`: phases and checklists. Tick items off as they land.
 - `.claude/rules/`: Python and Ansible rules, loaded automatically for matching files.
+- `.claude/hooks/ruff.sh`: runs `ruff check --fix` and `ruff format` after every `.py` edit; unfixable lint errors are
+  reported back so they get fixed in the same turn.
 
 ## Commands
 
