@@ -1,0 +1,41 @@
+---
+paths:
+  - "keystone/ansible/**"
+---
+
+# Ansible rules
+
+Code must pass `ansible-lint` (config: `.ansible-lint`).
+
+## Idempotency
+
+- Tasks are idempotent **by design**: a second run with the same config reports zero changes.
+- Prefer a proper module over `command:`/`shell:` whenever one exists (`community.general.pacman`,
+  `ansible.builtin.lineinfile`, `ansible.posix.mount`, `community.crypto.luks_device`, ...).
+- Every `command:`/`shell:` task sets an explicit `changed_when:`. Set `failed_when:` whenever the return code
+  alone is not the right signal. `changed_when: true` is only acceptable behind a guard that skips the task
+  once its effect exists (`stat` + `when:`).
+- Never swallow failures with a `rescue:` that only prints. A declared resource that can't be applied fails
+  the run.
+
+## Execution contexts
+
+See `docs/architecture.md` § Execution contexts.
+
+- ISO-only roles (disks, pacstrap, genfstab) may use `system_root`.
+- System roles must run unchanged through the chroot connection (install) and the local connection (apply): use
+  real target paths (`/etc/...`), never `{{ system_root }}`, and never shell out through `arch-chroot`.
+- Disk partitioning is the only destructive step and stays confined to the disks role.
+
+## Variables
+
+- The config arrives as a single namespaced extravar, `keystone`. Read user values from it. Don't re-derive in
+  Jinja what `plan.py` already computes: complex logic belongs in Python, where it is tested.
+- Role-internal variables are prefixed with `_` and live in the role's `vars/main.yml`.
+- Secrets never arrive via extravars. Read them with `lookup('env', ...)` and mark consuming tasks `no_log: true`.
+
+## Style
+
+- Fully qualified collection names (`ansible.builtin.copy`, not `copy`).
+- `ansible.builtin.import_tasks` for static composition; one concern per task file.
+- Task names describe the resulting state ("Ensure paru is installed"), not the action taken.
