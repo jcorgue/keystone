@@ -5,11 +5,11 @@ Custom exception classes used across the project.
 """
 
 
-# TODO: Dinamically calculate the ERR_KEYBOARD_INTERRUPTED by calculating the exit signal + 127
+# TODO: Dinamically calculate the `ERROR_KEYBOARD_INTERRUPTED` by calculating the exit signal + 127
 
 ERROR_UNEXPECTED = -1
 ERROR_VALIDATION_ERROR = 30
-ERR_KEYBOARD_INTERRUPTED = 130
+ERROR_KEYBOARD_INTERRUPTED = 130
 
 
 class _BaseException(Exception):

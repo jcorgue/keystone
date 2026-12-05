@@ -1,0 +1,152 @@
+"""
+Functions and logic shared across the CLI module.
+"""
+
+from collections.abc import Callable
+from functools import wraps
+from pathlib import Path
+from typing import Annotated, Literal
+
+import typer
+from click import get_current_context
+from pydantic import ValidationError
+from rich.console import Console
+from rich.panel import Panel
+
+from keystone.exceptions import (
+    ERROR_KEYBOARD_INTERRUPTED,
+    ERROR_UNEXPECTED,
+    ERROR_VALIDATION_ERROR,
+    KeystoneException,
+)
+
+DEFAULT_CONFIG_FILE = Path("config.yml")
+
+_PanelType = Literal["info", "error", "warning", "result", "success"]
+"""String literals representing valid panel types for rich panels."""
+
+ConfigFileOption = Annotated[
+    Path,
+    typer.Option(help="Path to the configuration file.", exists=True, dir_okay=False, readable=True),
+]
+"""Annotated alias used for `--config-file` option."""
+
+# ----------------------
+# Helper functions
+# ----------------------
+
+
+def _print_panel(msg: str, panel_type: _PanelType, console: Console) -> None:
+    """
+    Generic function to print a rich.Panel with a given type. The type determines the style of the panel.
+    """
+    styles = {
+        "info": ("Info", "white"),
+        "error": ("[red]Error[/red]", "red"),
+        "warning": ("[yellow]Warning[/yellow]", "yellow"),
+        "result": ("[blue]Result[/blue]", "blue"),
+        "success": ("[green]Success[/green]", "green"),
+    }
+
+    if panel_type not in styles:
+        raise ValueError(f"Invalid panel type: {panel_type}")
+
+    title, border_style = styles[panel_type]
+    console.print(Panel.fit(msg, title=title, border_style=border_style, title_align="left"))
+
+
+def print_success(msg: str, console: Console) -> None:
+    """
+    Print info in pretty format using `rich.Panel`.
+    """
+    _print_panel(msg, panel_type="success", console=console)
+
+
+def print_error(msg: str, console: Console) -> None:
+    """
+    Print error in pretty format using `rich.Panel`.
+    """
+    _print_panel(msg, panel_type="error", console=console)
+
+
+def print_validation_errors(err: ValidationError, console: Console) -> None:
+    """
+    Render a Pydantic ValidationError as a readable list of field-level problems.
+
+    Args:
+        err (ValidationError): The exception raised by `contract.Config.model_validate`.
+        console (Console): Rich Console used to print the errors.
+    """
+    count = err.error_count()
+    plural = "error" if count == 1 else "errors"
+    msg = f"{count} validation {plural}"
+
+    for error in err.errors():
+        location = ".".join(str(part) for part in error["loc"]) or "<root>"
+        current_msg = error["msg"].removeprefix("Value error, ")
+        msg += f"\n  [bold]{location}[/]\n    {current_msg}"
+
+    print_error(msg, console=console)
+
+
+def bold_underline(s: str) -> str:
+    """
+    Return a bold underlined string ready to be printed with `rich.Console`.
+    """
+    return f"[b][u]{s}[/][/]"
+
+
+# ----------------------
+# Exception handling
+# ----------------------
+
+
+def _resolve_console() -> Console:
+    """
+    Get the shared stderr console from the active Click context.
+
+    Falls back to a fresh Console if called before ctx.obj has been populated
+    e.g. an exception raised inside the root callback itself, before it's had a
+    chance to set ctx.obj.
+    """
+    ctx = get_current_context(silent=True)
+    if ctx is not None and ctx.obj is not None:
+        return ctx.obj.console_stderr
+    return Console(stderr=True)
+
+
+def handle_exceptions[**P](func: Callable[P, None]) -> Callable[P, None]:
+    """
+    Catch expected errors, render them, and exit with the matching status code.
+
+    Unexpected exceptions are keystone bugs, not user errors, so their traceback
+    is printed rather than flattened into a one-line message.
+    """
+
+    @wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> None:
+        console = _resolve_console()
+
+        try:
+            func(*args, **kwargs)
+
+        except KeystoneException as e:
+            print_error(e.msg, console=console)
+            raise typer.Exit(e.exit_code) from None
+
+        except ValidationError as e:
+            print_validation_errors(e, console=console)
+            raise typer.Exit(code=ERROR_VALIDATION_ERROR) from None
+
+        except KeyboardInterrupt:
+            console.print("\nOperation cancelled by user.")
+            raise typer.Exit(ERROR_KEYBOARD_INTERRUPTED) from None
+
+        except (typer.Exit, typer.Abort):
+            raise
+
+        except Exception as e:
+            print_error(f"Unexpected error ocurred: {e}", console=console)
+            raise typer.Exit(ERROR_UNEXPECTED) from None
+
+    return wrapper
