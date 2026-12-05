@@ -20,7 +20,7 @@ Code must pass `ansible-lint` (config: `.ansible-lint`).
 
 ## Execution contexts
 
-See `docs/architecture.md` § Execution contexts.
+See `docs/development/architecture.md` § Execution contexts.
 
 - ISO-only roles (disks, pacstrap, genfstab) may use `system_root`.
 - System roles must run unchanged through the chroot connection (install) and the local connection (apply): use

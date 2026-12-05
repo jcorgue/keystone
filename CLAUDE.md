@@ -3,7 +3,7 @@
 Declarative Arch Linux configuration, using Ansible as the execution engine. Think NixOS for Arch: the user
 keeps their system config in a git repo, and keystone makes the machine match it.
 
-Two lifecycles (see `docs/decisions.md` D-001):
+Two lifecycles (see `docs/development/decisions.md` D-001):
 
 | Command | Runs on | What it does |
 |---------|---------|--------------|
@@ -15,15 +15,15 @@ keystone is **one Python package**. The Ansible content in `keystone/ansible/` i
 Python code. Python decides *what* to do (validate, plan, diff); Ansible does it.
 
 **Status:** in transition from a one-shot installer to the install/apply model. Some code still reflects the old
-design (a single `config.yml`, system roles that only run inside the ISO's chroot). Check `docs/roadmap.md` before assuming a
+design (a single `config.yml`, system roles that only run inside the ISO's chroot). Check `docs/development/roadmap.md` before assuming a
 feature exists or building on legacy code.
 
 ## Where to look
 
-- `docs/architecture.md`: modules, config contract conventions, execution contexts, state file, secrets, and
+- `docs/development/architecture.md`: modules, config contract conventions, execution contexts, state file, secrets, and
   ansible-runner gotchas. Read the relevant section before changing that area.
-- `docs/decisions.md`: numbered design decisions (D-001…). Don't contradict one silently; propose superseding it.
-- `docs/roadmap.md`: phases and checklists. Tick items off as they land.
+- `docs/development/decisions.md`: numbered design decisions (D-001…). Don't contradict one silently; propose superseding it.
+- `docs/development/roadmap.md`: phases and checklists. Tick items off as they land.
 - `.claude/rules/`: Python and Ansible rules, loaded automatically for matching files.
 
 ## Commands

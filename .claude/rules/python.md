@@ -33,7 +33,7 @@ unchanged.
   a function returning one doesn't type-check.
 - Semantic checks (anything that depends on the running machine, **including environment variables**) live on
   the model that owns the data, call into `probe.py`, and return early when `_is_schema_only(info)` is true.
-- Follow the config conventions in `docs/architecture.md` § Config contract (IEC sizes, `100%FREE`, hashes only).
+- Follow the config conventions in `docs/development/architecture.md` § Config contract (IEC sizes, `100%FREE`, hashes only).
 
 ## Exceptions and CLI
 
@@ -49,7 +49,7 @@ unchanged.
 
 - `runner.py` is the only module that imports `ansible_runner`.
 - Never put secrets in `extravars`: they end up on the command line and in runner artifacts. See
-  `docs/architecture.md` § Secrets and ansible-runner.
+  `docs/development/architecture.md` § Secrets and ansible-runner.
 
 ## Tests
 

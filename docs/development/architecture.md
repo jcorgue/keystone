@@ -1,0 +1,190 @@
+# Architecture
+
+How keystone is built and why. Decisions referenced as `D-NNN` are in [decisions.md](decisions.md).
+
+> The project is in transition from a one-shot installer to an `install` + `apply` model (D-001).
+> Sections marked **(target)** describe where it is going, not what the code does today.
+> [roadmap.md](roadmap.md) tracks the gap.
+
+---
+
+## One artifact
+
+keystone is one installable Python package. The Ansible content (`keystone/ansible/`) is **package data**,
+versioned and shipped with the Python code and resolved at runtime with `importlib.resources`. There is no
+separate Ansible repository.
+
+Python decides **what** to do (validation, planning, diffing); Ansible does it.
+
+```
+config repo ──► contract (validate) ──► plan (compute) ──► runner ──► ansible-runner ──► roles
+                     │                       │
+                     └──── probe (read-only live-system queries) ◄──┘
+```
+
+| Module | Responsibility |
+|--------|----------------|
+| `contract.py` | Pydantic models for the config, `Annotated` field types, schema + semantic validation |
+| `probe.py` | Read-only live-system queries (disks, locale, timezone, keymap, GPUs). Never imports the models |
+| `plan.py` | Turns a validated config into the concrete variables Ansible needs (partition table, mounts, LVM, LUKS, hooks, packages) |
+| `runner.py` | The **only** module that touches `ansible-runner` |
+| `exceptions.py` | Exceptions carrying structured data and an `exit_code`; they never terminate the process |
+| `cli/` | Typer app, one module per subcommand; renders exceptions; owns process exit |
+
+Dependencies run one way: `cli → plan → contract → probe`. `probe` imports nothing from keystone except
+`exceptions`.
+
+---
+
+## Config contract
+
+Defined entirely by the Pydantic models in `contract.py`. Anything that writes a config (a future `keystone init`)
+and anything that reads it use the same models, so they can't drift.
+
+**(target)** Split into two root models matching the repo layout (D-002, D-003):
+
+- `InstallSpec` — `hosts/<host>/install.yml`: disk, layout, partitions, encryption, boot.
+- `SystemSpec` — `hosts/<host>/system.yml`: users, locale, network, packages, services, dotfiles, SSH.
+
+### Conventions
+
+- **Sizes** are `"<int> MiB|GiB"` (e.g. `"512 MiB"`). IEC binary units only — `MB`/`GB` are ambiguous between
+  decimal and 1024-based, and `lsblk`/`parted` report binary.
+- **`"100%FREE"`** means "all remaining space". At most one partition may use it; validation checks the
+  remainder still clears that partition's minimum.
+- **`boot` is mandatory** (min 512 MiB) for UEFI and BIOS. The user picks only the size; partition type, flags
+  and filesystem are derived from the detected boot mode.
+- **Passwords** are SHA-512 crypt hashes only (`$6$...`). Plaintext is rejected.
+- **LUKS and Wi-Fi passphrases** come from environment variables (D-005).
+- **`dotfiles_repo`** accepts `https://` URLs only, to avoid provisioning SSH keys on the live ISO.
+
+### Two-pass validation, one call
+
+The pass is selected by Pydantic's validation context, which propagates into nested models:
+
+```python
+Config.model_validate(data)                                 # full: schema + live-system checks
+Config.model_validate(data, context={"schema_only": True})  # schema only: CI, no real hardware
+```
+
+No context means **full** validation. Semantic checks live on the model that owns the data and call `probe.py`.
+Every check that depends on the running machine — including environment variables — must honour `schema_only`.
+
+---
+
+## Execution contexts
+
+An Arch install runs in two places; `apply` adds a third. **(target)** The same system roles serve all
+contexts that touch the installed system; only the connection changes.
+
+| Context | Connection | Roles | When |
+|---------|-----------|-------|------|
+| Live ISO | `local` | disks, pacstrap, genfstab | `install` only |
+| Target via chroot | `community.general.chroot` (`arch-chroot`) | system roles | `install` |
+| Target, booted | `local` | system roles | `apply` |
+
+Consequences for system roles:
+
+- Write to real paths (`/etc/hostname`), never `{{ system_root }}/etc/hostname`, and never shell out through
+  `arch-chroot` themselves. The connection plugin does the chroot.
+- `arch-chroot` (not plain `chroot`) is required: it sets up `/dev`, `/proc`, `/sys` bind mounts and
+  `resolv.conf`.
+- Hardware detection (`probe.py`) runs on the machine being configured. On the ISO that's the same hardware as
+  the target, so the result is valid for both.
+
+Today `base_system` still runs ISO-side with `system_root`-prefixed paths; moving it is roadmap phase 4.
+
+---
+
+## State **(target)**
+
+`/etc/keystone` holds the cloned config repo (D-002). `/var/lib/keystone/state.json` holds what keystone did:
+
+```jsonc
+{
+  "state_version": 1,
+  "host": "laptop",
+  "install_snapshot": { /* normalized InstallSpec, D-003 */ },
+  "disk_id": "/dev/disk/by-id/nvme-...",
+  "generations": [
+    {
+      "number": 3,
+      "commit": "<sha of the config repo>",
+      "keystone_version": "0.2.0",
+      "applied_at": "2026-12-05T10:00:00Z",
+      "managed": { "packages": [], "services": [], "files": [] }  // D-004
+    }
+  ]
+}
+```
+
+`apply` flow: pull repo → check `keystone.yml` requirements → validate → compare install snapshot → compute
+diff against the last generation's `managed` set → show plan → confirm → run → append generation.
+
+Any destructive step (partitioning, removals, `post_install_script`) goes through an explicit
+plan-and-confirm gate.
+
+---
+
+## Secrets and ansible-runner
+
+`ansible_runner.run(extravars=<dict>)` serializes the dict into an `-e '{...}'` **command-line argument**
+(verified in `ansible_runner/config/runner.py`). That argument is visible in `ps` and persisted to
+`<private_data_dir>/artifacts/<id>/command`. Secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) must
+therefore never travel in extravars. Pass them via `envvars` and read them with `lookup('env', ...)`, or write
+them to a `0600` file, and mark consuming tasks `no_log: true`.
+
+Today `plan.py` puts `wifi_psk` and password hashes in extravars. This is harmless on the ISO (tmpfs, wiped at
+reboot) but must be fixed before `apply` exists, because the target system is persistent.
+
+---
+
+## ansible-runner gotchas
+
+Each of these already caused a bug once:
+
+- `inventory=` must be an **absolute path**. A bare `"inventory.yml"` resolves against
+  `private_data_dir/inventory/`, silently loads an empty inventory, skips every host, and still reports
+  `status: successful`.
+- `private_data_dir` must be a **stable named path**, not `tempfile.mkdtemp()`. `rotate_artifacts` only prunes
+  inside one `private_data_dir`; a fresh directory per run means orphaned directories pile up in the ISO's tmpfs.
+- `ansible_runner.run()` is typed as `Transmitter | Worker | Processor | Runner` because of the `streamer=` kwarg,
+  which keystone never passes. Narrow it with `isinstance(..., Runner)`, not `# type: ignore`.
+- The config reaches Ansible namespaced under a single extravar (`keystone`) so it can't collide with Ansible's
+  reserved variable names.
+- `ansible_runner.run()` is used instead of `subprocess` + `ansible-playbook` for structured per-task events.
+
+---
+
+## Differences from NixOS
+
+What keystone cannot provide, and the planned mitigation where one exists:
+
+| NixOS property | keystone | Mitigation |
+|----------------|----------|------------|
+| Atomic upgrades | No — pacman mutates `/usr` in place | None |
+| Boot-menu rollback to generations | No | Btrfs snapshots, undecided (D-007) |
+| Bit-for-bit reproducibility | No — Arch is rolling | Pin mirrors to an Arch Linux Archive date (later); AUR can't be pinned |
+| Removing undeclared things | Only what keystone itself installed (D-004) | Opt-in strict mode (later) |
+| Purity (nothing outside the config) | No — manual changes can't be prevented | Drift detection: `pacman -Qe`, `pacman -Qkk` (later) |
+| Reliable dry run | Ansible `--check` is unreliable with `command:` | Compute the diff in Python before running |
+| Declarative disks after install | Not in NixOS either | Immutable install snapshot (D-003) |
+
+---
+
+## CLI
+
+- Commands are wrapped in `@handle_exceptions`, which renders `KeystoneException` and Pydantic `ValidationError`
+  as Rich panels and exits with the matching code. Exceptions never decide how the program ends, so a future UI
+  can consume the same exceptions.
+- Unexpected exceptions are keystone bugs: print the full traceback (`console.print_exception()`).
+
+## bootstrap.sh
+
+Its only job on the live ISO is to make `keystone` runnable: check RAM (4 GB), grow the tmpfs proportionally to
+RAM, create a venv, install keystone and Ansible collections, and symlink `keystone` into `/usr/local/bin`.
+Pip console scripts have an absolute shebang to the venv interpreter, so the symlink works without activating
+the venv. It never calls `ansible-playbook`.
+
+`bash <(curl ...)` keeps stdin attached to the terminal; `curl | bash` does not. Interactive prompts only work
+with the former.
