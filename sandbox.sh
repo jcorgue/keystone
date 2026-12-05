@@ -17,11 +17,11 @@ BIOS_FIRMWARE_FILE="/usr/share/qemu/bios-256k.bin"
 # Machine specs
 CORES=4
 MEM="8G"
-BOOT_TYPE="c"                    # internal qemu -boot order value ('c'=disk, 'd'=cdrom)
+BOOT_TYPE="c"  # Default boot type - internal qemu -boot order value ('c'=disk, 'd'=cdrom)
 DEFAULT_VDA_SIZE="40G"
 VDA_SIZE="${DEFAULT_VDA_SIZE}"
-BOOT_MODE="bios"                 # BIOS is the default boot mode
-BOOT_MODE_EXPLICIT=0             # tracks whether --uefi/--bios was passed, to catch conflicts
+BOOT_MODE="bios"  # BIOS is the default boot mode
+BOOT_MODE_EXPLICIT=0  # tracks whether --uefi/--bios was passed, to catch conflicts
 RESET_DISK=0
 
 usage() {
@@ -148,8 +148,8 @@ main() {
     -vga qxl
   )
 
-  # shellcheck disable=SC2054
   if [[ "${BOOT_MODE}" == "uefi" ]]; then
+    # shellcheck disable=SC2054
     QEMU_ARGS+=(
       -drive if=pflash,format=raw,readonly=on,file="${UEFI_FIRMWARE_CODE}"
       -drive if=pflash,format=raw,file="${UEFI_FIRMWARE_VARS}"
