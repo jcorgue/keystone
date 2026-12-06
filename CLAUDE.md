@@ -15,15 +15,16 @@ keystone is **one Python package**. The Ansible content in `keystone/ansible/` i
 Python code. Python decides *what* to do (validate, plan, diff); Ansible does it.
 
 **Status:** in transition from a one-shot installer to the install/apply model. Some code still reflects the old
-design (a single `config.yml`, system roles that only run inside the ISO's chroot). Check `docs/development/roadmap.md` before assuming a
-feature exists or building on legacy code.
+design (a single `config.yml`, system roles that only run inside the ISO's chroot). Check the [GitHub Project](https://github.com/users/jvicg/projects/7) (issues grouped by
+milestone) before assuming a feature exists or building on legacy code.
 
 ## Where to look
 
 - `docs/development/architecture.md`: modules, config contract conventions, execution contexts, state file, secrets, and
   ansible-runner gotchas. Read the relevant section before changing that area.
 - `docs/development/decisions.md`: numbered design decisions (D-001…). Don't contradict one silently; propose superseding it.
-- `docs/development/roadmap.md`: phases and checklists. Tick items off as they land.
+- [GitHub Project #7](https://github.com/users/jvicg/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release
+  goal. Reference the issue in commits (`Closes #N`) and move it to Done when it lands.
 - `.claude/rules/`: Python and Ansible rules, loaded automatically for matching files.
 - `.claude/hooks/ruff.sh`: runs `ruff check --fix` and `ruff format` after every `.py` edit; unfixable lint errors are
   reported back so they get fixed in the same turn.
@@ -49,7 +50,7 @@ A change is done when:
 2. New validation rules and `plan.py` branches have tests.
 3. Ansible changes are idempotent: a second run reports no changes. Verify in the VM when the change touches
    disks, boot or chroot behaviour, and say so if you could not.
-4. `docs/` is updated when behaviour, a convention or a decision changes. The roadmap checklist reflects reality.
+4. `docs/` is updated when behaviour, a convention or a decision changes. The related issue is closed or updated.
 
 ## Working together
 

@@ -4,7 +4,7 @@ How keystone is built and why. Decisions referenced as `D-NNN` are in [decisions
 
 > The project is in transition from a one-shot installer to an `install` + `apply` model (D-001).
 > Sections marked **(target)** describe where it is going, not what the code does today.
-> [roadmap.md](roadmap.md) tracks the gap.
+> The [GitHub Project](https://github.com/users/jvicg/projects/7) tracks the gap.
 
 ---
 
@@ -92,7 +92,7 @@ Consequences for system roles:
 - Hardware detection (`probe.py`) runs on the machine being configured. On the ISO that's the same hardware as
   the target, so the result is valid for both.
 
-Today `base_system` still runs ISO-side with `system_root`-prefixed paths; moving it is roadmap phase 4.
+Today `base_system` still runs ISO-side with `system_root`-prefixed paths; moving it is tracked in [#35](https://github.com/jvicg/keystone/issues/35).
 
 ---
 
