@@ -3,7 +3,7 @@
 Declarative Arch Linux configuration, using Ansible as the execution engine. Think NixOS for Arch: the user
 keeps their system config in a git repo, and keystone makes the machine match it.
 
-Two lifecycles (see `docs/development/decisions.md` D-001):
+Two lifecycles (see [ADR-0001](docs/adr/0001-two-lifecycles.md)):
 
 | Command | Runs on | What it does |
 |---------|---------|--------------|
@@ -22,7 +22,8 @@ milestone) before assuming a feature exists or building on legacy code.
 
 - `docs/development/architecture.md`: modules, config contract conventions, execution contexts, state file, secrets, and
   ansible-runner gotchas. Read the relevant section before changing that area.
-- `docs/development/decisions.md`: numbered design decisions (D-001…). Don't contradict one silently; propose superseding it.
+- `docs/adr/`: Architecture Decision Records (ADR-0001…). Don't contradict one silently; propose a new ADR that
+  supersedes it.
 - [GitHub Project #7](https://github.com/users/jvicg/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release
   goal. Reference the issue in commits (`Closes #N`) and move it to Done when it lands.
 - `.claude/rules/`: Python (`python.md`) and Ansible (`ansible.md`) rules. Claude Code loads them automatically

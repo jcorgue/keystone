@@ -1,8 +1,8 @@
 # Architecture
 
-How keystone is built and why. Decisions referenced as `D-NNN` are in [decisions.md](decisions.md).
+How keystone is built and why. Decisions referenced as `ADR-NNNN` are in [docs/adr/](../adr/README.md).
 
-> The project is in transition from a one-shot installer to an `install` + `apply` model (D-001).
+> The project is in transition from a one-shot installer to an `install` + `apply` model (ADR-0001).
 > Sections marked **(target)** describe where it is going, not what the code does today.
 > The [GitHub Project](https://github.com/users/jvicg/projects/7) tracks the gap.
 
@@ -42,7 +42,7 @@ Dependencies run one way: `cli → plan → contract → probe`. `probe` imports
 Defined entirely by the Pydantic models in `contract.py`. Anything that writes a config (a future `keystone init`)
 and anything that reads it use the same models, so they can't drift.
 
-**(target)** Split into two root models matching the repo layout (D-002, D-003):
+**(target)** Split into two root models matching the repo layout (ADR-0002, ADR-0003):
 
 - `InstallSpec` — `hosts/<host>/install.yml`: disk, layout, partitions, encryption, boot.
 - `SystemSpec` — `hosts/<host>/system.yml`: users, locale, network, packages, services, dotfiles, SSH.
@@ -56,7 +56,7 @@ and anything that reads it use the same models, so they can't drift.
 - **`boot` is mandatory** (min 512 MiB) for UEFI and BIOS. The user picks only the size; partition type, flags
   and filesystem are derived from the detected boot mode.
 - **Passwords** are SHA-512 crypt hashes only (`$6$...`). Plaintext is rejected.
-- **LUKS and Wi-Fi passphrases** come from environment variables (D-005).
+- **LUKS and Wi-Fi passphrases** come from environment variables (ADR-0005).
 - **`dotfiles_repo`** accepts `https://` URLs only, to avoid provisioning SSH keys on the live ISO.
 
 ### Two-pass validation, one call
@@ -100,14 +100,14 @@ Today `base_system` still runs ISO-side with `system_root`-prefixed paths; movin
 ## State **(target)**
 
 `/var/lib/keystone/state.json` holds what keystone did. Which repo, ref and host the machine follows lives in
-`/etc/keystone/keystone.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/` (D-008).
+`/etc/keystone/keystone.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/` (ADR-0008).
 
 Proposed shape:
 
 ```jsonc
 {
   "state_version": 1,
-  "install_snapshot": { /* normalized InstallSpec, D-003 */ },
+  "install_snapshot": { /* normalized InstallSpec, ADR-0003 */ },
   "disk_id": "/dev/disk/by-id/nvme-...",
   "generations": [
     {
@@ -115,7 +115,7 @@ Proposed shape:
       "commit": "<sha of the config repo>",
       "keystone_version": "0.2.0",
       "applied_at": "2026-12-05T10:00:00Z",
-      "managed": { "packages": [], "services": [], "files": [] }  // D-004
+      "managed": { "packages": [], "services": [], "files": [] }  // ADR-0004
     }
   ]
 }
@@ -166,12 +166,12 @@ What keystone cannot provide, and the planned mitigation where one exists:
 | NixOS property | keystone | Mitigation |
 |----------------|----------|------------|
 | Atomic upgrades | No — pacman mutates `/usr` in place | None |
-| Boot-menu rollback to generations | No | Btrfs snapshots, undecided (D-007) |
+| Boot-menu rollback to generations | No | Btrfs snapshots, undecided (ADR-0007) |
 | Bit-for-bit reproducibility | No — Arch is rolling | Pin mirrors to an Arch Linux Archive date (later); AUR can't be pinned |
-| Removing undeclared things | Only what keystone itself installed (D-004) | Opt-in strict mode (later) |
+| Removing undeclared things | Only what keystone itself installed (ADR-0004) | Opt-in strict mode (later) |
 | Purity (nothing outside the config) | No — manual changes can't be prevented | Drift detection: `pacman -Qe`, `pacman -Qkk` (later) |
 | Reliable dry run | Ansible `--check` is unreliable with `command:` | Compute the diff in Python before running |
-| Declarative disks after install | Not in NixOS either | Immutable install snapshot (D-003) |
+| Declarative disks after install | Not in NixOS either | Immutable install snapshot (ADR-0003) |
 
 ---
 

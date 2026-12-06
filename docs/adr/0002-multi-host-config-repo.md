@@ -1,0 +1,45 @@
+# ADR-0002: The config lives in a user-owned git repository, multi-host
+
+Date: 2026-12-05, updated 2026-12-06 (repo location and host selection moved to ADR-0008)
+
+## Status
+
+Accepted
+
+## Context
+
+keystone needs a single source of truth for a machine's configuration that is versioned and reviewable. The
+previous design accepted an ad-hoc `config.yml` or a labelled USB bundle. Many users own more than one machine,
+and changing the repo layout later would break every user's repo.
+
+## Decision
+
+A config repository is mandatory. No USB bundle, no ad-hoc local file as the primary flow. The repository layout
+supports several hosts from day one, even if a user only has one:
+
+```
+<repo>/
+├── keystone.yml              # repo-wide: schema_version, required keystone version
+└── hosts/
+    └── <hostname>/
+        ├── install.yml       # install-time, immutable after install (see ADR-0003)
+        └── system.yml        # convergent, applied on every `keystone apply`
+```
+
+`install` always requires `--host` (on the ISO the hostname is `archiso`, so it can't select anything).
+
+Where the repo lives on the installed system and how `apply` selects a host: see
+[ADR-0008](0008-machine-local-config-and-read-only-mirror.md).
+
+## Consequences
+
+- Multi-host is cheap to support now and expensive to retrofit.
+- Rules out `keystone prepare` and the labelled-USB bundle flow; both are removed.
+
+## Open questions
+
+Deferred until the install phase works end to end:
+
+- Privilege boundaries: what runs as root versus as a user, and how system-level configuration is separated from
+  per-user configuration (users, not only hosts: the NixOS / home-manager split).
+- Shared config across hosts (e.g. `common/`) and its merge semantics.
