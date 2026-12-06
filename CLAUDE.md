@@ -60,7 +60,7 @@ A change is done when:
 - **Verify empirically.** Run the tool, read the library source or test it in the VM rather than asserting
   behaviour from memory. Several decisions in this project came from checking what a tool actually does.
 - **Flag problems you notice** in surrounding code, even outside the task's scope. Don't fix them unasked.
-- The user writes in Spanish. Reply in Spanish; code, comments, commit messages and `docs/` stay in English.
+- Code, comments, commit messages and `docs/` are written in English.
 
 ## Code principles
 
