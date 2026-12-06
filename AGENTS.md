@@ -94,3 +94,6 @@ docs: Record managed-only removal decision
 
 Breaking changes get a `!`: `feat!: Split config into install and system`. Suggest a commit message at the end
 of each logical change. Don't commit unless asked.
+
+Until the first release, commit directly to `main`. Afterwards, work on feature branches (`feat/…`, `fix/…`)
+merged through PRs.
