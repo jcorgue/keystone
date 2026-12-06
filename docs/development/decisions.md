@@ -45,10 +45,10 @@ expensive to retrofit, since it changes the layout of every user's repo.
 
 **Rules out.** `keystone prepare` and the labelled-USB bundle flow — both are removed.
 
+Where the repo lives on the installed system and how `apply` selects a host: see 008.
+
 **Open** (deferred until the install phase works end to end):
 
-- Where the repo lives on the installed system (`/etc/keystone` like `/etc/nixos`, or under `/var/lib/keystone`),
-  and how `apply` selects a host (default to the hostname, or always require `--host`).
 - Privilege boundaries: what runs as root versus as a user, and how system-level configuration is separated from
   per-user configuration (users, not only hosts — the NixOS / home-manager split).
 - Shared config across hosts (e.g. `common/`) and its merge semantics.
@@ -123,3 +123,38 @@ the role a `flake.lock` plays in NixOS.
 
 **Why.** Rollback is the most valuable mitigation for pacman's non-atomic upgrades, but it is a separate feature
 with its own layout and boot implications. It is not needed to validate the `install`/`apply` model.
+
+---
+
+## 008 — Machine-local config in `/etc/keystone`; the local clone is a read-only mirror
+
+**Decision.** `install` records which repo and host the machine follows in `/etc/keystone/keystone.yml` on the
+target. Later commands (`sync`, `apply`) read it, so the repo URL and `--host` are never repeated on the CLI.
+
+```yaml
+# /etc/keystone/keystone.yml — written by `keystone install`, editable by hand
+repo: https://github.com/<user>/<config-repo>.git
+ref: main
+host: laptop
+```
+
+| Path | Holds | Written by |
+|------|-------|------------|
+| `/etc/keystone/keystone.yml` | Which repo, ref and host this machine follows | `install`; the user may edit it |
+| `/var/lib/keystone/repo/` | Local clone of the config repo | `sync` only |
+| `/var/lib/keystone/state.json` | What keystone applied (003, 004) | keystone only |
+
+The local clone is a **read-only mirror**: `sync` runs `git fetch` + `git reset --hard origin/<ref>`. Config is
+edited elsewhere and pushed; the machine always reflects one commit of the remote. Local edits to the clone are
+discarded.
+
+**Why.** The config can't live in the repo it points to (chicken and egg). It is machine configuration, so it
+belongs in `/etc`, separate from state that only keystone writes. A mirror keeps `sync` trivial and makes every
+generation traceable to a pushed commit.
+
+**Rules out.** Selecting the host from the hostname (the hostname is itself managed by `system.yml`, so renaming
+a host would make `apply` look for another one), editing the config in place on the machine (the `/etc/nixos`
+style), and storing repo/host in `state.json`.
+
+**Later.** Credentials for private repos (root needs a deploy key or token; tied to 005), and a
+`keystone config` command if editing the file by hand proves insufficient.

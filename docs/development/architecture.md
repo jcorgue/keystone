@@ -98,15 +98,14 @@ Today `base_system` still runs ISO-side with `system_root`-prefixed paths; movin
 
 ## State **(target)**
 
-`/var/lib/keystone/state.json` holds what keystone did. Where the cloned config repo lives on the installed
-system is still open (D-002).
+`/var/lib/keystone/state.json` holds what keystone did. Which repo, ref and host the machine follows lives in
+`/etc/keystone/keystone.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/` (D-008).
 
 Proposed shape:
 
 ```jsonc
 {
   "state_version": 1,
-  "host": "laptop",
   "install_snapshot": { /* normalized InstallSpec, D-003 */ },
   "disk_id": "/dev/disk/by-id/nvme-...",
   "generations": [
@@ -121,7 +120,7 @@ Proposed shape:
 }
 ```
 
-`apply` flow: pull repo → check `keystone.yml` requirements → validate → compare install snapshot → compute
+`apply` flow: sync the mirror (`fetch` + `reset --hard`) → check `keystone.yml` requirements → validate → compare install snapshot → compute
 diff against the last generation's `managed` set → show plan → confirm → run → append generation.
 
 Any destructive step (partitioning, removals, `post_install_script`) goes through an explicit
