@@ -19,7 +19,8 @@ Python decides **what** to do (validation, planning, diffing); Ansible does it.
 ```
 config repo ──► contract (validate) ──► plan (compute) ──► runner ──► ansible-runner ──► roles
                      │                       │
-                     └──── probe (read-only live-system queries) ◄──┘
+                     └───────► probe ◄───────┘
+                      (read-only live-system queries)
 ```
 
 | Module | Responsibility |
