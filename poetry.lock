@@ -93,10 +93,7 @@ referencing = ">=0.36.2"
 ruamel-yaml = ">=0.18.11"
 ruamel-yaml-clib = {version = ">=0.2.12", markers = "python_version < \"3.14\""}
 subprocess-tee = ">=0.4.1"
-wcmatch = [
-    {version = ">=8.1.2", markers = "python_version < \"3.12\""},
-    {version = ">=8.5.0", markers = "python_version >= \"3.12\""},
-]
+wcmatch = {version = ">=8.5.0", markers = "python_version >= \"3.12\""}
 yamllint = ">=1.38.0"
 
 [[package]]
@@ -1661,7 +1658,7 @@ files = [
     {file = "typing_extensions-4.16.0-py3-none-any.whl", hash = "sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"},
     {file = "typing_extensions-4.16.0.tar.gz", hash = "sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5"},
 ]
-markers = {dev = "python_version < \"3.13\""}
+markers = {dev = "python_version == \"3.12\""}
 
 [[package]]
 name = "typing-inspection"
@@ -1732,5 +1729,5 @@ dev = ["doc8", "flake8", "flake8-import-order", "rstcheck[sphinx]", "ruff", "sph
 
 [metadata]
 lock-version = "2.1"
-python-versions = ">=3.11,<3.15"
-content-hash = "f340972f20246ff184693236a8f34266de3ba0e980c980b6ce87d3197da14f69"
+python-versions = ">=3.12,<3.15"
+content-hash = "a1da115e9e10961109312a98f85e0d79d0afcc54f372952412ecab9f1cd6f450"
