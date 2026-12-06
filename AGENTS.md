@@ -37,7 +37,7 @@ poetry install                              # dev environment
 poetry run ruff check --fix . && poetry run ruff format .
 poetry run pytest                           # unit tests (no real hardware needed)
 poetry run ansible-lint keystone/ansible
-poetry run keystone validate <repo-or-file> # CLI from the dev venv
+poetry run keystone validate --config-file <file> # CLI from the dev venv
 
 ./sandbox.sh --from cd --uefi               # boot the test VM from the ISO (also --bios, --reset-disk)
 # inside the VM: mount the repo via 9p and run bootstrap.sh, see .mounting-command.sh
