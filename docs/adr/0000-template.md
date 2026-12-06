@@ -20,6 +20,5 @@ decision unambiguous.
 
 ## Consequences
 
-What becomes easier or harder. What this rules out. Known gaps and what is deferred to later ("Deferred: …",
-with the tracking issue).
+What becomes easier or harder. What this rules out. Known gaps.
 

@@ -34,7 +34,3 @@ Where the repo lives on the installed system and how `apply` selects a host: see
 ## Consequences
 
 - Multi-host is cheap to support now and expensive to retrofit.
-- Deferred until the install phase works end to end, each to be settled by a later ADR:
-  - Privilege boundaries: what runs as root versus as a user, and how system-level configuration is separated
-    from per-user configuration (users, not only hosts: the NixOS / home-manager split). See #39.
-  - Shared config across hosts (e.g. `common/`) and its merge semantics. See #53.
