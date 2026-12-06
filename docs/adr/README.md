@@ -12,6 +12,9 @@ consequences. They explain *why* the project is the way it is, which the code al
 - **Accepted ADRs are not rewritten.** To change a decision, write a new ADR and set the old one's status to
   `Superseded by ADR-NNNN`. The old file stays, so the history of the decision is kept.
 - Small clarifications that don't change the decision may be edited in place; note them in the `Date` line.
+- An ADR may defer part of a decision ("Deferred: …" in Consequences). When it is settled, the new ADR says which
+  deferred item it resolves, and the old ADR's item gets a pointer (`→ resolved in ADR-NNNN`). The old ADR stays
+  `Accepted`: it was completed, not replaced. Only a decision that contradicts an ADR supersedes it.
 
 ## Index
 

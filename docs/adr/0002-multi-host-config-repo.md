@@ -9,13 +9,13 @@ Accepted
 ## Context
 
 keystone needs a single source of truth for a machine's configuration that is versioned and reviewable. The
-previous design accepted an ad-hoc `config.yml` or a labelled USB bundle. Many users own more than one machine,
-and changing the repo layout later would break every user's repo.
+previous design read a single ad-hoc `config.yml`. Many users own more than one machine, and changing the repo
+layout later would break every user's repo.
 
 ## Decision
 
-A config repository is mandatory. No USB bundle, no ad-hoc local file as the primary flow. The repository layout
-supports several hosts from day one, even if a user only has one:
+A config repository is mandatory; an ad-hoc local file is not the primary flow. The repository layout supports
+several hosts from day one, even if a user only has one:
 
 ```
 <repo>/
