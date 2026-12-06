@@ -98,7 +98,10 @@ Today `base_system` still runs ISO-side with `system_root`-prefixed paths; movin
 
 ## State **(target)**
 
-`/etc/keystone` holds the cloned config repo (D-002). `/var/lib/keystone/state.json` holds what keystone did:
+`/var/lib/keystone/state.json` holds what keystone did. Where the cloned config repo lives on the installed
+system is still open (D-002).
+
+Proposed shape:
 
 ```jsonc
 {

@@ -38,15 +38,20 @@ The repository layout supports several hosts from day one, even if a user only h
         └── system.yml        # convergent, applied on every `keystone apply`
 ```
 
-The repo is cloned to `/etc/keystone` on the installed system. `apply` selects the host matching the current
-hostname unless `--host` is given; `install` always requires `--host`.
+`install` always requires `--host` (on the ISO the hostname is `archiso`, so it can't select anything).
 
 **Why.** A repo is the single source of truth, versioned and reviewable. Multi-host is cheap to support now and
 expensive to retrofit, since it changes the layout of every user's repo.
 
 **Rules out.** `keystone prepare` and the labelled-USB bundle flow — both are removed.
 
-**Open.** Shared config across hosts (e.g. `common/`) and its merge semantics.
+**Open** (deferred until the install phase works end to end):
+
+- Where the repo lives on the installed system (`/etc/keystone` like `/etc/nixos`, or under `/var/lib/keystone`),
+  and how `apply` selects a host (default to the hostname, or always require `--host`).
+- Privilege boundaries: what runs as root versus as a user, and how system-level configuration is separated from
+  per-user configuration (users, not only hosts — the NixOS / home-manager split).
+- Shared config across hosts (e.g. `common/`) and its merge semantics.
 
 ---
 
