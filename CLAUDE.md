@@ -25,9 +25,10 @@ milestone) before assuming a feature exists or building on legacy code.
 - `docs/development/decisions.md`: numbered design decisions (D-001…). Don't contradict one silently; propose superseding it.
 - [GitHub Project #7](https://github.com/users/jvicg/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release
   goal. Reference the issue in commits (`Closes #N`) and move it to Done when it lands.
-- `.claude/rules/`: Python and Ansible rules, loaded automatically for matching files.
-- `.claude/hooks/ruff.sh`: runs `ruff check --fix` and `ruff format` after every `.py` edit; unfixable lint errors are
-  reported back so they get fixed in the same turn.
+- `.claude/rules/`: Python (`python.md`) and Ansible (`ansible.md`) rules. Claude Code loads them automatically
+  for matching files; other agents must read the relevant one before editing.
+- `.claude/hooks/ruff.sh`: Claude Code runs `ruff check --fix` and `ruff format` after every `.py` edit; unfixable
+  lint errors are reported back so they get fixed in the same turn. Other agents run the ruff command below.
 
 ## Commands
 
