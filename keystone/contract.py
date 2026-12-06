@@ -335,6 +335,26 @@ def _is_schema_only(info: ValidationInfo) -> bool:
     return bool(info.context.get("schema_only", False))
 
 
+def _require_env_var(name: str, feature: str) -> None:
+    """
+    Ensure that a secret environment variable is set and non-empty.
+
+    Environment variables are live-system state: callers must skip this under `schema_only`.
+
+    Args:
+        name: Name of the environment variable.
+        feature: Human-readable feature that needs it, used in the error message.
+
+    Raises:
+        ValueError: If the variable is unset or empty.
+    """
+    if not getenv(name):
+        raise ValueError(
+            f"You must set the environment variable '{name}' to enable {feature}. "
+            f"E.g: `{name}=<secret> keystone install`"
+        )
+
+
 # ----------------------
 # Pattern validate types
 # ----------------------
@@ -465,18 +485,17 @@ class EncryptionConfig(BaseModel):
     passphrase_env_var: str = _DEFAULT_LUKS_PASSPHRASE_ENV_VAR
 
     @model_validator(mode="after")
-    def check_envvar_exists(self) -> EncryptionConfig:
+    def check_envvar_exists(self, info: ValidationInfo) -> EncryptionConfig:
         """
-        Ensure that environmental variable is set by user if `enabled` is True.
+        Ensure that `passphrase_env_var` is set when encryption is enabled.
+
+        Skipped when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If wifi.enabled is True but no `passphrase_env_var` set.
+            ValueError: If encryption is enabled but the environment variable is unset or empty.
         """
-        if self.enabled and not getenv(self.passphrase_env_var):
-            raise ValueError(
-                f"You must set the environmental variable '{self.passphrase_env_var}' to enable encryption. "
-                f"E.g: `{self.passphrase_env_var}=SOME_PASSPHRASE keystone install`"
-            )
+        if self.enabled and not _is_schema_only(info):
+            _require_env_var(self.passphrase_env_var, "encryption")
         return self
 
 
@@ -603,18 +622,17 @@ class WifiConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def check_envvar_exists(self) -> WifiConfig:
+    def check_envvar_exists(self, info: ValidationInfo) -> WifiConfig:
         """
-        Ensure that environmental variable is set by user if `enabled` is True.
+        Ensure that `passphrase_env_var` is set when WiFi is enabled.
+
+        Skipped when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If wifi.enabled is True but no `psk_env_var` set.
+            ValueError: If WiFi is enabled but the environment variable is unset or empty.
         """
-        if self.enabled and not getenv(self.passphrase_env_var):
-            raise ValueError(
-                f"You must set the environmental variable '{self.passphrase_env_var}' to enable WiFi. "
-                f"E.g: `{self.passphrase_env_var}=SOME_PASSWORD keystone install`."
-            )
+        if self.enabled and not _is_schema_only(info):
+            _require_env_var(self.passphrase_env_var, "WiFi")
         return self
 
     @model_validator(mode="after")
