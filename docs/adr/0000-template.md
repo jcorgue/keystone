@@ -21,4 +21,3 @@ decision unambiguous.
 ## Consequences
 
 What becomes easier or harder. What this rules out. Known gaps.
-
