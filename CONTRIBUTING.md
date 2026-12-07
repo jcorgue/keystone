@@ -113,7 +113,7 @@ Once installed, the following checks will run automatically:
 ### Running the Checks Manually
 
 ```bash
-poetry run ruff check  # lint Python files
+poetry run ruff check --fix . && poetry run ruff format .  # lint (fixing what it can) and format Python files
 poetry run pytest tests/unit  # unit tests with coverage (no real hardware needed)
 poetry run ansible-lint keystone/ansible  # lint Ansible files
 poetry run pre-commit run --all-files  # every pre-commit hook, on the whole repository (including ruff, pytest and ansible-lint)
