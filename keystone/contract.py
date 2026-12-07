@@ -917,7 +917,7 @@ def load_config_file(config_file: Path, schema_only: bool = False) -> Config:
         raise ConfigFileNotFound(f"The file '{config_file}' does not exist.") from e
 
     except OSError as e:
-        raise UnreadableConfigFile(f"Could not read '{config_file}:' {e}") from e
+        raise UnreadableConfigFile(f"Could not read '{config_file}': {e}") from e
 
     except yaml.YAMLError as e:
         raise InvalidYAMLConfigFile(f"File '{config_file}' is not valid YAML: {e}") from e

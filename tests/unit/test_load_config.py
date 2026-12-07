@@ -80,7 +80,7 @@ def test_load_directory(tmp_path):
     """
     Test that a path that can't be read as a file raises `UnreadableConfigFile`.
     """
-    with pytest.raises(UnreadableConfigFile, match="Could not read"):
+    with pytest.raises(UnreadableConfigFile, match=f"Could not read '{tmp_path}': "):
         load_config_file(tmp_path)
 
 
