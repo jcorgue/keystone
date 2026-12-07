@@ -1,0 +1,105 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR supersedes the running checks
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Bump together with the Poetry version used locally; poetry.lock must stay readable by it
+  POETRY_VERSION: "2.4.1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  lint:
+    name: Lint and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # Poetry must exist before setup-python so that `cache: poetry` can locate its cache directory
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+
+      - name: Set up Python 3.12
+        id: python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: poetry
+
+      - name: Check pyproject.toml and poetry.lock
+        run: poetry check --lock
+
+      # Poetry runs on the runner's system Python (pipx): point the virtualenv at the one set up above
+      - name: Install dependencies
+        run: |
+          poetry env use "${{ steps.python.outputs.python-path }}"
+          poetry install --no-interaction
+
+      - name: Lint Python (ruff check)
+        run: poetry run ruff check --output-format=github .
+
+      - name: Check Python formatting (ruff format)
+        run: poetry run ruff format --check --diff .
+
+      - name: Lint Ansible content (ansible-lint)
+        run: poetry run ansible-lint keystone/ansible
+
+      # No env vars are set here: schema-only validation must not need secrets or the live system (#19)
+      - name: Validate the example config
+        run: poetry run keystone validate --schema-only --config-file config.yml.example
+
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+
+      - name: Set up Python ${{ matrix.python-version }}
+        id: python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: poetry
+
+      - name: Install dependencies
+        run: |
+          poetry env use "${{ steps.python.outputs.python-path }}"
+          poetry install --no-interaction
+
+      # Coverage options and the 90% threshold come from pyproject.toml
+      - name: Run tests
+        run: poetry run pytest
+
+      - name: Publish the coverage report
+        if: ${{ !cancelled() && hashFiles('.coverage') != '' }}
+        run: |
+          {
+            echo "### Coverage (Python ${{ matrix.python-version }})"
+            poetry run coverage report --format=markdown
+          } >> "${GITHUB_STEP_SUMMARY}"

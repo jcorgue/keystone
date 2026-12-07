@@ -8,5 +8,6 @@ config.yml
 !.python-version
 !.pre-commit-config.yaml
 !.claude/
+!.github/
 .claude/settings.local.json
 CLAUDE.local.md
