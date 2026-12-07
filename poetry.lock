@@ -1730,4 +1730,4 @@ dev = ["doc8", "flake8", "flake8-import-order", "rstcheck[sphinx]", "ruff", "sph
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.15"
-content-hash = "a1da115e9e10961109312a98f85e0d79d0afcc54f372952412ecab9f1cd6f450"
+content-hash = "5c7b56fe3058e3b9a499a6a2e541ee28a83e9caa9d1bb966fd3068bdd8c46ecd"
