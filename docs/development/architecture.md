@@ -106,7 +106,7 @@ Today `base_system` still runs ISO-side with `system_root`-prefixed paths; movin
 ## State **(target)**
 
 `/var/lib/keystone/state.json` holds what keystone did. Which repo, ref and host the machine follows lives in
-`/etc/keystone/keystone.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/` (ADR-0008).
+`/etc/keystone/machine.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/` (ADR-0008).
 
 Proposed shape:
 

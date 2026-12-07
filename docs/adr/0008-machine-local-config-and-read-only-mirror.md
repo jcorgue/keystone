@@ -14,11 +14,13 @@ can't select the host because it is itself managed by `system.yml`.
 
 ## Decision
 
-`install` records which repo and host the machine follows in `/etc/keystone/keystone.yml` on the target. Later
-commands (`sync`, `apply`) read it, so the repo URL and `--host` are never repeated on the CLI.
+`install` records which repo and host the machine follows in `/etc/keystone/machine.yml` on the target. Later
+commands (`sync`, `apply`) read it, so the repo URL and `--host` are never repeated on the CLI. It is named
+`machine.yml`, not `keystone.yml`, so it can't be confused with the repo manifest (`<repo>/keystone.yml`,
+ADR-0002).
 
 ```yaml
-# /etc/keystone/keystone.yml, written by `keystone install`, editable by hand
+# /etc/keystone/machine.yml, written by `keystone install`, editable by hand
 repo: https://github.com/<user>/<config-repo>.git
 ref: main
 host: laptop
@@ -26,7 +28,7 @@ host: laptop
 
 | Path | Holds | Written by |
 |------|-------|------------|
-| `/etc/keystone/keystone.yml` | Which repo, ref and host this machine follows | `install`; the user may edit it |
+| `/etc/keystone/machine.yml` | Which repo, ref and host this machine follows | `install`; the user may edit it |
 | `/var/lib/keystone/repo/` | Local clone of the config repo | `sync` only |
 | `/var/lib/keystone/state.json` | What keystone applied (ADR-0003, ADR-0004) | keystone only |
 
