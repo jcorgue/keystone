@@ -507,7 +507,7 @@ class Plan:
     def _build_gpu_driver_packages(self) -> list[str]:
         """
         Builds the list of packages needed for GPU drivers depending on the user hardware.
-        Dynamical detection only will be performed if `packages.drivers.video` is null, will return
+        Dynamical detection only will be performed if `packages.video_drivers.mode` is auto, will return
         the user input otherwise.
         """
         match self._config.packages.video_drivers.mode:

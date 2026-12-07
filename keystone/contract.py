@@ -12,7 +12,7 @@ This module exposes different models responsible of validating the user input ob
 # TODO: Validate wifi.ssid using a pattern instead of a raw str
 # TODO: Type size arguments in converting functions (i.e `convert_size_to_bytes`)
 #       so the get Size types instead of raw strings
-# TODO: Raise a warning when video_drivers.mode is manual and video_drivers.packages is not None
+# TODO: Raise a warning when video_drivers.mode is not manual but video_drivers.packages is set (it is ignored)
 # TODO: Add gnome-minimal to desktop environment options (Gnome but with few packages instead all the Gnome suite)
 
 from __future__ import annotations
@@ -788,8 +788,8 @@ class VideoDrivers(BaseModel):
     def validate_manual_requires_packages(self) -> VideoDrivers:
         if self.mode == DriversModeEnum.MANUAL and not self.packages:
             raise ValueError(
-                "packages.drivers.mode is 'manual' but no packages were provided - "
-                "set packages.drivers.packages to a list of driver package names."
+                "packages.video_drivers.mode is 'manual' but no packages were provided - "
+                "set packages.video_drivers.packages to a list of driver package names."
             )
         return self
 
@@ -820,8 +820,9 @@ class VideoDrivers(BaseModel):
 
         if not gpus:
             raise ValueError(
-                "No GPU detected (or unrecognized). If this is unexpected, set `packages.drivers.mode` to 'manual' and "
-                "set packages manually. If want to skip drivers installation, set `packages.drivers.mode` to 'none'"
+                "No GPU detected (or unrecognized). If this is unexpected, set `packages.video_drivers.mode` to "
+                "'manual' and list the packages. To skip driver installation, set `packages.video_drivers.mode` to "
+                "'none'."
             )
 
         for vendor, chip in gpus:
@@ -829,8 +830,8 @@ class VideoDrivers(BaseModel):
             if vendor == "nvidia" and is_legacy_nvidia_gpu(chip_prefix):
                 raise ValueError(
                     f"Legacy NVIDIA GPU detected ({chip}) - automatic driver selection is not supported. "
-                    "Set packages.drivers.mode to 'manual'. See: https://wiki.archlinux.org/title/NVIDIA. "
-                    "If want to skip drivers installation, set `packages.drivers.mode` to 'none'."
+                    "Set `packages.video_drivers.mode` to 'manual'. See: https://wiki.archlinux.org/title/NVIDIA. "
+                    "If want to skip drivers installation, set `packages.video_drivers.mode` to 'none'."
                 )
 
         return self
