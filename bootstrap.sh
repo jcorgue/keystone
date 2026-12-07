@@ -47,7 +47,7 @@ trap ctrl_c SIGINT SIGTERM
 
 # shellcheck disable=SC2329
 ctrl_c() {
-    echo "warning: The execution was interrupted. Cleaning up..."
+    echo "warning: The execution was interrupted. Cleaning up..." >&2
     rollback "${ERR_USER_INTERRUPT}"
 }
 
@@ -69,7 +69,7 @@ ex() {
     "$@" || rc="$?"
 
     if [ "${rc}" -ne 0 ]; then
-        echo "fatal: Errors ocurred while running the command: '$*' (exit code: ${rc}) Terminating..."
+        echo "fatal: Errors occurred while running the command: '$*' (exit code: ${rc}) Terminating..." >&2
         rollback "${ERR_COMMAND_FAILED}"
     fi
 }
@@ -77,14 +77,14 @@ ex() {
 check_root() {
     # Partitioning, mounting and remounting tmpfs all need root.
     if [ "$(id -u)" -ne 0 ]; then
-        echo "fatal: This script must be run as root."
+        echo "fatal: This script must be run as root." >&2
         exit "${ERR_NOT_ROOT}"
     fi
 }
 
 check_network() {
     if ! curl -fsS --max-time 10 -o /dev/null "${TEST_URL}"; then
-        echo "fatal: No network connection. Please check that you have access to the Internet."
+        echo "fatal: No network connection. Please check that you have access to the Internet." >&2
         exit "${ERR_NO_NETWORK}"
     fi
 }
@@ -94,7 +94,7 @@ check_ram() {
     ram_mb="$(free -m | awk '/^Mem:/ {print $2}')"
 
     if [ "${ram_mb}" -lt "${MIN_RAM_MB}" ]; then
-        echo "fatal: The system must have at least 4GB of RAM. The current system reports ${ram_mb}MB."
+        echo "fatal: The system must have at least 4GB of RAM. The current system reports ${ram_mb}MB." >&2
         exit "${ERR_LOW_RAM}"
     fi
 }
@@ -113,11 +113,11 @@ check_if_installed() {
                     break
                     ;;
                 [nN])
-                    echo "warning: Process aborted."
+                    echo "warning: Process aborted." >&2
                     exit "${ERR_ALREADY_INSTALLED}"
                     ;;
                 *)
-                    echo "warning: Invalid input. Please enter 'y' for Yes or 'n' for No."
+                    echo "warning: Invalid input. Please enter 'y' for Yes or 'n' for No." >&2
                     ;;
             esac
         done
@@ -144,7 +144,7 @@ sync_pacman_dbs() {
     # The ISO ships without pacman sync databases. keystone needs them to check
     # that the packages in the config exist before touching any disk.
     echo "info: Syncing pacman databases..."
-    ex pacman -Sy --noconfirm
+    ex pacman -Sy --noconfirm >/dev/null
 }
 
 fetch_source() {
@@ -180,7 +180,7 @@ install_keystone() {
     ex ln -sf "${VENV_DIR}/bin/ansible-playbook" "${ANSIBLE_PLAYBOOK_LINK}"
 
     echo "info: Installing Ansible collections..."
-    ex ansible-galaxy collection install "${ANSIBLE_COLLECTIONS[@]}" >/dev/null 2>&1
+    ex ansible-galaxy collection install "${ANSIBLE_COLLECTIONS[@]}" >/dev/null
 }
 
 main() {
