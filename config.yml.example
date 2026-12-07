@@ -64,7 +64,7 @@ packages:
   video_drivers:
     mode: none  # Optional - Default: none - Choose one of: auto | manual | none - Set to auto to auto-detect GPU and install its drivers
     packages:  # Required if mode = manual, ignored if mode = none or auto - List of drivers packages to install
-  desktop_env: none  # Optional - Default: none - Choose one of: gnome | kde | hyprland | none
+  desktop_env: none  # Optional - Default: none - Choose one of: gnome | kde | none
   install_paru: true  # Optional - Default: true
   extra:  # Optional - Default: empty - Omit if don't want to install any extra packages
     - neovim
