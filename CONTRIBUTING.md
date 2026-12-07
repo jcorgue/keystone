@@ -9,9 +9,13 @@ First off, thank you for considering contributing to our project! Your support a
     - [Reporting Bugs](#reporting-bugs)
     - [Suggesting Enhancements](#suggesting-enhancements)
     - [Submitting Pull Requests](#submitting-pull-requests)
-- [Style Guides](#style-guides)
-    - [Coding Standards](#coding-standards)
+- [Development Setup](#development-setup)
+    - [Installing Poetry](#installing-poetry)
+    - [Installing the Project](#installing-the-project)
     - [Pre-commit Hooks](#pre-commit-hooks)
+    - [Running the Checks Manually](#running-the-checks-manually)
+- [Style Guides](#style-guides)
+    - [Code Style](#code-style)
     - [Commit Messages](#commit-messages)
 - [Additional Resources](#additional-resources)
 
@@ -41,19 +45,88 @@ If you're ready to contribute code:
 
 1. **Fork the Repository**: Click the "Fork" button at the top right of the repository page.
 2. **Clone Your Fork**: Use `git clone` to clone your fork to your local machine.
-3. **Create a Branch**: Use `git checkout -b feature/YourFeatureName` to create a new branch.
+3. **Create a Branch**: Use `git checkout -b feat/your-feature` (or `fix/your-fix`) to create a new branch.
 4. **Make Your Changes**: Implement your feature or fix.
 5. **Commit Your Changes**: Use descriptive commit messages (see [Commit Messages](#commit-messages)).
-6. **Push to Your Fork**: Use `git push origin feature/YourFeatureName`.
+6. **Push to Your Fork**: Use `git push origin feat/your-feature`.
 7. **Open a Pull Request**: Navigate to the original repository and click "New Pull Request." Provide a clear description of your changes.
+
+## Development Setup
+
+keystone requires **Python 3.12 or newer** and uses [Poetry](https://python-poetry.org/) to manage its virtual
+environment, dependencies and development tools (Ruff, pytest, ansible-lint, pre-commit). Every tool is pinned in
+`poetry.lock` and run through `poetry run`, so you don't need to install any of them globally.
+
+### Installing Poetry
+
+Install Poetry once, with any of these methods:
+
+- **Official installer** (see the [Poetry documentation](https://python-poetry.org/docs/#installation)):
+
+    ```bash
+    curl -sSL https://install.python-poetry.org | python3 -
+    ```
+
+Check that it works with `poetry --version`.
+
+### Installing the Project
+
+From the root of your clone, create the virtual environment and install keystone with its development
+dependencies:
+
+```bash
+poetry install
+```
+
+### Pre-commit Hooks
+
+This project uses [pre-commit](https://pre-commit.com/) to enforce code quality automatically before each commit
+and push. Setting it up is required before submitting any pull request. pre-commit is already installed in the
+Poetry environment, so you only need to install the git hooks:
+
+```bash
+poetry run pre-commit install --install-hooks
+```
+
+Once installed, the following checks will run automatically:
+
+| Stage      | Hook                                     | Description                                                          |
+| ---------- | ---------------------------------------- | -------------------------------------------------------------------- |
+| commit-msg | `conventional-pre-commit`                | Enforces the Conventional Commits format                             |
+| commit-msg | `commit-subject-length`                  | Limits the commit subject to 50 characters, type prefix included     |
+| commit-msg | `commit-subject-capitalized`             | Requires the subject to start with a capital letter after the type   |
+| pre-commit | `trailing-whitespace`                    | Removes trailing whitespace                                          |
+| pre-commit | `end-of-file-fixer`                      | Ensures files end with a newline                                     |
+| pre-commit | `mixed-line-ending`                      | Normalizes line endings to LF                                        |
+| pre-commit | `check-yaml` / `check-toml`              | Validates YAML and TOML syntax                                       |
+| pre-commit | `check-merge-conflict`                   | Rejects leftover merge conflict markers                              |
+| pre-commit | `check-added-large-files`                | Prevents large files from being committed                            |
+| pre-commit | `detect-private-key`                     | Rejects private keys                                                 |
+| pre-commit | `check-executables-have-shebangs`        | Checks that executable files have a shebang                          |
+| pre-commit | `check-shebang-scripts-are-executable`   | Checks that scripts with a shebang are executable                    |
+| pre-commit | `ruff-check` / `ruff-format`             | Lints (fixing what it can) and formats Python files                  |
+| pre-commit | `ansible-lint`                           | Lints the Ansible content in `keystone/ansible/`                     |
+| pre-commit | `poetry-check`                           | Checks that `pyproject.toml` and `poetry.lock` are consistent        |
+| pre-commit | `pytest-unit`                            | Runs the unit tests; fails under 90% coverage                        |
+| pre-push   | `pytest-full`                            | Runs the full test suite                                             |
+
+### Running the Checks Manually
+
+```bash
+poetry run ruff check  # lint Python files
+poetry run pytest tests/unit  # unit tests with coverage (no real hardware needed)
+poetry run ansible-lint keystone/ansible  # lint Ansible files
+poetry run pre-commit run --all-files  # every pre-commit hook, on the whole repository (including ruff, pytest and ansible-lint)
+```
 
 ## Style Guides
 
 ### Code style
 
-This project follows [PEP 8](https://peps.python.org/pep-0008/>) as the base coding standard,
-enforced automatically by [Ruff](https://docs.astral.sh/ruff/). Ruff runs as a pre-commit hook
-so most style issues are caught before committing.
+This project follows [PEP 8](https://peps.python.org/pep-0008/) as the base coding standard,
+enforced automatically by [Ruff](https://docs.astral.sh/ruff/) (configured in `pyproject.toml`, line length 120).
+Ruff runs as a pre-commit hook, so most style issues are caught before committing. Ansible content must pass
+[ansible-lint](https://docs.ansible.com/projects/lint/).
 
 Type hints are required for all function signatures.
 
@@ -61,39 +134,17 @@ When adding comments, focus on explaining *why* the code does something rather t
 does. The code itself should be clear enough to convey the what; comments are for capturing
 intent, context, or non-obvious decisions that the code alone cannot express.
 
-### Pre-commit Hooks
-
-This project uses [pre-commit](https://pre-commit.com/) to enforce code quality automatically before each commit and push. Setting it up is required before submitting any pull request.
-
-1. **Install pre-commit**:
-
-    ```bash
-    pip install pre-commit
-    ```
-
-2. **Install the hooks**:
-    ```bash
-    pre-commit install --install-hooks
-    ```
-
-Once installed, the following checks will run automatically:
-
-| Stage      | Hook                      | Description                                   |
-| ---------- | ------------------------- | --------------------------------------------- |
-| commit-msg | `conventional-pre-commit` | Enforces Conventional Commits format          |
-| pre-commit | `trailing-whitespace`     | Removes trailing whitespace from Python files |
-| pre-commit | `end-of-file-fixer`       | Ensures all Python files end with a newline   |
-| pre-commit | `check-yaml`              | Validates YAML file syntax                    |
-| pre-commit | `check-added-large-files` | Prevents large files from being committed     |
-| pre-commit | `ruff`                    | Runs the linter and formatter                 |
-| pre-commit | `pytest (unit)`           | Runs the unit test suite                      |
-| pre-push   | `pytest (full)`           | Runs the full test suite                      |
-
 ### Commit Messages
 
-- **Format**: Use the present tense ("Add feature" not "Added feature").
-- **Description**: Provide a brief description of the changes made.
-- **Style guide**: Follow this style guide for commit messages:
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
+
+- **Subject**: `type: Summary`, in the imperative mood ("Add feature", not "Added feature"), capitalized, without a
+  trailing period and at most **50 characters** including the type prefix. Breaking changes add a `!`
+  (`feat!: ...`).
+- **Body** (optional): after a blank line, wrapped at 72 columns, explaining *what* changed and *why*. Reference the
+  related issue (`Closes #18`, `Refs #43`).
+- **One kind of change per commit**: documentation that accompanies a code change goes in its own `docs:` commit.
+- **Type**: one of the following:
 
 | Commit Type | Title                    | Description                                                                                                 |
 | ----------- | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
@@ -104,8 +155,8 @@ Once installed, the following checks will run automatically:
 | `refactor`  | Code Refactoring         | A code change that neither fixes a bug nor adds a feature                                                   |
 | `perf`      | Performance Improvements | A code change that improves performance                                                                     |
 | `test`      | Tests                    | Adding missing tests or correcting existing tests                                                           |
-| `build`     | Builds                   | Changes that affect the build system or external dependencies (example scopes: gulp, broccoli, npm)         |
-| `ci`        | Continuous Integrations  | Changes to our CI configuration files and scripts (example scopes: Travis, Circle, BrowserStack, SauceLabs) |
+| `build`     | Builds                   | Changes to packaging or dependencies (e.g. `pyproject.toml`, `poetry.lock`, `bootstrap.sh`)                 |
+| `ci`        | Continuous Integrations  | Changes to the CI configuration and scripts (e.g. GitHub Actions workflows)                                 |
 | `chore`     | Chores                   | Other changes that don't modify src or test files                                                           |
 | `revert`    | Reverts                  | Reverts a previous commit                                                                                   |
 
