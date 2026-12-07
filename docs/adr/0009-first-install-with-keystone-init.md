@@ -23,19 +23,23 @@ new machines and reinstalls.
 The first install generates the repo on the ISO; publishing it to a remote comes later.
 
 ```bash
-keystone init ./config --host laptop       # keystone.yml + hosts/laptop/{install,system}.yml, git init
-keystone install --host laptop ./config    # a local path, or an https:// URL for an existing repo
+keystone init --host laptop                          # ./keystone-config: keystone.yml + hosts/laptop/*.yml, git init
+keystone install --host laptop ./keystone-config     # a local path, or an https:// URL for an existing repo
 ```
 
-- `keystone init` prefills everything `probe.py` can detect (disk, boot mode, GPU, Wi-Fi interface, the ISO's
-  keymap and timezone) and asks only what can't be detected: user name, password (hashed by keystone), hostname
-  and whether to encrypt. The output validates with the same models as `keystone validate`, so it can be installed
-  without editing.
-- When `install` is given a local path, it copies the repo to the target as the user's working copy,
-  `~/keystone-config` by default, owned by the user and with an initial commit. `/etc/keystone/machine.yml`
-  points to that path, and the read-only mirror is cloned from it (ADR-0008).
-- Later, the user adds a remote, pushes, and may point `machine.yml` to the URL. Other machines and reinstalls
-  install from the URL, as ADR-0002 describes.
+- `keystone init [path]` generates the repo in `path`, `./keystone-config` by default. On the ISO this location is
+  temporary (the live system runs from RAM); it only has to survive until `install`.
+- It prefills everything `probe.py` can detect (disk, boot mode, GPU, Wi-Fi interface, the ISO's keymap and
+  timezone) and asks only what can't be detected: user name, password (hashed by keystone), hostname and whether
+  to encrypt. The output validates with the same models as `keystone validate`, so it can be installed without
+  editing.
+- When `install` is given a local path, it copies the repo, with its history, to the target as the user's working
+  copy: `~/keystone-config` by default, or the path given with `install --working-copy <path>`, owned by the user.
+  `/etc/keystone/machine.yml` points to the working copy, and the mirror in `/var/lib/keystone/repo` is cloned from
+  it (ADR-0008). Configuration is always applied from the mirror, never from the working copy.
+- Later, the user adds a remote, pushes, and may point `machine.yml` to the URL. The working copy is the user's: it
+  can be moved, as long as `machine.yml` follows it. Other machines and reinstalls install from the URL, as
+  ADR-0002 describes; with a URL, `install` creates no working copy.
 
 ## Consequences
 
