@@ -4,8 +4,8 @@
 #   - disks.disk
 #   - disks.partitions.boot
 #   - disks.partitions.root
-#   - system.user
-#   - system.password
+#   - system.user.name
+#   - system.user.password
 #
 # Everything else is optional and falls back to the default shown.
 
@@ -41,7 +41,7 @@ network:
   wifi:
     enabled: false  # Optional - Default: false
     ssid: null  # Required if enabled = true is set
-    passphrase_env_var: KEYSTONE_WIFI_PASSPHRASE  # Optional - Default: KEYSTONE_WIFI_PASSPHRASE. Read from this env var, never stored here
+    passphrase_env_var: KEYSTONE_WIFI_PSK  # Optional - Default: KEYSTONE_WIFI_PSK - Read from this env var, never stored here
 
 system:
   user:
