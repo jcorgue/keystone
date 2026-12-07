@@ -7,7 +7,7 @@ This module exposes `Plan` object that will be consumed by Ansible through `runn
 # TODO: Avoid importing `convert_size_to_bytes` from `contract`. Maybe move those functions to `helpers` module
 
 from hashlib import pbkdf2_hmac
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict, assert_never
 
 from .contract import REST_OF_DISK_KEYWORD, Config, DesktopEnvEnum, DriversModeEnum, ShellEnum, convert_size_to_bytes
 from .probe import DISK_SENTINEL, detect_gpus, disk_usable_space, env_var, is_boot_efi, wifi_interface
@@ -418,14 +418,14 @@ class Plan:
             if partition in self._partition_size_map
         ]
 
-        # Get boot data from `_partition_plan_map`
-        if boot_part := self._partition_plan_map.get("boot", {}):
-            boot_entry: _MountEntry = {
-                "path": boot_part["mount_path"],
-                "src": boot_part["active_device"],
-                "fstype": _BOOT_FSTYPE,
-            }
-            mount_plan.append(boot_entry)
+        # /boot is always a real partition, outside the VG (`PartitionsConfig.boot` is required)
+        boot_part = self._partition_plan_map["boot"]
+        boot_entry: _MountEntry = {
+            "path": boot_part["mount_path"],
+            "src": boot_part["active_device"],
+            "fstype": _BOOT_FSTYPE,
+        }
+        mount_plan.append(boot_entry)
 
         return mount_plan
 
@@ -538,6 +538,8 @@ class Plan:
                     packages.extend(_GPU_VENDOR_TO_DRIVERS_MAP[vendor])
                 # Return a deduplicated list
                 return list(dict.fromkeys(packages))
+            case unknown:  # pragma: no cover - exhaustiveness guard, unreachable by construction
+                assert_never(unknown)
 
     def _build_plan(self) -> dict[str, Any]:
         """
