@@ -1,5 +1,5 @@
 ---
-- name: Update Arch Linux keyring to avoid errors in some versions
+- name: Update Arch Linux keyring to avoid errors in some ISO versions
   community.general.pacman:
     name: archlinux-keyring
     state: latest
