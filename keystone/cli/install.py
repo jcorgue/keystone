@@ -86,12 +86,15 @@ def install(
 
     # Ask user for confirmation before touching anything. Only warn about data loss when the disk will be wiped.
     if not no_confirm:
+        disk = config.disks.disk
         if will_wipe:
-            prompt = f"WARNING! All the data in '{config.disks.disk}' will be erased. Are you sure you want to proceed?"
+            prompt = f"WARNING! All the data in '{disk}' will be erased. Are you sure you want to proceed?"
+        elif _Role.SETUP_DISKS in skipped:
+            prompt = f"Disk setup is skipped, '{disk}' will be used as it is. Continue?"
         else:
             prompt = (
-                f"'{config.disks.disk}' will not be wiped (disk setup skipped or already done in this session). "
-                "Continue with the installation?"
+                f"'{disk}' was already set up in this session and will be reused (use --force-wipe to start over). "
+                "Continue?"
             )
         typer.confirm(prompt, abort=True)
 
