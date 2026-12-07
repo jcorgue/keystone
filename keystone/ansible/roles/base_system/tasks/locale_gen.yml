@@ -1,10 +1,11 @@
 ---
-- name: Edit locale.gen file
-  ansible.builtin.lineinfile:
+# Uncomment the exact entry, keeping its charset column: "#en_US.UTF-8 UTF-8" -> "en_US.UTF-8 UTF-8".
+# Same match as `probe.locale_exists`, which already checked the entry exists.
+- name: Enable the locale in locale.gen ('{{ keystone.system.locale }}')
+  ansible.builtin.replace:
     path: '{{ _locale_gen_path }}'
-    regexp: '^#.*{{ keystone.system.locale }}'
-    line: '{{ keystone.system.locale }}'
-    state: present
+    regexp: '^#({{ keystone.system.locale | regex_escape }}\s+\S+)\s*$'
+    replace: '\1'
   notify:
     - Generate locale
 
