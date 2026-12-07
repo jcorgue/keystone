@@ -102,11 +102,14 @@ _PASSWORD_HASH_PATTERN = re.compile(r"^\$6\$[^$]+\$.+$")
 SHA-512 crypt hash, e.g. output of `mkpasswd -m sha-512` or Ansible's password_hash() filter. Format: $6$<salt>$<hash>
 """
 
-_HOSTNAME_PATTERN = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$")
-"""RFC 1123 hostname: alphanumeric and hyphens, no leading/trailing hyphen per label"""
+_DNS_LABEL = r"(?!-)[A-Za-z0-9-]{1,63}(?<!-)"
+"""RFC 1123 label: 1-63 alphanumeric characters or hyphens, no leading/trailing hyphen."""
 
-_DOMAIN_PATTERN = _HOSTNAME_PATTERN
-"""Domain pattern: alphanumeric and hyphens, no leading/trailing hyphen per label"""
+_HOSTNAME_PATTERN = re.compile(rf"^{_DNS_LABEL}$")
+"""Static hostname: a single label. The domain is configured apart and appended to build the FQDN."""
+
+_DOMAIN_PATTERN = re.compile(rf"^{_DNS_LABEL}(\.{_DNS_LABEL})*$")
+"""Domain: one or more labels separated by dots."""
 
 _SSID_PATTERN = re.compile(r"^[\x20-\x7E]{1,32}$")
 """IEEE 802.11 SSID: printable ASCII characters, 1-32 characters."""
@@ -424,8 +427,8 @@ Hostname = Annotated[
     AfterValidator(
         _pattern_validator(
             pattern=_HOSTNAME_PATTERN,
-            err_msg="'{value}' is not a valid hostname (RFC 1123: alphanumeric and hyphens "
-            "only, no leading/trailing hyphen per label)",
+            err_msg="'{value}' is not a valid hostname (a single RFC 1123 label: up to 63 alphanumeric "
+            "characters or hyphens, no leading/trailing hyphen, no dots; set the domain in `network.domain`)",
         )
     ),
 ]

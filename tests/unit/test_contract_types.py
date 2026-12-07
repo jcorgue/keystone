@@ -182,27 +182,46 @@ def test_lvm_name_invalid(validate, value):
         validate(LVMName, value)
 
 
-@pytest.mark.parametrize("value", ["keystone", "my-box", "box1", "a", "a" * 63, "host.example.com", "1box"])
+@pytest.mark.parametrize("value", ["keystone", "my-box", "box1", "a", "a" * 63, "1box", "BOX"])
 def test_hostname_valid(validate, value):
     """
-    Test that RFC 1123 hostnames are accepted.
+    Test that single RFC 1123 labels are accepted as hostnames.
     """
     assert validate(Hostname, value) == value
 
 
-@pytest.mark.parametrize("value", ["-box", "box-", "my_box", "my box", "a" * 64, "box..com", ".box", "box.", ""])
+@pytest.mark.parametrize(
+    "value",
+    ["-box", "box-", "my_box", "my box", "a" * 64, "host.example.com", "box..com", ".box", "box.", ""],
+)
 def test_hostname_invalid(validate, value):
     """
-    Test that hyphens at a label edge, illegal characters, empty labels and labels over 63 chars are rejected.
+    Test that hyphens at the edges, illegal characters, dots and labels over 63 chars are rejected.
+
+    A dotted hostname would end up duplicated in /etc/hosts, where keystone appends the domain to build the FQDN.
     """
     with pytest.raises(ValidationError, match="is not a valid hostname"):
         validate(Hostname, value)
 
 
-@pytest.mark.parametrize("value, valid", [("example.com", True), ("lan", True), ("-bad.com", False), ("a b", False)])
+@pytest.mark.parametrize(
+    "value, valid",
+    [
+        ("example.com", True),
+        ("lan", True),
+        ("sub.example.com", True),
+        ("-bad.com", False),
+        ("bad-.com", False),
+        ("a b", False),
+        ("box..com", False),
+        (".com", False),
+        ("com.", False),
+        (f"{'a' * 64}.com", False),
+    ],
+)
 def test_domain(validate, value, valid):
     """
-    Test that domains follow the same rules as hostnames.
+    Test that domains are one or more RFC 1123 labels separated by dots.
     """
     if valid:
         assert validate(Domain, value) == value

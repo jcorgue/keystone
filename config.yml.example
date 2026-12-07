@@ -34,7 +34,7 @@ disks:
     lv_var_name: lv_var  # Optional - Default: lv_var
 
 network:
-  hostname: keystone  # Optional - RFC 1123 hostname
+  hostname: keystone  # Optional - Default: keystone - Single label, no dots (the domain goes in `domain`)
   domain: null  # Optional - Default: null
   default_if_names: false  # Optional - Default: false - true = classic names (eth0), false = predictable (enp3s0)
 
