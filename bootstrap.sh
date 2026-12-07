@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Script to expand the filesystem, create the virtual environment,
-# clone the repo and install all the dependencies
+# Prepare the Arch live ISO to run keystone: expand the tmpfs, fetch the
+# keystone source (remote tarball or local checkout), create the virtual
+# environment and install keystone with its dependencies.
 
 set -uo pipefail
 
@@ -12,12 +13,14 @@ REPO_TARBALL="${TMP_DIR}/keystone.tar.gz"
 KEYSTONE_LINK="/usr/local/bin/keystone"
 ANSIBLE_PLAYBOOK_LINK="/usr/local/bin/ansible-playbook"
 
-# Directory pip installs from. Set by `fetch_source`, and NEVER deleted: when
-# KEYSTONE_SOURCE points at a local checkout this is the user's own repo.
+# Directory pip installs from, set by `fetch_source`. NEVER delete it: when
+# KEYSTONE_SOURCE is a local checkout, SOURCE_DIR is the user's own repo.
 SOURCE_DIR=""
 
-# Package source. Can be overridden for local development to avoid downloads
-# (e.g., `KEYSTONE_SOURCE=/mnt/keystone ./boostrap.sh` when sharing the repo via virtfs).
+# Package source: a tarball URL (default: main on GitHub) or a local directory.
+# For local development, point it at the checkout shared by sandbox.sh over 9p
+# to install the working tree instead of downloading:
+#   KEYSTONE_SOURCE=/media/keystone /media/keystone/bootstrap.sh
 KEYSTONE_SOURCE="${KEYSTONE_SOURCE:-https://github.com/jvicg/keystone/archive/refs/heads/main.tar.gz}"
 
 # Collections dependencies
