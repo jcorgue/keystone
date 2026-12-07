@@ -7,12 +7,14 @@ import pytest
 from keystone import exceptions
 from keystone.exceptions import (
     ConfigFileNotFound,
+    IncompatibleKeystoneVersion,
     InstallationFailed,
     InvalidYAMLConfigFile,
     KeystoneException,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
     UnreadableConfigFile,
+    UnsupportedSchemaVersion,
 )
 
 _ALL_EXCEPTIONS = [
@@ -22,6 +24,8 @@ _ALL_EXCEPTIONS = [
     InstallationFailed,
     NotArchISOEnvironment,
     MutuallyExclusiveOpts,
+    UnsupportedSchemaVersion,
+    IncompatibleKeystoneVersion,
 ]
 
 # ----------------------
@@ -38,6 +42,8 @@ _ALL_EXCEPTIONS = [
         (InstallationFailed, 20),
         (NotArchISOEnvironment, 21),
         (MutuallyExclusiveOpts, 22),
+        (UnsupportedSchemaVersion, 40),
+        (IncompatibleKeystoneVersion, 41),
     ],
 )
 def test_exit_codes(exception, exit_code):

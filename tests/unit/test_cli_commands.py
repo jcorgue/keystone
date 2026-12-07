@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from keystone.__version__ import __version__
 from keystone.cli import _version_callback, app
+from keystone.contract import CONFIG_SCHEMA_VERSION
 from keystone.exceptions import ConfigFileNotFound
 from tests.fixtures import DISK, VALID_CONFIG_FILE
 
@@ -81,12 +82,12 @@ def install(runner, config_file, install_env):
 
 def test_version(runner):
     """
-    Test that `--version` prints the program name and version, and exits with 0.
+    Test that `--version` prints the program name, its version and the config schema it writes, and exits with 0.
     """
     result = runner.invoke(app, ["--version"])
 
     assert result.exit_code == 0
-    assert result.output == f"keystone v{__version__}\n"
+    assert result.output == f"keystone v{__version__} (config schema {CONFIG_SCHEMA_VERSION})\n"
 
 
 def test_version_callback_during_completion():

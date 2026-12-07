@@ -9,6 +9,7 @@ import typer
 from rich.console import Console
 
 from keystone.__version__ import __title__, __version__
+from keystone.contract import CONFIG_SCHEMA_VERSION
 
 from .install import app as install_app
 from .validate import app as validate_app
@@ -39,7 +40,7 @@ def _version_callback(value: bool | None, ctx: typer.Context) -> None:
         return
 
     if value:
-        console.print(f"{__title__} v{__version__}", highlight=False)
+        console.print(f"{__title__} v{__version__} (config schema {CONFIG_SCHEMA_VERSION})", highlight=False)
         raise typer.Exit()
 
 
