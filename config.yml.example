@@ -19,7 +19,7 @@ disks:
   partitions:
     boot: 512 MiB  # Required - min 512 MiB
     swap: 8 GiB  # Optional - Default: null (no swap) - Min. 512 MiB
-    root: 40 GiB  # Required - min 25 GiB
+    root: 40 GiB  # Required - min 10 GiB
     var: null  # Optional - Default: null (no separate /var) - Min 2 GiB
     home: 100%FREE  # Optional - Default: null (no separate /home) - Min 1 GiB
 
