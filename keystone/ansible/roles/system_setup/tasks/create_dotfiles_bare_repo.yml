@@ -18,7 +18,15 @@
         name: status.showUntrackedFiles
         value: 'no'
 
+    # A bare repo has no index until its first checkout. Later runs leave $HOME alone: a plain `git checkout`
+    # wouldn't pull remote changes anyway.
+    - name: Check whether dotfiles were already checked out
+      ansible.builtin.stat:
+        path: '{{ _dotfiles_bare_dir }}/index'
+      register: _dotfiles_index
+
     - name: Check out dotfiles into $HOME
+      when: not _dotfiles_index.stat.exists
       block:
         - name: Attempt dotfiles checkout
           ansible.builtin.command:
