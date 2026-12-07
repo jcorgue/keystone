@@ -132,7 +132,9 @@ Today `base_system` still runs ISO-side with `system_root`-prefixed paths; movin
 ## State **(target)**
 
 `/var/lib/keystone/state.json` holds what keystone did. Which repo, ref and host the machine follows lives in
-`/etc/keystone/machine.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/` (ADR-0008).
+`/etc/keystone/machine.yml`, and the local clone is a read-only mirror owned by the user, in
+`~/.local/share/keystone/repo/` by default (ADR-0008). The repo may be a URL or a local working copy: after a first
+install with `keystone init` it is `~/keystone-config` (ADR-0009).
 
 Proposed shape:
 
@@ -153,8 +155,9 @@ Proposed shape:
 }
 ```
 
-`apply` flow: sync the mirror (`fetch` + `reset --hard`) → check `keystone.yml` requirements → validate → compare install snapshot → compute
-diff against the last generation's `managed` set → show plan → confirm → run → append generation.
+`apply` flow: sync the mirror as the user (`fetch` + `reset --hard`) → check `keystone.yml` requirements → validate →
+compare install snapshot → compute diff against the last generation's `managed` set → show plan → confirm → run →
+append generation.
 
 Any destructive step (partitioning, removals, `post_install_script`) goes through an explicit
 plan-and-confirm gate.
