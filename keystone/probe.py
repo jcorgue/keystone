@@ -154,11 +154,12 @@ def locale_exists(locale: str) -> bool:
         locale (str): Locale identifier, e.g. "en_US.UTF-8".
 
     Returns:
-        bool: True if found in /etc/locale.gen (commented or not), False otherwise.
+        bool: True if an entry of /etc/locale.gen (commented or not) names exactly this locale, False otherwise.
     """
     if not _LOCALE_GEN.exists():
         return False
-    return locale in _LOCALE_GEN.read_text()
+    entry = re.compile(rf"^#?{re.escape(locale)}\s+\S+\s*$", re.MULTILINE)  # e.g. "#en_US.UTF-8 UTF-8"
+    return entry.search(_LOCALE_GEN.read_text()) is not None
 
 
 def timezone_exists(time_region: str) -> bool:

@@ -257,21 +257,33 @@ def test_disk_usable_space_tool_failure(fake_run, exc):
 # ----------------------
 
 
-@pytest.mark.parametrize("locale", ["en_US.UTF-8", "es_ES.UTF-8"])
-def test_locale_exists_commented_entry(monkeypatch, locale):
+@pytest.mark.parametrize("locale", ["en_US.UTF-8", "es_ES.UTF-8", "en_US", "de_DE.UTF-8"])
+def test_locale_exists_listed_entry(monkeypatch, locale):
     """
-    Test that a locale listed in locale.gen counts, even commented out (locale-gen uncomments it later).
+    Test that a locale listed in locale.gen counts, commented out (locale-gen uncomments it later) or not.
     """
     monkeypatch.setattr(probe, "_LOCALE_GEN", LOCALE_GEN)
     assert probe.locale_exists(locale) is True
 
 
-def test_locale_exists_unknown_locale(monkeypatch):
+@pytest.mark.parametrize(
+    "locale",
+    [
+        "xx_XX.UTF-8",
+        "en_US.UTF",  # Prefix of a listed locale
+        "US.UTF-8",  # Suffix of a listed locale
+        "UTF-8",  # The charset column, not a locale
+        "es_ES.UTF-8 UTF-8",  # The whole line
+        "Configuration",  # A word from the header comment
+        "en_US.UTF.8",  # The dot must not act as a regex wildcard
+    ],
+)
+def test_locale_exists_unknown_locale(monkeypatch, locale):
     """
-    Test that a locale not listed in locale.gen is rejected.
+    Test that only a whole locale name counts, never a fragment of the file.
     """
     monkeypatch.setattr(probe, "_LOCALE_GEN", LOCALE_GEN)
-    assert probe.locale_exists("xx_XX.UTF-8") is False
+    assert probe.locale_exists(locale) is False
 
 
 def test_locale_exists_without_locale_gen(monkeypatch, tmp_path):
