@@ -94,6 +94,9 @@ Conventional Commits:
 - Blank line, then a body wrapped at **72 columns** explaining *what* and *why*, not *how*. Keep it short; omit
   it when the subject says everything.
 - Reference the issue in the body (`Closes #18`, `Refs #43`).
+- One kind of change per commit. Documentation that accompanies a code change (`docs/`, `.claude/rules/`,
+  `AGENTS.md`) goes in its own `docs:` commit right after it, and fixes a new tool or hook applies to unrelated
+  files go in their own `style:` commit.
 
 ```
 feat: Add install snapshot comparison to apply
