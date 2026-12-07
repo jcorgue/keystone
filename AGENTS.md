@@ -30,14 +30,16 @@ milestone) before assuming a feature exists or building on legacy code.
   for matching files; other agents must read the relevant one before editing.
 - `.claude/hooks/ruff.sh`: Claude Code runs `ruff check --fix` and `ruff format` after every `.py` edit; unfixable
   lint errors are reported back so they get fixed in the same turn. Other agents run the ruff command below.
+- `.claude/hooks/pytest.sh`: Claude Code runs the unit tests (without coverage) after every `.py` edit under
+  `keystone/` or `tests/`; failures are reported back the same way. Other agents run `pytest` themselves.
 
 ## Commands
 
 ```bash
 poetry install                              # dev environment
-poetry run pre-commit install               # git hooks: lint, format, commit message checks
+poetry run pre-commit install               # git hooks: lint, format, tests, commit message checks
 poetry run ruff check --fix . && poetry run ruff format .
-poetry run pytest                           # unit tests (no real hardware needed)
+poetry run pytest                           # unit tests, fails under 90% coverage (no real hardware)
 poetry run ansible-lint keystone/ansible
 poetry run keystone validate --config-file <file> # CLI from the dev venv
 
