@@ -4,6 +4,6 @@
     device: '{{ item.device }}'
     state: opened
     name: '{{ item.name }}'
-    passphrase: "{{ lookup('env', keystone.encryption_luks_passphrase_env_var) }}"
+    passphrase: '{{ keystone_secrets.luks_passphrase }}'
   loop: '{{ keystone.encryption_plan }}'
   no_log: true

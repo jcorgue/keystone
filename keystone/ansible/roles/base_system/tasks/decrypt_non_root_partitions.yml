@@ -19,10 +19,11 @@
 - name: Add the keyfile to the LUKS container/s
   community.crypto.luks_device:
     device: '{{ item.device }}'
-    passphrase: "{{ lookup('env', keystone.encryption_luks_passphrase_env_var) }}"
+    passphrase: '{{ keystone_secrets.luks_passphrase }}'
     new_keyfile: '{{ _luks_keyfile_path }}'
   # Filter out root partition
   loop: "{{ keystone.encryption_plan | rejectattr('name', 'equalto', 'crypt_root') | list }}"
+  no_log: true
 
 - name: Get UUID of non-root encrypted partitions
   ansible.builtin.command: "blkid -s UUID -o value {{ item.device }}"

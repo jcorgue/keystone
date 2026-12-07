@@ -32,7 +32,8 @@ See `docs/development/architecture.md` § Execution contexts.
 - The config arrives as a single namespaced extravar, `keystone`. Read user values from it. Don't re-derive in
   Jinja what `plan.py` already computes: complex logic belongs in Python, where it is tested.
 - Role-internal variables are prefixed with `_` and live in the role's `vars/main.yml`.
-- Secrets never arrive via extravars. Read them with `lookup('env', ...)` and mark consuming tasks `no_log: true`.
+- Secrets never arrive via extravars or the environment. Read them from `keystone_secrets` (see
+  `docs/development/architecture.md` § Secrets and ansible-runner) and mark consuming tasks `no_log: true`.
 
 ## Style
 

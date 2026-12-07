@@ -15,3 +15,5 @@ targets:
     chroot_command: 'arch-chroot {{ system_root }}'
     boot_mode: '{{ "efi" if keystone.is_boot_efi else "bios" }}'
     ansible_python_interpreter: /usr/bin/python
+    # Secrets never travel in extravars: keystone writes them to a temporary 0600 file. Consuming tasks set no_log.
+    keystone_secrets: "{{ lookup('file', keystone_secrets_path) | from_json }}"

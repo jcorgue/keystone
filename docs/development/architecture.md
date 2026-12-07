@@ -134,14 +134,22 @@ plan-and-confirm gate.
 
 ## Secrets and ansible-runner
 
-`ansible_runner.run(extravars=<dict>)` serializes the dict into an `-e '{...}'` **command-line argument**
-(verified in `ansible_runner/config/runner.py`). That argument is visible in `ps` and persisted to
-`<private_data_dir>/artifacts/<id>/command`. Secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) must
-therefore never travel in extravars. Pass them via `envvars` and read them with `lookup('env', ...)`, or write
-them to a `0600` file, and mark consuming tasks `no_log: true`.
+ansible-runner leaks what it is given (verified in its source, `config/runner.py`, `runner.py`, `utils/__init__.py`):
 
-Today `plan.py` puts `wifi_psk` and password hashes in extravars. This is harmless on the ISO (tmpfs, wiped at
-reboot) but must be fixed before `apply` exists, because the target system is persistent.
+- `extravars` become a `-e '{...}'` **command-line argument**, visible in `ps` to any local user.
+- `artifacts/<id>/command` records that command line **and the child's full environment** (`os.environ` plus
+  `envvars`). Exporting `KEYSTONE_LUKS_PASSPHRASE` is enough for it to land there.
+- Unless `suppress_env_files=True`, `extravars` and `envvars` are also written to `<private_data_dir>/env/`.
+
+So secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) never travel in extravars or envvars:
+
+1. `plan.py` keeps them in `Plan.secrets`, apart from `Plan.ansible_vars`.
+2. `runner.py` writes them to a temporary `0600` JSON file, deleted when the run ends, and passes only its path
+   (`keystone_secrets_path`).
+3. `inventory.yml` exposes the file as `keystone_secrets` (`lookup('file', ...) | from_json`). Every task that
+   consumes it sets `no_log: true`.
+4. The environment variables the secrets came from (`Plan.secret_env_vars`) are blanked in the child's
+   environment, so `artifacts/*/command` doesn't record them.
 
 ---
 
@@ -158,6 +166,8 @@ Each of these already caused a bug once:
   which keystone never passes. Narrow it with `isinstance(..., Runner)`, not `# type: ignore`.
 - `private_data_dir` must **exist** before `run()`: ansible-runner raises `ValueError` otherwise, and only creates
   the subdirectories itself.
+- Without `suppress_env_files=True`, the first run writes `env/extravars` and every later run passes that **stale
+  file** (`-e @env/extravars`) before the fresh values.
 - The config reaches Ansible namespaced under a single extravar (`keystone`) so it can't collide with Ansible's
   reserved variable names.
 - `ansible_runner.run()` is used instead of `subprocess` + `ansible-playbook` for structured per-task events.

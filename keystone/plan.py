@@ -28,6 +28,9 @@ _LVM_PARTITIONS = ("root", "var", "home")
 # Encryption-related constants
 _LUKS_CONTAINER_SIZE_MIB = 16
 _CRYPT_DEVICE_PREFIX = "crypt_"
+
+_SECRET_CONFIG_FIELDS = {"system": {"user": {"password", "root_password"}}}
+"""Config fields left out of `ansible_vars`: they reach Ansible through `Plan.secrets` instead."""
 """Prefix used to name the LUKS containers."""
 
 _GPU_VENDOR_TO_DRIVERS_MAP = {
@@ -88,6 +91,19 @@ def _bytes_to_mib(b: int) -> int:
 def _derive_wifi_psk(ssid: str, passphrase: str) -> str:
     """Derive WPA2 PSK from SSID and passphrase using PBKDF2-HMAC-SHA1 (IEEE 802.11)."""
     return pbkdf2_hmac("sha1", passphrase.encode(), ssid.encode(), 4096, 32).hex()
+
+
+def _required_env_var(name: str, feature: str) -> str:
+    """
+    Read an environment variable the contract already required.
+
+    Raises:
+        ValueError: If it is unset, which means contract validation was skipped: a keystone bug.
+    """
+    value = env_var(name)
+    if value is None:
+        raise ValueError(f"{feature} is enabled but '{name}' is unset; contract validation should have rejected it")
+    return value
 
 
 def _align_down(x: int, multiple: int) -> int:
@@ -239,6 +255,10 @@ class Plan:
 
         # Main output payload consumed by `runner`
         self.ansible_vars = self._build_plan()
+
+        # Kept apart from `ansible_vars`, which ansible-runner records on the command line and in its artifacts
+        self.secrets = self._build_secrets()
+        self.secret_env_vars = self._build_secret_env_vars()
 
     def _calculate_partition_size(self) -> _PartitionSizeMap:
         """
@@ -523,7 +543,7 @@ class Plan:
         """
         Builds the final dictionary to pass to ansible-runner.
         """
-        plan = self._config.model_dump(exclude_none=True)
+        plan = self._config.model_dump(exclude_none=True, exclude=_SECRET_CONFIG_FIELDS)
         plan["parted_unit"] = _PARTED_UNIT
         plan["system_root"] = _SYSTEM_ROOT
         plan["disk_sentinel_path"] = str(DISK_SENTINEL)
@@ -546,24 +566,12 @@ class Plan:
             plan["de_packages"] = _DESKTOP_ENV_PACKAGES[selected_de]
             plan["dm_service"] = _DESKTOP_ENV_SERVICE[selected_de]
 
-        wifi = self._config.network.wifi
-        if wifi.enabled:
-            # `WifiConfig` rejects an enabled config without SSID or passphrase; reaching either is a keystone bug.
-            if wifi.ssid is None:
-                raise ValueError("WiFi is enabled but no SSID is set; contract validation should have rejected it")
-            wifi_passphrase = env_var(wifi.passphrase_env_var)
-            if wifi_passphrase is None:
-                raise ValueError(
-                    f"WiFi is enabled but '{wifi.passphrase_env_var}' is unset; contract validation should have "
-                    "rejected it"
-                )
-            plan["wifi_psk"] = _derive_wifi_psk(wifi.ssid, wifi_passphrase)
+        if self._config.network.wifi.enabled:
             plan["wifi_iface"] = wifi_interface()
 
         # Crypt-specific variables
         if self._is_encrypt:
             encryption_plan = self._build_encryption_plan()
-            plan["encryption_luks_passphrase_env_var"] = self._config.disks.encryption.passphrase_env_var
             plan["encryption_plan"] = encryption_plan
             plan["encryption_root_device"] = self._build_encrypted_root_device(encryption_plan)
 
@@ -575,3 +583,36 @@ class Plan:
             plan["lvm_pv_device"] = lvm_part["active_device"]
 
         return plan
+
+    def _build_secrets(self) -> dict[str, str]:
+        """
+        Build the secrets Ansible reads as `keystone_secrets`. Never logged, printed or passed as extravars.
+        """
+        user = self._config.system.user
+        secrets = {"user_password": user.password}
+        if user.root_password is not None:
+            secrets["root_password"] = user.root_password
+
+        wifi = self._config.network.wifi
+        if wifi.enabled:
+            # `WifiConfig` rejects an enabled config without SSID; reaching this is a keystone bug.
+            if wifi.ssid is None:
+                raise ValueError("WiFi is enabled but no SSID is set; contract validation should have rejected it")
+            secrets["wifi_psk"] = _derive_wifi_psk(wifi.ssid, _required_env_var(wifi.passphrase_env_var, "WiFi"))
+
+        if self._is_encrypt:
+            passphrase_env_var = self._config.disks.encryption.passphrase_env_var
+            secrets["luks_passphrase"] = _required_env_var(passphrase_env_var, "Encryption")
+
+        return secrets
+
+    def _build_secret_env_vars(self) -> list[str]:
+        """
+        Names of the environment variables the enabled features read secrets from.
+        """
+        names = []
+        if self._config.network.wifi.enabled:
+            names.append(self._config.network.wifi.passphrase_env_var)
+        if self._is_encrypt:
+            names.append(self._config.disks.encryption.passphrase_env_var)
+        return names

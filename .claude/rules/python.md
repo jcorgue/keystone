@@ -49,8 +49,8 @@ unchanged.
 ## Ansible boundary
 
 - `runner.py` is the only module that imports `ansible_runner`.
-- Never put secrets in `extravars`: they end up on the command line and in runner artifacts. See
-  `docs/development/architecture.md` § Secrets and ansible-runner.
+- Secrets go in `Plan.secrets`, never in `ansible_vars`, `extravars` or `envvars`: those end up on the command
+  line and in runner artifacts. See `docs/development/architecture.md` § Secrets and ansible-runner.
 
 ## Tests
 

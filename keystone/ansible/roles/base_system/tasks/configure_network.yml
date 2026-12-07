@@ -22,3 +22,4 @@
     dest: '{{ _network_manager_wifi_config_path }}'
     mode: '0600'
   when: keystone.network.wifi.enabled
+  no_log: true

@@ -2,17 +2,19 @@
 - name: Create the main user
   ansible.builtin.user:
     name: '{{ keystone.system.user.name }}'
-    password: '{{ keystone.system.user.password }}'
+    password: '{{ keystone_secrets.user_password }}'
     shell: '/usr/bin/{{ keystone.system.user.shell }}'
     groups: '{{ _default_user_groups }}'
     append: true
     update_password: on_create
   delegate_to: arch_chroot
+  no_log: true
 
 - name: Set root password
   ansible.builtin.user:
     name: root
-    password: '{{ keystone.system.user.root_password }}'
+    password: '{{ keystone_secrets.root_password }}'
     update_password: always
   delegate_to: arch_chroot
-  when: keystone.system.user.root_password is defined
+  when: keystone_secrets.root_password is defined
+  no_log: true
