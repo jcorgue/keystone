@@ -1,0 +1,586 @@
+"""
+Suite of tests for the live-system probes in `probe`.
+"""
+
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from keystone import probe
+from tests.fixtures import (
+    GIB,
+    IW_DEV_OUTPUT,
+    LOCALE_GEN,
+    LSBLK_OUTPUT,
+    LSBLK_SIZES_OUTPUT,
+    LSPCI_OUTPUT,
+    MIB,
+)
+
+# ----------------------
+# Fixtures
+# ----------------------
+
+
+@pytest.fixture
+def fake_run(monkeypatch) -> Callable[..., list[dict]]:
+    """
+    Factory that replaces `subprocess.run` in `probe` with a fake.
+
+    The fake returns a `CompletedProcess` with the given output, or raises `exc` if set. It records every call's
+    positional and keyword arguments, so tests can assert on the command line.
+    """
+
+    def _install(stdout: str = "", stderr: str = "", returncode: int = 0, exc: Exception | None = None) -> list[dict]:
+        calls = []
+
+        def _run(cmd, **kwargs):
+            calls.append({"cmd": cmd, **kwargs})
+            if exc is not None:
+                raise exc
+            if kwargs.get("check") and returncode != 0:
+                raise subprocess.CalledProcessError(returncode, cmd, stdout, stderr)
+            return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
+
+        monkeypatch.setattr("keystone.probe.subprocess.run", _run)
+        return calls
+
+    return _install
+
+
+@pytest.fixture
+def lsblk_output() -> str:
+    """
+    Output of `lsblk -J -o NAME,PATH` with a disk with children, a loop device and an NVMe disk.
+    """
+    return LSBLK_OUTPUT.read_text()
+
+
+@pytest.fixture
+def lsblk_sizes_output() -> str:
+    """
+    Output of `lsblk -J -b -o PATH,SIZE` where `/dev/vda` is 100 GiB and `/dev/sr0` has no size.
+    """
+    return LSBLK_SIZES_OUTPUT.read_text()
+
+
+@pytest.fixture
+def zoneinfo_root(monkeypatch, tmp_path) -> Path:
+    """
+    Fake `/usr/share/zoneinfo` with a single region file and a region directory.
+    """
+    root = tmp_path / "zoneinfo"
+    (root / "Europe").mkdir(parents=True)
+    (root / "Europe" / "Madrid").write_text("TZif")
+    monkeypatch.setattr(probe, "_ZONEINFO_ROOT", root)
+    return root
+
+
+@pytest.fixture
+def sync_dir(monkeypatch, tmp_path) -> Path:
+    """
+    Empty fake `/var/lib/pacman/sync`.
+    """
+    path = tmp_path / "sync"
+    path.mkdir()
+    monkeypatch.setattr(probe, "_PACMAN_SYNC_DIR", path)
+    return path
+
+
+# ----------------------
+# Tests - marker files
+# ----------------------
+
+
+@pytest.mark.parametrize(
+    "attribute, function",
+    [
+        ("_ARCHISO_ROOT", probe.is_archiso),
+        ("_EFI_CHECK_FILE", probe.is_boot_efi),
+        ("DISK_SENTINEL", probe.disk_setup_done),
+    ],
+)
+@pytest.mark.parametrize("exists", [True, False])
+def test_marker_file_checks(monkeypatch, tmp_path, attribute, function, exists):
+    """
+    Test that the ISO, UEFI and disk sentinel checks report whether their marker path exists.
+    """
+    marker = tmp_path / "marker"
+    if exists:
+        marker.touch()
+    monkeypatch.setattr(probe, attribute, marker)
+
+    assert function() is exists
+
+
+def test_disk_sentinel_lives_in_run():
+    """
+    Test that the disk sentinel is under /run, so it only lasts one ISO session.
+    """
+    assert probe.DISK_SENTINEL.is_relative_to("/run")
+
+
+# ----------------------
+# Tests - env_var
+# ----------------------
+
+
+def test_env_var_returns_value(monkeypatch):
+    """
+    Test that `env_var` returns the value of a set variable.
+    """
+    monkeypatch.setenv("KEYSTONE_TEST_VAR", "value")
+    assert probe.env_var("KEYSTONE_TEST_VAR") == "value"
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_env_var_unset_or_empty_is_none(monkeypatch, value):
+    """
+    Test that `env_var` treats an unset and an empty variable alike.
+    """
+    if value is None:
+        monkeypatch.delenv("KEYSTONE_TEST_VAR", raising=False)
+    else:
+        monkeypatch.setenv("KEYSTONE_TEST_VAR", value)
+
+    assert probe.env_var("KEYSTONE_TEST_VAR") is None
+
+
+# ----------------------
+# Tests - disk_exists
+# ----------------------
+
+
+@pytest.mark.parametrize(
+    "device, expected",
+    [
+        ("/dev/vda", True),
+        ("/dev/nvme0n1", True),
+        ("/dev/loop0", True),
+        ("/dev/sdz", False),
+        ("vda", False),
+    ],
+)
+def test_disk_exists(fake_run, lsblk_output, device, expected):
+    """
+    Test that `disk_exists` matches top-level block devices by full path.
+    """
+    fake_run(stdout=lsblk_output)
+    assert probe.disk_exists(device) is expected
+
+
+def test_disk_exists_ignores_partitions(fake_run, lsblk_output):
+    """
+    Test that a partition is not accepted as a disk: lsblk lists it as a child, not as a block device.
+    """
+    fake_run(stdout=lsblk_output)
+    assert probe.disk_exists("/dev/vda1") is False
+
+
+def test_disk_exists_calls_lsblk_json(fake_run, lsblk_output):
+    """
+    Test that `disk_exists` asks lsblk for JSON with the NAME and PATH columns.
+    """
+    calls = fake_run(stdout=lsblk_output)
+    probe.disk_exists("/dev/vda")
+    assert calls[0]["cmd"] == ["lsblk", "-J", "-o", "NAME,PATH"]
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [FileNotFoundError("lsblk"), subprocess.CalledProcessError(1, "lsblk")],
+)
+def test_disk_exists_tool_failure(fake_run, exc):
+    """
+    Test that `disk_exists` reports False when lsblk is missing or fails.
+    """
+    fake_run(exc=exc)
+    assert probe.disk_exists("/dev/vda") is False
+
+
+# ----------------------
+# Tests - disk_usable_space
+# ----------------------
+
+
+@pytest.mark.parametrize(
+    "is_encrypted, is_lvm, reserved_mib",
+    [
+        (False, False, 2),  # 1 MiB start offset + 1 MiB GPT backup
+        (True, False, 2),  # Standard layout: each LUKS header comes out of its own partition
+        (False, True, 2 + 4),  # + one LVM physical extent
+        (True, True, 2 + 4 + 16),  # + the LUKS container holding the PV
+    ],
+)
+def test_disk_usable_space_reserves(fake_run, lsblk_sizes_output, is_encrypted, is_lvm, reserved_mib):
+    """
+    Test that `disk_usable_space` subtracts the reserves each layout needs from the disk size.
+    """
+    fake_run(stdout=lsblk_sizes_output)
+    assert probe.disk_usable_space("/dev/vda", is_encrypted, is_lvm) == 100 * GIB - reserved_mib * MIB
+
+
+def test_disk_usable_space_calls_lsblk_in_bytes(fake_run, lsblk_sizes_output):
+    """
+    Test that `disk_usable_space` asks lsblk for sizes in bytes.
+    """
+    calls = fake_run(stdout=lsblk_sizes_output)
+    probe.disk_usable_space("/dev/vda", False, False)
+    assert calls[0]["cmd"] == ["lsblk", "-J", "-b", "-o", "PATH,SIZE"]
+
+
+@pytest.mark.parametrize("device", ["/dev/sdz", "/dev/sr0", "/dev/vda1"])
+def test_disk_usable_space_unknown_or_sizeless_device(fake_run, lsblk_sizes_output, device):
+    """
+    Test that a missing device, a device without size and a partition all report 0 bytes.
+    """
+    fake_run(stdout=lsblk_sizes_output)
+    assert probe.disk_usable_space(device, False, False) == 0
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [FileNotFoundError("lsblk"), subprocess.CalledProcessError(1, "lsblk")],
+)
+def test_disk_usable_space_tool_failure(fake_run, exc):
+    """
+    Test that `disk_usable_space` reports 0 bytes when lsblk is missing or fails.
+    """
+    fake_run(exc=exc)
+    assert probe.disk_usable_space("/dev/vda", False, False) == 0
+
+
+# ----------------------
+# Tests - locale, timezone and keymap
+# ----------------------
+
+
+@pytest.mark.parametrize("locale", ["en_US.UTF-8", "es_ES.UTF-8"])
+def test_locale_exists_commented_entry(monkeypatch, locale):
+    """
+    Test that a locale listed in locale.gen counts, even commented out (locale-gen uncomments it later).
+    """
+    monkeypatch.setattr(probe, "_LOCALE_GEN", LOCALE_GEN)
+    assert probe.locale_exists(locale) is True
+
+
+def test_locale_exists_unknown_locale(monkeypatch):
+    """
+    Test that a locale not listed in locale.gen is rejected.
+    """
+    monkeypatch.setattr(probe, "_LOCALE_GEN", LOCALE_GEN)
+    assert probe.locale_exists("xx_XX.UTF-8") is False
+
+
+def test_locale_exists_without_locale_gen(monkeypatch, tmp_path):
+    """
+    Test that every locale is rejected when locale.gen doesn't exist.
+    """
+    monkeypatch.setattr(probe, "_LOCALE_GEN", tmp_path / "missing")
+    assert probe.locale_exists("en_US.UTF-8") is False
+
+
+@pytest.mark.parametrize(
+    "region, expected",
+    [
+        ("Europe/Madrid", True),
+        ("Europe/Atlantis", False),
+        ("Europe", False),  # A directory, not a zone
+    ],
+)
+def test_timezone_exists(zoneinfo_root, region, expected):
+    """
+    Test that `timezone_exists` accepts only existing zone files.
+    """
+    assert probe.timezone_exists(region) is expected
+
+
+@pytest.mark.parametrize("keymap, expected", [("us", True), ("es", True), ("u", False), ("dvorak", False)])
+def test_keymap_exists(fake_run, keymap, expected):
+    """
+    Test that `keymap_exists` matches whole lines of `localectl list-keymaps`.
+    """
+    calls = fake_run(stdout="de\nes\nus\n")
+
+    assert probe.keymap_exists(keymap) is expected
+    assert calls[0]["cmd"] == ["localectl", "list-keymaps"]
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [FileNotFoundError("localectl"), subprocess.CalledProcessError(1, "localectl")],
+)
+def test_keymap_exists_tool_failure(fake_run, exc):
+    """
+    Test that `keymap_exists` reports False when localectl is missing or fails.
+    """
+    fake_run(exc=exc)
+    assert probe.keymap_exists("us") is False
+
+
+# ----------------------
+# Tests - wifi_interface
+# ----------------------
+
+
+def test_wifi_interface_found(fake_run):
+    """
+    Test that `wifi_interface` returns the interface name `iw dev` reports.
+    """
+    calls = fake_run(stdout=IW_DEV_OUTPUT.read_text())
+
+    assert probe.wifi_interface() == "wlan0"
+    assert calls[0]["cmd"] == ["iw", "dev"]
+
+
+def test_wifi_interface_first_of_many(fake_run):
+    """
+    Test that `wifi_interface` returns the first interface when there are several.
+    """
+    fake_run(stdout="phy#1\n\tInterface wlp3s0\nphy#0\n\tInterface wlan0\n")
+    assert probe.wifi_interface() == "wlp3s0"
+
+
+def test_wifi_interface_none_found(fake_run):
+    """
+    Test that `wifi_interface` returns None when `iw dev` lists no interface.
+    """
+    fake_run(stdout="")
+    assert probe.wifi_interface() is None
+
+
+@pytest.mark.parametrize("exc", [FileNotFoundError("iw"), subprocess.CalledProcessError(1, "iw")])
+def test_wifi_interface_tool_failure(fake_run, exc):
+    """
+    Test that `wifi_interface` returns None when iw is missing or fails.
+    """
+    fake_run(exc=exc)
+    assert probe.wifi_interface() is None
+
+
+# ----------------------
+# Tests - pacman
+# ----------------------
+
+
+def test_pacman_sync_dbs_present(sync_dir):
+    """
+    Test that the sync databases count as present once any `.db` file exists.
+    """
+    (sync_dir / "core.db").touch()
+    assert probe.pacman_sync_dbs_present() is True
+
+
+@pytest.mark.parametrize("files", [[], ["core.db.sig"], ["core.files"]])
+def test_pacman_sync_dbs_missing(sync_dir, files):
+    """
+    Test that the sync databases count as missing without a `.db` file.
+    """
+    for name in files:
+        (sync_dir / name).touch()
+    assert probe.pacman_sync_dbs_present() is False
+
+
+def test_packages_not_found_empty_list_skips_pacman(fake_run):
+    """
+    Test that an empty list returns immediately, without running pacman.
+    """
+    calls = fake_run()
+
+    assert probe.packages_not_found([]) == []
+    assert calls == []
+
+
+def test_packages_not_found_all_resolve(fake_run):
+    """
+    Test that no names are reported when pacman resolves all of them.
+    """
+    fake_run(stdout="neovim\ngit\n")
+    assert probe.packages_not_found(["neovim", "git"]) == []
+
+
+def test_packages_not_found_command(fake_run):
+    """
+    Test that pacman runs as `pacman -Sp` with a `--` separator and the C locale, so its output is parseable.
+    """
+    calls = fake_run()
+    probe.packages_not_found(["neovim", "-bad"])
+
+    call = calls[0]
+    assert call["cmd"] == ["pacman", "-Sp", "--print-format", "%n", "--", "neovim", "-bad"]
+    assert call["env"]["LC_ALL"] == "C"
+    assert call["check"] is False
+
+
+def test_packages_not_found_keeps_environment(fake_run, monkeypatch):
+    """
+    Test that the C locale is added to the caller's environment, not replacing it.
+    """
+    monkeypatch.setenv("KEYSTONE_TEST_VAR", "kept")
+    calls = fake_run()
+    probe.packages_not_found(["neovim"])
+    assert calls[0]["env"]["KEYSTONE_TEST_VAR"] == "kept"
+
+
+@pytest.mark.parametrize(
+    "stderr, expected",
+    [
+        ("error: target not found: foo\n", ["foo"]),
+        ("error: target not found: foo\nerror: target not found: bar\n", ["foo", "bar"]),
+        ("warning: something\nerror: target not found: lib32-foo\n", ["lib32-foo"]),
+    ],
+)
+def test_packages_not_found_reports_missing(fake_run, stderr, expected):
+    """
+    Test that every "target not found" name is reported, in pacman's order.
+    """
+    fake_run(stderr=stderr, returncode=1)
+    assert probe.packages_not_found(["neovim", "foo", "bar", "lib32-foo"]) == expected
+
+
+def test_packages_not_found_other_failure(fake_run):
+    """
+    Test that a pacman failure without "target not found" raises, carrying pacman's message.
+    """
+    fake_run(stderr="error: failed to initialize alpm library\n", returncode=1)
+
+    with pytest.raises(RuntimeError, match="failed to initialize alpm library"):
+        probe.packages_not_found(["neovim"])
+
+
+def test_packages_not_found_pacman_missing(fake_run):
+    """
+    Test that a missing pacman binary raises a RuntimeError instead of a FileNotFoundError.
+    """
+    fake_run(exc=FileNotFoundError("pacman"))
+
+    with pytest.raises(RuntimeError, match="pacman is not installed"):
+        probe.packages_not_found(["neovim"])
+
+
+# ----------------------
+# Tests - GPUs
+# ----------------------
+
+
+def test_detect_gpus(fake_run):
+    """
+    Test that `detect_gpus` returns one (vendor, chip) per GPU, with the chip only for NVIDIA.
+    """
+    calls = fake_run(stdout=LSPCI_OUTPUT.read_text())
+
+    assert probe.detect_gpus() == [("intel", ""), ("nvidia", "TU104")]
+    assert calls[0]["cmd"] == ["lspci", "-mm", "-d", "::0300"]
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ('"VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Navi 21"', [("amd", "")]),
+        ('"VGA compatible controller" "Red Hat, Inc." "Virtio 1.0 GPU"', [("qemu", "")]),
+        (
+            '"VGA compatible controller" "InnoTek Systemberatung GmbH" "VirtualBox Graphics Adapter"',
+            [("virtualbox", "")],
+        ),
+        ('"VGA compatible controller" "VMware" "SVGA II Adapter"', [("vmware", "")]),
+        ('"VGA compatible controller" "Matrox Electronics Systems Ltd." "MGA G200e"', []),
+    ],
+)
+def test_detect_gpus_vendors(fake_run, line, expected):
+    """
+    Test that each known vendor signature maps to its vendor, and an unknown one is ignored.
+    """
+    fake_run(stdout=f"00:02.0 {line}\n")
+    assert probe.detect_gpus() == expected
+
+
+@pytest.mark.parametrize(
+    "model, chip",
+    [
+        ("TU104 [GeForce RTX 2080]", "TU104"),
+        ("GA102 [GeForce RTX 3090]", "GA102"),
+        ("AD102 [GeForce RTX 4090]", "AD102"),
+        ("GB202 [GeForce RTX 5090]", "GB202"),
+        ("GP104 [GeForce GTX 1080]", "GP104"),
+        ("gm204 [GeForce GTX 980]", "GM204"),
+        ("[GeForce]", ""),
+    ],
+)
+def test_detect_gpus_nvidia_chip(fake_run, model, chip):
+    """
+    Test that the NVIDIA chip code is extracted and upper-cased, or left empty when absent.
+    """
+    fake_run(stdout=f'01:00.0 "VGA compatible controller" "NVIDIA Corporation" "{model}"\n')
+    assert probe.detect_gpus() == [("nvidia", chip)]
+
+
+def test_detect_gpus_deduplicates_vendors(fake_run):
+    """
+    Test that two GPUs from the same vendor are reported once, with the first one's chip.
+    """
+    fake_run(
+        stdout='01:00.0 "VGA" "NVIDIA Corporation" "TU104"\n02:00.0 "VGA" "NVIDIA Corporation" "GA102"\n',
+    )
+    assert probe.detect_gpus() == [("nvidia", "TU104")]
+
+
+def test_detect_gpus_no_gpu(fake_run):
+    """
+    Test that an empty lspci output means no GPU.
+    """
+    fake_run(stdout="")
+    assert probe.detect_gpus() == []
+
+
+@pytest.mark.parametrize("exc", [FileNotFoundError("lspci"), subprocess.CalledProcessError(1, "lspci")])
+def test_detect_gpus_tool_failure(fake_run, exc):
+    """
+    Test that `detect_gpus` returns no GPU when lspci is missing or fails.
+    """
+    fake_run(exc=exc)
+    assert probe.detect_gpus() == []
+
+
+@pytest.mark.parametrize("family", ["GV", "GP", "GM", "GK", "GF", "GT"])
+def test_is_legacy_nvidia_gpu_legacy(family):
+    """
+    Test that every family from Volta back to Tesla is legacy.
+    """
+    assert probe.is_legacy_nvidia_gpu(family) is True
+
+
+@pytest.mark.parametrize("family", ["TU", "GA", "AD", "GB", "", "TU104"])
+def test_is_legacy_nvidia_gpu_supported(family):
+    """
+    Test that Turing and newer, an empty chip and a full chip code are not legacy.
+    """
+    assert probe.is_legacy_nvidia_gpu(family) is False
+
+
+# ----------------------
+# Tests - subprocess calls
+# ----------------------
+
+
+@pytest.mark.parametrize(
+    "function, args",
+    [
+        (probe.disk_exists, ("/dev/vda",)),
+        (probe.disk_usable_space, ("/dev/vda", False, False)),
+        (probe.keymap_exists, ("us",)),
+        (probe.wifi_interface, ()),
+        (probe.detect_gpus, ()),
+        (probe.packages_not_found, (["neovim"],)),
+    ],
+)
+def test_probes_capture_text_output(fake_run, function, args):
+    """
+    Test that every probe captures the tool's output as text, so nothing leaks to the terminal.
+    """
+    calls = fake_run(stdout='{"blockdevices": []}')
+    function(*args)
+
+    assert calls[0]["capture_output"] is True
+    assert calls[0]["text"] is True
