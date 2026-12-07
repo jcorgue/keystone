@@ -180,7 +180,8 @@ What keystone cannot provide, and the planned mitigation where one exists:
 - Commands are wrapped in `@handle_exceptions`, which renders `KeystoneException` and Pydantic `ValidationError`
   as Rich panels and exits with the matching code. Exceptions never decide how the program ends, so a future UI
   can consume the same exceptions.
-- Unexpected exceptions are keystone bugs: print the full traceback (`console.print_exception()`).
+- Unexpected exceptions are keystone bugs: print the full traceback (`console.print_exception()`, never with
+  `show_locals`, since frame locals may hold secrets) and exit with 70 (`EX_SOFTWARE`).
 
 ## bootstrap.sh
 

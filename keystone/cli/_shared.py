@@ -7,8 +7,8 @@ from functools import wraps
 from pathlib import Path
 from typing import Annotated, Literal
 
+import click
 import typer
-from click import get_current_context
 from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
@@ -21,6 +21,8 @@ from keystone.exceptions import (
 )
 
 DEFAULT_CONFIG_FILE = Path("config.yml")
+
+_ISSUES_URL = "https://github.com/jvicg/keystone/issues"
 
 _PanelType = Literal["info", "error", "warning", "result", "success"]
 """String literals representing valid panel types for rich panels."""
@@ -109,7 +111,7 @@ def _resolve_console() -> Console:
     e.g. an exception raised inside the root callback itself, before it's had a
     chance to set ctx.obj.
     """
-    ctx = get_current_context(silent=True)
+    ctx = click.get_current_context(silent=True)
     if ctx is not None and ctx.obj is not None:
         return ctx.obj.console_stderr
     return Console(stderr=True)
@@ -119,8 +121,9 @@ def handle_exceptions[**P](func: Callable[P, None]) -> Callable[P, None]:
     """
     Catch expected errors, render them, and exit with the matching status code.
 
-    Unexpected exceptions are keystone bugs, not user errors, so their traceback
-    is printed rather than flattened into a one-line message.
+    Unexpected exceptions are keystone bugs, not user errors, so their full traceback
+    is printed rather than flattened into a one-line message. Locals are never shown:
+    they may hold secrets such as the LUKS or Wi-Fi passphrase.
     """
 
     @wraps(func)
@@ -145,8 +148,14 @@ def handle_exceptions[**P](func: Callable[P, None]) -> Callable[P, None]:
         except (typer.Exit, typer.Abort):
             raise
 
-        except Exception as e:
-            print_error(f"Unexpected error ocurred: {e}", console=console)
+        except Exception:
+            # show_locals stays False on purpose: frame locals may contain secrets.
+            console.print_exception(show_locals=False, suppress=[typer, click])
+            print_error(
+                f"Unexpected error: this is a keystone bug. Please report it at {_ISSUES_URL} "
+                "with the traceback above.",
+                console=console,
+            )
             raise typer.Exit(ERROR_UNEXPECTED) from None
 
     return wrapper

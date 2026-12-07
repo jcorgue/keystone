@@ -43,7 +43,8 @@ unchanged.
   the handler never runs.
 - `typer.Exit` subclasses `RuntimeError`, so `except (typer.Exit, typer.Abort): raise` must come before any broad
   handler, or clean exits get reported as errors.
-- Unexpected exceptions print a full traceback (`console.print_exception()`), never a one-line summary.
+- Unexpected exceptions print a full traceback (`console.print_exception()`), never a one-line summary, and exit
+  with `ERROR_UNEXPECTED` (70). Never pass `show_locals=True`: frame locals may hold secrets.
 
 ## Ansible boundary
 

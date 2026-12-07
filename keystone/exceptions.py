@@ -7,7 +7,7 @@ Custom exception classes used across the project.
 
 # TODO: Dinamically calculate the `ERROR_KEYBOARD_INTERRUPTED` by calculating the exit signal + 127
 
-ERROR_UNEXPECTED = -1
+ERROR_UNEXPECTED = 70  # EX_SOFTWARE (sysexits.h): internal software error
 ERROR_VALIDATION_ERROR = 30
 ERROR_KEYBOARD_INTERRUPTED = 130
 
