@@ -31,4 +31,3 @@
     path: /etc/default/grub
     regexp: '^GRUB_CMDLINE_LINUX='
     line: 'GRUB_CMDLINE_LINUX="{{ kernel_params | join(" ") }}"'
-  notify: Regenerate GRUB config

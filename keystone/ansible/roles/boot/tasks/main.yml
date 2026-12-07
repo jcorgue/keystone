@@ -18,11 +18,19 @@
     - ansible.builtin.import_tasks: grub_install_bios.yml
       when: boot_mode == 'bios'
 
-- name: Generate GRUB config
-  ansible.builtin.command:
-    cmd: '{{ _grub_mkconfig_cmd }}'
-  register: _grub_mkconfig
-  changed_when: _grub_mkconfig.rc == 0
-
 - name: Add needed kernel parameters
   ansible.builtin.import_tasks: add_kernel_params.yml
+
+# Always render, but only replace grub.cfg when its content changes: a missing or stale config (interrupted run,
+# new kernel parameters, new kernels) gets fixed, and an unchanged one reports ok.
+- name: Render GRUB config to a temporary file
+  ansible.builtin.command:
+    cmd: '{{ _grub_mkconfig_cmd }}'
+  changed_when: false
+
+- name: Ensure GRUB config is up to date
+  ansible.builtin.copy:
+    src: '{{ _grub_cfg_tmp_path }}'
+    dest: '{{ _grub_cfg_path }}'
+    remote_src: true
+    mode: '0600'  # What grub-mkconfig itself creates (umask 077)
