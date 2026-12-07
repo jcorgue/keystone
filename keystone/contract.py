@@ -22,9 +22,18 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import yaml
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import Version
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, ValidationInfo, field_validator, model_validator
 
-from .exceptions import ConfigFileNotFound, InvalidYAMLConfigFile, UnreadableConfigFile
+from .__version__ import __version__
+from .exceptions import (
+    ConfigFileNotFound,
+    IncompatibleKeystoneVersion,
+    InvalidYAMLConfigFile,
+    UnreadableConfigFile,
+    UnsupportedSchemaVersion,
+)
 from .probe import (
     detect_gpus,
     disk_exists,
@@ -42,6 +51,12 @@ from .probe import (
 # ----------------------
 # Constants
 # ----------------------
+
+# Manifest values
+CONFIG_SCHEMA_VERSION = 1
+"""Config schema the models in this module describe, and the one `keystone init` writes."""
+_SUPPORTED_SCHEMA_VERSIONS = frozenset({CONFIG_SCHEMA_VERSION})
+"""Config schemas this keystone version reads. Bumped only on breaking format changes (see architecture.md)."""
 
 _UNIT_MULTIPLIERS_MAP = {"MIB": 1024**2, "GIB": 1024**3}
 """Map with the number of bytes of different bytes units such as MiB or GiB."""
@@ -874,6 +889,35 @@ class ExtrasConfig(BaseModel):
     post_install_script: str | None = None
 
 
+class RepoManifest(BaseModel):
+    """
+    Repo manifest (`<repo>/keystone.yml`): the config schema the repo is written in and the keystone versions it
+    requires.
+
+    Validates the format only. Whether this keystone can use the repo is checked by `check_manifest`.
+    """
+
+    schema_version: int
+    keystone: str
+
+    @field_validator("keystone")
+    @classmethod
+    def validate_keystone_specifier_set(cls, value: str) -> str:
+        """Validate that `keystone` is a non-empty PEP 440 version specifier, e.g. '>=0.3,<0.4'."""
+        err_msg = f"'{value}' is not a valid version specifier (PEP 440), e.g. '>=0.3,<0.4' or '==0.3.2'"
+
+        try:
+            specifier = SpecifierSet(value)
+        except InvalidSpecifier:
+            raise ValueError(err_msg) from None
+
+        # `packaging` parses an empty string as a specifier that matches every version, i.e. no requirement at all
+        if not specifier:
+            raise ValueError(err_msg)
+
+        return value
+
+
 class Config(BaseModel):
     """
     Root config model that matches all the values of `config.yml` file.
@@ -890,6 +934,39 @@ class Config(BaseModel):
 # ----------------------
 # Config file handling functions
 # ----------------------
+
+
+def check_manifest(manifest: RepoManifest) -> None:
+    """
+    Check that this keystone version can use a repo, given its manifest.
+
+    The keystone version is checked first: when keystone is outdated, updating it is the useful advice, not the
+    unknown schema that comes with it.
+
+    Args:
+        manifest (RepoManifest): The validated repo manifest.
+
+    Raises:
+        IncompatibleKeystoneVersion: If the installed keystone version is outside `manifest.keystone`.
+        UnsupportedSchemaVersion: If this keystone version can't read `manifest.schema_version`.
+    """
+    if Version(__version__) not in SpecifierSet(manifest.keystone):
+        raise IncompatibleKeystoneVersion(
+            f"The repo requires keystone '{manifest.keystone}', but {__version__} is installed: "
+            "install a matching version or update the 'keystone' requirement in keystone.yml"
+        )
+
+    if manifest.schema_version not in _SUPPORTED_SCHEMA_VERSIONS:
+        supported = ", ".join(str(version) for version in sorted(_SUPPORTED_SCHEMA_VERSIONS))
+        hint = (
+            "update keystone"
+            if manifest.schema_version > max(_SUPPORTED_SCHEMA_VERSIONS)
+            else "migrate the repo to a supported schema"
+        )
+        raise UnsupportedSchemaVersion(
+            f"The repo uses config schema {manifest.schema_version}, but keystone {__version__} "
+            f"only reads schema {supported}: {hint}"
+        )
 
 
 def load_config_file(config_file: Path, schema_only: bool = False) -> Config:

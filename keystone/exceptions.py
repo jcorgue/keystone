@@ -80,3 +80,15 @@ class MutuallyExclusiveOpts(KeystoneException):
     """Raised when user set mutually exclusive options together."""
 
     exit_code = 22
+
+
+class UnsupportedSchemaVersion(KeystoneException):
+    """Raised when the repo manifest declares a config schema this keystone version can't read."""
+
+    exit_code = 40
+
+
+class IncompatibleKeystoneVersion(KeystoneException):
+    """Raised when the installed keystone version is outside the specifier the repo manifest requires."""
+
+    exit_code = 41
