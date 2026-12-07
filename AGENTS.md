@@ -111,5 +111,13 @@ docs: Record managed-only removal decision
 Breaking changes get a `!`: `feat!: Split config into install and system`. Suggest a commit message at the end
 of each logical change. Don't commit unless asked.
 
-Until the first release, commit directly to `main`. Afterwards, work on feature branches (`feat/…`, `fix/…`)
-merged through PRs.
+## Branches and PRs
+
+`main` is protected: it only changes through PRs whose `tests` workflow checks pass, and it keeps a linear
+history. Never commit on `main`; check the current branch before committing.
+
+- Work on a branch per phase or change: `feat/p3-contract-split-and-repo-loading`, `fix/…`. Open the PR early
+  (as a draft) so CI and the coverage comment run on every push.
+- Commits on the branch follow the rules above, and `Closes #N` closes the issue once the PR is merged.
+- Own branches land with **Rebase and merge**, which keeps every commit. External contributions land with
+  **Squash and merge**, with a Conventional Commit as the squashed message.
