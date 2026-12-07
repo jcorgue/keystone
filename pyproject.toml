@@ -44,7 +44,7 @@ ansible-lint = "^26.6.0"
 
 [tool.pytest.ini_options]
 minversion = "8.0"
-addopts = "-ra -q --tb=short --strict-markers --cov=keystone --cov-branch --cov-report=term-missing --import-mode=importlib"
+addopts = "-ra -q --tb=short --strict-markers --cov=keystone --cov-branch --cov-report=term-missing --cov-fail-under=90 --import-mode=importlib"
 testpaths = ["tests"]
 pythonpath = "."
 python_files = "test_*.py"
