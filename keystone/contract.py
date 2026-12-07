@@ -51,7 +51,7 @@ _MIN_BOOT_SIZE_BYTES = 512 * _UNIT_MULTIPLIERS_MAP["MIB"]  # Min. /boot partitio
 _MIN_ROOT_SIZE_BYTES = 10 * _UNIT_MULTIPLIERS_MAP["GIB"]  # Min. / partition size - 10 GiB
 _MIN_SWAP_SIZE_BYTES = 512 * _UNIT_MULTIPLIERS_MAP["MIB"]  # Min. swap partition size - 512 MiB
 _MIN_HOME_SIZE_BYTES = 1 * _UNIT_MULTIPLIERS_MAP["GIB"]  # Min. /home partition size - 1 GiB
-_MIN_VAR_SIZE_BYTES = 2 * _UNIT_MULTIPLIERS_MAP["GIB"]  # Min. /var partition size - GiB
+_MIN_VAR_SIZE_BYTES = 2 * _UNIT_MULTIPLIERS_MAP["GIB"]  # Min. /var partition size - 2 GiB
 
 _MIN_SIZE_MAP = {
     "root": _MIN_ROOT_SIZE_BYTES,
@@ -904,7 +904,7 @@ def load_config_file(config_file: Path, schema_only: bool = False) -> Config:
         Config: The parsed YAML contents.
 
     Raises:
-        ConfileFileNotFound: If the file does not exist.
+        ConfigFileNotFound: If the file does not exist.
         UnreadableConfigFile: If the file exists but cannot be read, e.g. a permissions problem or an I/O error.
         InvalidYAMLConfigFile: If the file is not parseable as YAML, or parses to something other than a mapping.
         ValidationError: If the file cannot be parsed into a `Config` object.

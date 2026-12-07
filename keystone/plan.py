@@ -28,10 +28,10 @@ _LVM_PARTITIONS = ("root", "var", "home")
 # Encryption-related constants
 _LUKS_CONTAINER_SIZE_MIB = 16
 _CRYPT_DEVICE_PREFIX = "crypt_"
+"""Prefix used to name the LUKS containers."""
 
 _SECRET_CONFIG_FIELDS = {"system": {"user": {"password", "root_password"}}}
 """Config fields left out of `ansible_vars`: they reach Ansible through `Plan.secrets` instead."""
-"""Prefix used to name the LUKS containers."""
 
 _GPU_VENDOR_TO_DRIVERS_MAP = {
     "nvidia": ["nvidia-open"],
