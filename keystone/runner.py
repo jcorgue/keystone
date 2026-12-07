@@ -22,7 +22,6 @@ _MAX_ARTIFACTS = 3
 _PLAYBOOK = "site.yml"
 _INVENTORY = "inventory.yml"
 _PRIVATE_DATA_DIR = Path("/tmp/keystone-private-data-dir")
-_PRIVATE_DATA_DIR.mkdir(exist_ok=True)
 
 
 def run_install(
@@ -48,11 +47,14 @@ def run_install(
 
     Returns:
         ansible_runner.runner.Runner: The `Runner` object.
+
+    Raises:
+        TypeError: If ansible-runner returns something other than a `Runner`.
     """
     extravars = {"keystone": plan.ansible_vars, "keystone_force_wipe": force_wipe}
 
     with as_file(files("keystone.ansible")) as ansible_root:
-        return ansible_runner.run(
+        result = ansible_runner.run(
             private_data_dir=_PRIVATE_DATA_DIR,
             project_dir=str(ansible_root),
             playbook=_PLAYBOOK,
@@ -63,4 +65,9 @@ def run_install(
             event_handler=event_handler,
             quiet=quiet,
             skip_tags=skip_tags,
-        )  # type: ignore
+        )
+
+    # `run()` only returns a Transmitter/Worker/Processor when `streamer=` is passed, which keystone never does.
+    if not isinstance(result, ansible_runner.runner.Runner):
+        raise TypeError(f"ansible_runner.run() returned {type(result).__name__}, expected Runner")
+    return result

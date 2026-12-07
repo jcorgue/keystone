@@ -548,9 +548,13 @@ class Plan:
             plan["de_packages"] = _DESKTOP_ENV_PACKAGES[selected_de]
             plan["dm_service"] = _DESKTOP_ENV_SERVICE[selected_de]
 
-        if self._config.network.wifi.enabled:
-            wifi_passphrase = getenv(self._config.network.wifi.passphrase_env_var, "")
-            plan["wifi_psk"] = _derive_wifi_psk(self._config.network.wifi.ssid, wifi_passphrase)  # type: ignore
+        wifi = self._config.network.wifi
+        if wifi.enabled:
+            # `WifiConfig.check_ssid` rejects an enabled config without SSID; reaching this is a keystone bug.
+            if wifi.ssid is None:
+                raise ValueError("WiFi is enabled but no SSID is set; contract validation should have rejected it")
+            wifi_passphrase = getenv(wifi.passphrase_env_var, "")
+            plan["wifi_psk"] = _derive_wifi_psk(wifi.ssid, wifi_passphrase)
             plan["wifi_iface"] = wifi_interface()
 
         # Crypt-specific variables
