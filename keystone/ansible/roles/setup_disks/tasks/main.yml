@@ -24,9 +24,9 @@
 - name: Mark disk setup as complete
   when: not _disks_sentinel.stat.exists
   block:
-    - name: Create directory '{{ _run_keystone_path }}'
+    - name: Create directory '{{ _disk_sentinel_dir }}'
       ansible.builtin.file:
-        path: '{{ _run_keystone_path }}'
+        path: '{{ _disk_sentinel_dir }}'
         state: directory
         mode: '0700'
     - name: Create sentinel file '{{ _disk_sentinel_path }}'

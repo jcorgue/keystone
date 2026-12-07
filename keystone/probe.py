@@ -25,6 +25,9 @@ _LOCALE_GEN = Path("/etc/locale.gen")
 _EFI_CHECK_FILE = Path("/sys/firmware/efi/fw_platform_size")
 _ARCHISO_ROOT = Path("/run/archiso/airootfs")
 _PACMAN_SYNC_DIR = Path("/var/lib/pacman/sync")
+
+DISK_SENTINEL = Path("/run/keystone/disk_done")
+"""Written by the `setup_disks` role once the destructive phase completes. Lives in /run: one ISO session only."""
 _PACMAN_TARGET_NOT_FOUND = re.compile(r"^error: target not found: (\S+)$", re.MULTILINE)
 
 _SIGNATURE_TO_VENDOR = [
@@ -47,6 +50,13 @@ def is_archiso() -> bool:
     Check whether script is running in the official Arch Linux live ISO or not.
     """
     return _ARCHISO_ROOT.exists()
+
+
+def disk_setup_done() -> bool:
+    """
+    Check whether the disks were already set up in this ISO session, so a re-run won't wipe them.
+    """
+    return DISK_SENTINEL.exists()
 
 
 def is_boot_efi() -> bool:

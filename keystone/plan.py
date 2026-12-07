@@ -13,7 +13,7 @@ from os import getenv
 from typing import Any, NotRequired, TypedDict
 
 from .contract import REST_OF_DISK_KEYWORD, Config, DesktopEnvEnum, DriversModeEnum, ShellEnum, convert_size_to_bytes
-from .probe import detect_gpus, disk_usable_space, is_boot_efi, wifi_interface
+from .probe import DISK_SENTINEL, detect_gpus, disk_usable_space, is_boot_efi, wifi_interface
 
 # Partition and filesystem related constants
 _FIRST_PARTITION_START_MIB = 1
@@ -529,6 +529,7 @@ class Plan:
         plan = self._config.model_dump(exclude_none=True)
         plan["parted_unit"] = _PARTED_UNIT
         plan["system_root"] = _SYSTEM_ROOT
+        plan["disk_sentinel_path"] = str(DISK_SENTINEL)
         plan["is_boot_efi"] = self._is_boot_efi
         plan["lvm_enabled"] = self._is_lvm
 

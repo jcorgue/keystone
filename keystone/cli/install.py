@@ -20,7 +20,7 @@ from keystone.exceptions import (
     NotArchISOEnvironment,
 )
 from keystone.plan import Plan
-from keystone.probe import is_archiso
+from keystone.probe import disk_setup_done, is_archiso
 from keystone.runner import run_install
 
 from ._shared import DEFAULT_CONFIG_FILE, ConfigFileOption, handle_exceptions
@@ -34,7 +34,7 @@ class _Role(StrEnum):
     SETUP_DISKS = "setup_disks"
     BASE_SYSTEM = "base_system"
     BOOT = "boot"
-    DESKTOP_ENVIRONMENT = "system_setup"
+    SYSTEM_SETUP = "system_setup"
 
 
 _ROLE_ORDER: list[_Role] = list(_Role)
@@ -66,36 +66,37 @@ def install(
     ] = None,
     skip_roles: Annotated[
         list[_Role] | None,
-        typer.Option("--skip-tags", help="Skip specific roles. Can be repeated."),
+        typer.Option("--skip-role", help="Skip specific roles. Can be repeated."),
     ] = None,
 ) -> None:
     """
-    Install Arch Linux via TUI or configuration file.
+    Install Arch Linux from a configuration file.
     """
+    # Reject invalid option combinations before anything else, including the confirmation prompt
+    if from_role and skip_roles:
+        raise MutuallyExclusiveOpts("--from and --skip-role are mutually exclusive.")
+
     if not is_archiso():
         raise NotArchISOEnvironment("You must run the script from an official Arch Linux live ISO.")
 
     config = load_config_file(config_file)
 
-    # Ask user for confirmation before touching anything
+    skipped = _roles_before(from_role) if from_role else (skip_roles or [])
+    will_wipe = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
+
+    # Ask user for confirmation before touching anything. Only warn about data loss when the disk will be wiped.
     if not no_confirm:
-        typer.confirm(
-            f"WARNING! All the data in '{config.disks.disk}' will be erased. Are you sure you want to proceed?",
-            abort=True,
-        )
-
-    if from_role and skip_roles:
-        raise MutuallyExclusiveOpts("--from and --skip-tags are mutually exclusive.")
-
-    computed_skip_tags = None
-
-    if from_role:
-        computed_skip_tags = [r.value for r in _roles_before(from_role)]
-    elif skip_roles:
-        computed_skip_tags = [r.value for r in skip_roles]
+        if will_wipe:
+            prompt = f"WARNING! All the data in '{config.disks.disk}' will be erased. Are you sure you want to proceed?"
+        else:
+            prompt = (
+                f"'{config.disks.disk}' will not be wiped (disk setup skipped or already done in this session). "
+                "Continue with the installation?"
+            )
+        typer.confirm(prompt, abort=True)
 
     plan = Plan(config)
-    runner = run_install(plan, quiet=quiet, skip_tags=computed_skip_tags, force_wipe=force_wipe)
+    runner = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, force_wipe=force_wipe)
 
     if runner.status != "successful":
         raise InstallationFailed(f"Installation {runner.status} (rc={runner.rc})")
