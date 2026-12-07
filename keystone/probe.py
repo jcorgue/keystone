@@ -9,6 +9,7 @@ Live-system probing functions used for semantic config validation.
 # TODO: Improve the general usage of `subprocess.run` and the handling of exceptions
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -23,6 +24,8 @@ _ZONEINFO_ROOT = Path("/usr/share/zoneinfo")
 _LOCALE_GEN = Path("/etc/locale.gen")
 _EFI_CHECK_FILE = Path("/sys/firmware/efi/fw_platform_size")
 _ARCHISO_ROOT = Path("/run/archiso/airootfs")
+_PACMAN_SYNC_DIR = Path("/var/lib/pacman/sync")
+_PACMAN_TARGET_NOT_FOUND = re.compile(r"^error: target not found: (\S+)$", re.MULTILINE)
 
 _SIGNATURE_TO_VENDOR = [
     ("nvidia", "nvidia"),
@@ -180,6 +183,54 @@ def wifi_interface() -> str | None:
 
     match = re.search(r"Interface (\w+)", result.stdout)
     return match.group(1) if match else None
+
+
+def pacman_sync_dbs_present() -> bool:
+    """
+    Check whether pacman's sync databases have been downloaded (`pacman -Sy`).
+
+    Without them, pacman reports every package as "target not found". The Arch ISO ships without them.
+    """
+    return any(_PACMAN_SYNC_DIR.glob("*.db"))
+
+
+def packages_not_found(names: list[str]) -> list[str]:
+    """
+    Return the names pacman can't resolve in the sync databases.
+
+    Uses `pacman -Sp`, which resolves exactly what `pacman -S` would accept (packages, groups and providers)
+    without installing anything and without root. Requires the sync databases (see `pacman_sync_dbs_present`).
+
+    Args:
+        names: Package, group or provider names.
+
+    Returns:
+        The names pacman reports as "target not found", in pacman's order. Empty if all resolve.
+
+    Raises:
+        RuntimeError: If pacman is not installed or fails for another reason.
+    """
+    if not names:
+        return []
+
+    try:
+        result = subprocess.run(
+            ["pacman", "-Sp", "--print-format", "%n", "--", *names],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "LC_ALL": "C"},  # Stable English messages to parse
+        )
+    except FileNotFoundError as e:
+        raise RuntimeError("pacman is not installed") from e
+
+    if result.returncode == 0:
+        return []
+
+    missing = _PACMAN_TARGET_NOT_FOUND.findall(result.stderr)
+    if not missing:
+        raise RuntimeError(f"pacman -Sp failed: {result.stderr.strip()}")
+    return missing
 
 
 def detect_gpus() -> list[tuple[str, str]]:

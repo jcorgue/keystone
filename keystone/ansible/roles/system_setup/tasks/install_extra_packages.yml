@@ -1,13 +1,7 @@
 ---
-- name: Install extra packages
-  block:
-    - name: Install extra packages
-      community.general.pacman:
-        name: "{{ keystone.packages.extra }}"
-        state: present
-  rescue:
-    - name: Warn that extra packages failed to install
-      ansible.builtin.debug:
-        msg: >-
-          Failed to install one or more packages in packages.extra: {{ keystone.packages.extra }}.
-          Continuing install - check package names and install manually afterward if needed.
+# Names are checked against the sync databases during validation (`PackagesConfig.validate_extra_packages_exist`),
+# before any disk is touched. A failure here is real (network, mirror, conflict) and must stop the run.
+- name: Ensure extra packages are installed
+  community.general.pacman:
+    name: "{{ keystone.packages.extra }}"
+    state: present

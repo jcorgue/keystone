@@ -140,6 +140,13 @@ expand_tmpfs() {
     ex mount -o "remount,size=${tmpfs_mb}M" "${TMP_DIR}"
 }
 
+sync_pacman_dbs() {
+    # The ISO ships without pacman sync databases. keystone needs them to check
+    # that the packages in the config exist before touching any disk.
+    echo "info: Syncing pacman databases..."
+    ex pacman -Sy --noconfirm
+}
+
 fetch_source() {
     # Check if `KEYSTONE_SOURCE` is passed to the script to skip downloading remote repo
     if [[ -d "${KEYSTONE_SOURCE}" ]]; then
@@ -189,6 +196,7 @@ main() {
 
     # Expand tmpfs, fetch project and install it
     expand_tmpfs
+    sync_pacman_dbs
     cd "${TMP_DIR}" || exit "${ERR_COMMAND_FAILED}"
     fetch_source
     install_keystone

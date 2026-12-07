@@ -58,6 +58,9 @@ and anything that reads it use the same models, so they can't drift.
 - **Passwords** are SHA-512 crypt hashes only (`$6$...`). Plaintext is rejected.
 - **LUKS and Wi-Fi passphrases** come from environment variables (ADR-0005).
 - **`dotfiles_repo`** accepts `https://` URLs only, to avoid provisioning SSH keys on the live ISO.
+- **`packages.extra`** and manual **`packages.video_drivers.packages`** must resolve in the official
+  repositories. Semantic validation checks them with `pacman -Sp` (packages, groups and providers) before any
+  disk is touched. It needs the sync databases, which `bootstrap.sh` downloads on the ISO.
 
 ### Two-pass validation, one call
 

@@ -35,6 +35,8 @@ from .probe import (
     is_legacy_nvidia_gpu,
     keymap_exists,
     locale_exists,
+    packages_not_found,
+    pacman_sync_dbs_present,
     timezone_exists,
     wifi_interface,
 )
@@ -353,6 +355,34 @@ def _require_env_var(name: str, feature: str) -> None:
             f"You must set the environment variable '{name}' to enable {feature}. "
             f"E.g: `{name}=<secret> keystone install`"
         )
+
+
+def _require_packages_exist(names: list[str]) -> None:
+    """
+    Ensure every name resolves in the official repositories (packages, groups or providers).
+
+    Checked during validation so a typo fails before the install wipes any disk. Querying pacman is live-system
+    state: callers must skip this under `schema_only`.
+
+    Args:
+        names: Package names as written in the config.
+
+    Raises:
+        ValueError: If the sync databases are missing, pacman can't be queried, or a name doesn't resolve.
+    """
+    if not pacman_sync_dbs_present():
+        raise ValueError(
+            "pacman sync databases are missing, so packages can't be checked. Run `pacman -Sy` first "
+            "(bootstrap.sh does it on the ISO), or validate with --schema-only."
+        )
+
+    try:
+        missing = packages_not_found(names)
+    except RuntimeError as e:
+        raise ValueError(f"Could not check packages with pacman: {e}") from e
+
+    if missing:
+        raise ValueError(f"Not found in the official repositories: {', '.join(missing)}")
 
 
 # ----------------------
@@ -764,6 +794,20 @@ class VideoDrivers(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def validate_manual_packages_exist(self, info: ValidationInfo) -> VideoDrivers:
+        """
+        Ensure manual driver packages resolve in the official repositories (they are ignored in other modes).
+
+        Skipped when schema_only=True (see `_is_schema_only` docstring).
+
+        Raises:
+            ValueError: If the sync databases are missing, pacman can't be queried, or a name doesn't resolve.
+        """
+        if self.mode == DriversModeEnum.MANUAL and self.packages and not _is_schema_only(info):
+            _require_packages_exist(self.packages)
+        return self
+
+    @model_validator(mode="after")
     def validate_auto_drivers(self, info: ValidationInfo) -> VideoDrivers:
         if _is_schema_only(info):
             return self
@@ -801,6 +845,22 @@ class PackagesConfig(BaseModel):
     desktop_env: DesktopEnv = _DEFAULT_DESKTOP_ENV
     install_paru: bool = _DEFAULT_INSTALL_PARU
     extra: ExtraPackages = Field(default_factory=list)
+
+    @field_validator("extra")
+    @classmethod
+    def validate_extra_packages_exist(cls, value: list[str], info: ValidationInfo) -> list[str]:
+        """
+        Ensure every name in `extra` resolves in the official repositories.
+
+        Checked up front so a typo fails validation instead of the install, after the disks were already wiped.
+        Skipped when schema_only=True (see `_is_schema_only` docstring).
+
+        Raises:
+            ValueError: If the sync databases are missing, pacman can't be queried, or a name doesn't resolve.
+        """
+        if value and not _is_schema_only(info):
+            _require_packages_exist(value)
+        return value
 
 
 class ExtrasConfig(BaseModel):
