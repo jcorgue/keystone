@@ -156,6 +156,8 @@ Each of these already caused a bug once:
   inside one `private_data_dir`; a fresh directory per run means orphaned directories pile up in the ISO's tmpfs.
 - `ansible_runner.run()` is typed as `Transmitter | Worker | Processor | Runner` because of the `streamer=` kwarg,
   which keystone never passes. Narrow it with `isinstance(..., Runner)`, not `# type: ignore`.
+- `private_data_dir` must **exist** before `run()`: ansible-runner raises `ValueError` otherwise, and only creates
+  the subdirectories itself.
 - The config reaches Ansible namespaced under a single extravar (`keystone`) so it can't collide with Ansible's
   reserved variable names.
 - `ansible_runner.run()` is used instead of `subprocess` + `ansible-playbook` for structured per-task events.

@@ -49,6 +49,9 @@ def run_install(
     Raises:
         TypeError: If ansible-runner returns something other than a `Runner`.
     """
+    # ansible-runner refuses a missing private_data_dir; it only creates the subdirectories itself
+    _PRIVATE_DATA_DIR.mkdir(mode=0o700, exist_ok=True)
+
     extravars = {"keystone": plan.ansible_vars, "keystone_force_wipe": force_wipe}
 
     with as_file(files("keystone.ansible")) as ansible_root:
