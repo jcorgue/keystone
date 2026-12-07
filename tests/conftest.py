@@ -25,6 +25,8 @@ from tests.fixtures import (
 # Disable rich formatting to prevent ANSI escape codes from breaking string assertions
 os.environ["NO_COLOR"] = "1"
 os.environ["TERM"] = "dumb"
+# Wide enough that rich never wraps a message inside a panel
+os.environ["COLUMNS"] = "250"
 
 # ----------------------
 # Live-system fixtures
