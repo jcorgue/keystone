@@ -327,7 +327,7 @@ def test_secret_env_vars(plan_for, minimal_data, wifi, encrypted, expected):
     Test that only the variables of enabled features are listed for blanking.
     """
     minimal_data["disks"]["encryption"] = {"enabled": encrypted}
-    minimal_data["network"]["wifi"] = {"enabled": wifi, "ssid": WIFI_SSID}
+    minimal_data.setdefault("network", {})["wifi"] = {"enabled": wifi, "ssid": WIFI_SSID}
 
     assert plan_for(minimal_data).secret_env_vars == expected
 
@@ -343,7 +343,7 @@ def test_secrets_missing_env_var_is_a_bug(live_system, make_config, minimal_data
     if section == "encryption":
         minimal_data["disks"]["encryption"] = {"enabled": True}
     else:
-        minimal_data["network"]["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
+        minimal_data.setdefault("network", {})["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
     config = make_config(minimal_data, schema_only=True)
 
     with pytest.raises(ValueError, match=f"{feature} is enabled but '{env_var}' is unset"):
@@ -354,7 +354,7 @@ def test_secrets_missing_ssid_is_a_bug(secrets_env, make_config, minimal_data):
     """
     Test that an enabled Wi-Fi without SSID, which the contract rejects, fails loudly if it ever reaches the plan.
     """
-    minimal_data["network"]["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
+    minimal_data.setdefault("network", {})["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
     config = make_config(minimal_data)
     config.network.wifi.ssid = None
 

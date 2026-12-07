@@ -61,8 +61,9 @@ def _error_locations(exc_info: pytest.ExceptionInfo[ValidationError]) -> list[tu
 
 def test_minimal_config_defaults(make_config, minimal_data):
     """
-    Test that every optional key falls back to its documented default.
+    Test that every optional key falls back to its documented default, with the optional sections left out.
     """
+    assert {"network", "security", "packages", "extras"}.isdisjoint(minimal_data)
     config = make_config(minimal_data)
 
     assert config.disks.layout == PartitionLayoutEnum.STANDARD
@@ -92,10 +93,10 @@ def test_minimal_config_defaults(make_config, minimal_data):
     assert config.extras.post_install_script is None
 
 
-@pytest.mark.parametrize("section", ["disks", "network", "system"])
+@pytest.mark.parametrize("section", ["disks", "system"])
 def test_config_required_sections(make_config, minimal_data, section):
     """
-    Test that the disks, network and system sections are required.
+    Test that the disks and system sections are required: they hold the only keys without a default.
     """
     del minimal_data[section]
 
@@ -445,7 +446,7 @@ def wifi_data(minimal_data):
     """
     Minimal config with Wi-Fi enabled.
     """
-    minimal_data["network"]["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
+    minimal_data.setdefault("network", {})["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
     return minimal_data
 
 
@@ -512,7 +513,7 @@ def test_wifi_disabled_skips_every_check(live_system, make_config, minimal_data)
     Test that disabled Wi-Fi needs no SSID, variable or interface.
     """
     live_system.wifi_interface.return_value = None
-    minimal_data["network"]["wifi"] = {"enabled": False}
+    minimal_data.setdefault("network", {})["wifi"] = {"enabled": False}
     make_config(minimal_data)
 
 
@@ -526,7 +527,7 @@ def test_network_rejects_invalid_names(make_config, minimal_data, field, value):
     """
     Test that the hostname and domain are validated.
     """
-    minimal_data["network"][field] = value
+    minimal_data.setdefault("network", {})[field] = value
 
     with pytest.raises(ValidationError) as exc_info:
         make_config(minimal_data, schema_only=True)

@@ -880,7 +880,7 @@ class Config(BaseModel):
     """
 
     disks: DiskConfig
-    network: NetworkConfig
+    network: NetworkConfig = Field(default_factory=NetworkConfig)
     system: SystemConfig
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     packages: PackagesConfig = Field(default_factory=PackagesConfig)

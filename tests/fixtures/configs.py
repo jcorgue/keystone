@@ -18,7 +18,6 @@ def minimal_config_data() -> dict[str, Any]:
             "disk": DISK,
             "partitions": {"boot": "512 MiB", "root": "40 GiB"},
         },
-        "network": {},
         "system": {"user": {"name": "tester", "password": PASSWORD_HASH}},
     }
 
