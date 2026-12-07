@@ -12,7 +12,5 @@ _grub_package_dependencies: >-
   {{ ['grub'] if boot_mode == 'bios' else _grub_efi_package_dependencies }}
 
 _grub_bootloader_id: GRUB  # (dynamic var?)
-_grub_cfg_tmp_path: /tmp/grub.cfg.new
-_grub_mkconfig_cmd: 'grub-mkconfig -o {{ _grub_cfg_tmp_path }}'
 _grub_efi_install_cmd: 'grub-install --target=x86_64-efi --efi-directory={{ _boot_path }} --bootloader-id={{ _grub_bootloader_id }}'
 _grub_bios_install_cmd: 'grub-install --target=i386-pc {{ disk }}'

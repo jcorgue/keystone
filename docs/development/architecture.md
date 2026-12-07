@@ -93,6 +93,9 @@ Consequences for system roles:
   `arch-chroot` themselves. The connection plugin does the chroot.
 - `arch-chroot` (not plain `chroot`) is required: it sets up `/dev`, `/proc`, `/sys` bind mounts and
   `resolv.conf`.
+- `/tmp` is ephemeral **per task**: `arch-chroot` mounts a fresh tmpfs on `/tmp` on every invocation, and the
+  connection invokes it once per task. A file one task writes to `/tmp` is gone in the next. Pass data through
+  `register` or a persistent path.
 - Hardware detection (`probe.py`) runs on the machine being configured. On the ISO that's the same hardware as
   the target, so the result is valid for both.
 

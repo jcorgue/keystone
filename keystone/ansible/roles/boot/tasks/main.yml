@@ -22,15 +22,17 @@
   ansible.builtin.import_tasks: add_kernel_params.yml
 
 # Always render, but only replace grub.cfg when its content changes: a missing or stale config (interrupted run,
-# new kernel parameters, new kernels) gets fixed, and an unchanged one reports ok.
-- name: Render GRUB config to a temporary file
+# new kernel parameters, new kernels) gets fixed, and an unchanged one reports ok. Rendered to stdout, not to a file:
+# under the chroot connection every task gets a fresh, empty /tmp.
+- name: Render GRUB config
   ansible.builtin.command:
-    cmd: '{{ _grub_mkconfig_cmd }}'
+    cmd: grub-mkconfig
+  register: _grub_mkconfig
   changed_when: false
 
 - name: Ensure GRUB config is up to date
   ansible.builtin.copy:
-    src: '{{ _grub_cfg_tmp_path }}'
+    content: "{{ _grub_mkconfig.stdout }}\n"  # `command` strips the trailing newline
     dest: '{{ _grub_cfg_path }}'
-    remote_src: true
     mode: '0600'  # What grub-mkconfig itself creates (umask 077)
+    validate: grub-script-check %s  # The syntax check grub-mkconfig only runs with -o
