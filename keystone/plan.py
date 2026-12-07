@@ -9,11 +9,10 @@ This module exposes `Plan` object that will be consumed by Ansible through `runn
 # TODO: Avoid importing `convert_size_to_bytes` from `contract`. Maybe move those functions to `helpers` module
 
 from hashlib import pbkdf2_hmac
-from os import getenv
 from typing import Any, NotRequired, TypedDict
 
 from .contract import REST_OF_DISK_KEYWORD, Config, DesktopEnvEnum, DriversModeEnum, ShellEnum, convert_size_to_bytes
-from .probe import DISK_SENTINEL, detect_gpus, disk_usable_space, is_boot_efi, wifi_interface
+from .probe import DISK_SENTINEL, detect_gpus, disk_usable_space, env_var, is_boot_efi, wifi_interface
 
 # Partition and filesystem related constants
 _FIRST_PARTITION_START_MIB = 1
@@ -551,10 +550,15 @@ class Plan:
 
         wifi = self._config.network.wifi
         if wifi.enabled:
-            # `WifiConfig.check_ssid` rejects an enabled config without SSID; reaching this is a keystone bug.
+            # `WifiConfig` rejects an enabled config without SSID or passphrase; reaching either is a keystone bug.
             if wifi.ssid is None:
                 raise ValueError("WiFi is enabled but no SSID is set; contract validation should have rejected it")
-            wifi_passphrase = getenv(wifi.passphrase_env_var, "")
+            wifi_passphrase = env_var(wifi.passphrase_env_var)
+            if wifi_passphrase is None:
+                raise ValueError(
+                    f"WiFi is enabled but '{wifi.passphrase_env_var}' is unset; contract validation should have "
+                    "rejected it"
+                )
             plan["wifi_psk"] = _derive_wifi_psk(wifi.ssid, wifi_passphrase)
             plan["wifi_iface"] = wifi_interface()
 

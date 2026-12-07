@@ -26,7 +26,7 @@ config repo ──► contract (validate) ──► plan (compute) ──► run
 | Module | Responsibility |
 |--------|----------------|
 | `contract.py` | Pydantic models for the config, `Annotated` field types, schema + semantic validation |
-| `probe.py` | Read-only live-system queries (disks, locale, timezone, keymap, GPUs). Never imports the models |
+| `probe.py` | Read-only live-system queries (disks, locale, timezone, keymap, GPUs, pacman, environment variables). The only module that reads the environment. Never imports the models |
 | `plan.py` | Turns a validated config into the concrete variables Ansible needs (partition table, mounts, LVM, LUKS, hooks, packages) |
 | `runner.py` | The **only** module that touches `ansible-runner` |
 | `exceptions.py` | Exceptions carrying structured data and an `exit_code`; they never terminate the process |

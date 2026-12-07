@@ -59,6 +59,22 @@ def disk_setup_done() -> bool:
     return DISK_SENTINEL.exists()
 
 
+def env_var(name: str) -> str | None:
+    """
+    Read an environment variable, treating an empty value as unset.
+
+    The single place keystone reads the environment, so tests mock it like any other live-system state. Values are
+    often secrets (LUKS, Wi-Fi): callers must never log or print them.
+
+    Args:
+        name: Name of the environment variable.
+
+    Returns:
+        The value, or None if the variable is unset or empty.
+    """
+    return os.environ.get(name) or None
+
+
 def is_boot_efi() -> bool:
     """
     Check whether the system boot in UEFI mode or not.

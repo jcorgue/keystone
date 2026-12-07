@@ -20,7 +20,6 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from enum import StrEnum
-from os import getenv
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -32,6 +31,7 @@ from .probe import (
     detect_gpus,
     disk_exists,
     disk_usable_space,
+    env_var,
     is_legacy_nvidia_gpu,
     keymap_exists,
     locale_exists,
@@ -350,7 +350,7 @@ def _require_env_var(name: str, feature: str) -> None:
     Raises:
         ValueError: If the variable is unset or empty.
     """
-    if not getenv(name):
+    if env_var(name) is None:
         raise ValueError(
             f"You must set the environment variable '{name}' to enable {feature}. "
             f"E.g: `{name}=<secret> keystone install`"
