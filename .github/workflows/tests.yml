@@ -96,10 +96,47 @@ jobs:
       - name: Run tests
         run: poetry run pytest
 
-      - name: Publish the coverage report
-        if: ${{ !cancelled() && hashFiles('.coverage') != '' }}
-        run: |
-          {
-            echo "### Coverage (Python ${{ matrix.python-version }})"
-            poetry run coverage report --format=markdown
-          } >> "${GITHUB_STEP_SUMMARY}"
+      # The code under test is the same on every version, so one data file is enough for the report
+      - name: Upload the coverage data
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-data
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Kept apart from the test matrix so only this job gets write access. It posts the coverage comment on PRs
+  # and, on pushes to main, stores the badge data in the `python-coverage-comment-action-data` branch.
+  coverage:
+    name: Coverage report
+    needs: test
+    # Workflow tokens of PRs from forks are read-only: they could neither comment nor push the data
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write  # Push the badge data branch
+      pull-requests: write  # Post and update the coverage comment
+
+    steps:
+      # The action reads the sources to report and annotate the missing lines
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the coverage data
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-data
+
+      - name: Report coverage
+        uses: py-cov-action/python-coverage-comment-action@v4.7
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+          MINIMUM_GREEN: 90  # Same as --cov-fail-under in pyproject.toml
+          MINIMUM_ORANGE: 80
+          ANNOTATE_MISSING_LINES: true
