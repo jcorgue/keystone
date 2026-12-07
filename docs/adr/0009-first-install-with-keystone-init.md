@@ -1,0 +1,49 @@
+# ADR-0009: First install without a repo: `keystone init` on the ISO
+
+Date: 2026-12-07
+
+## Status
+
+Accepted
+
+## Context
+
+ADR-0002 makes a config repo mandatory. A user who installs keystone for the first time has no repo yet, and
+writing one by hand from the live ISO is tedious and error-prone: two YAML files from scratch, disk names to look
+up, a SHA-512 password hash to generate. Requiring another machine to prepare the repo beforehand is a barrier for
+exactly the users trying keystone for the first time.
+
+NixOS solves this by generating the config on the machine being installed: `nixos-generate-config` writes a
+hardware config from what it detects plus a template, the user adjusts a few lines and runs `nixos-install`. The
+config is put under git afterwards. Installs from an existing repo (`nixos-install --flake ...`) come later, for
+new machines and reinstalls.
+
+## Decision
+
+The first install generates the repo on the ISO; publishing it to a remote comes later.
+
+```bash
+keystone init ./config --host laptop       # keystone.yml + hosts/laptop/{install,system}.yml, git init
+keystone install --host laptop ./config    # a local path, or an https:// URL for an existing repo
+```
+
+- `keystone init` prefills everything `probe.py` can detect (disk, boot mode, GPU, Wi-Fi interface, the ISO's
+  keymap and timezone) and asks only what can't be detected: user name, password (hashed by keystone), hostname
+  and whether to encrypt. The output validates with the same models as `keystone validate`, so it can be installed
+  without editing.
+- When `install` is given a local path, it copies the repo to the target as the user's working copy,
+  `~/keystone-config` by default, owned by the user and with an initial commit. `/etc/keystone/machine.yml`
+  points to that path, and the read-only mirror is cloned from it (ADR-0008).
+- Later, the user adds a remote, pushes, and may point `machine.yml` to the URL. Other machines and reinstalls
+  install from the URL, as ADR-0002 describes.
+
+## Consequences
+
+- No second machine is needed: the whole first install happens on the ISO.
+- `keystone init` (#55) is part of the first milestone, not a later convenience.
+- The repo is still the single source of truth from the first install on; it just starts local.
+- Password hashing can't rely on Python's `crypt` module, removed in 3.13: `openssl passwd -6` (present on the
+  ISO) or a library.
+- Rules out: editing the config by hand on the ISO as the primary flow, requiring a prepared repo for the first
+  install, and installing over SSH from another machine as the primary flow. The latter fits Ansible well and
+  can be added later as an option, like `nixos-anywhere`.
