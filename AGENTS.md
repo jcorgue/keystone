@@ -41,7 +41,13 @@ poetry run ansible-lint keystone/ansible
 poetry run keystone validate --config-file <file> # CLI from the dev venv
 
 ./sandbox.sh --from cd --uefi               # boot the test VM from the ISO (also --bios, --reset-disk)
-# inside the VM: mount the repo via 9p and run bootstrap.sh, see .mounting-command.sh
+# Inside the VM: mount this checkout (shared read-only by sandbox.sh over 9p) so bootstrap.sh installs
+# your working tree instead of downloading main. config.yml is git-ignored: create it from config.yml.example.
+export KEYSTONE_SOURCE=/media/keystone \
+    && mkdir -p "$KEYSTONE_SOURCE" \
+    && mount -t 9p -o trans=virtio,version=9p2000.L,ro keystone "$KEYSTONE_SOURCE" \
+    && "$KEYSTONE_SOURCE/bootstrap.sh" \
+    && cp "$KEYSTONE_SOURCE/config.yml" .
 ```
 
 ## Definition of done
