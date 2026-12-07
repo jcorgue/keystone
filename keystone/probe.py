@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 """
 Live-system probing functions used for semantic config validation.
 """

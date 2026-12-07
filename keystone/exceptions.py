@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 """
 Custom exception classes used across the project.
 """

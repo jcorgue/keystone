@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 """
 Thin wrapper around ansible-runner, wiring it to the Ansible content bundled inside
 this package `keystone.ansible`.

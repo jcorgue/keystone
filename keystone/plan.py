@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 """
 Parsing of the user input into serialized data that Ansible can understand.
 
