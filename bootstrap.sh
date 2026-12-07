@@ -192,7 +192,7 @@ main() {
     check_ram
     check_if_installed
 
-    echo "info: Prechecks sucessfully passed. Proceeding with the installation..."
+    echo "info: Prechecks successfully passed. Proceeding with the installation..."
 
     # Expand tmpfs, fetch project and install it
     expand_tmpfs
@@ -203,11 +203,12 @@ main() {
 
     cat <<EOF
 
-success: Installation completed. Available commands:
+success: keystone is installed. Available commands:
 
-  keystone tui                  Interactive wizard
-  keystone validate <file>      Check a config file without installing
-  keystone install <file>       Run the installation
+  keystone validate [--config-file <file>]    Check a config file without installing
+  keystone install [--config-file <file>]     Run the installation
+
+Both read ./config.yml unless --config-file is given.
 
 You can run any command with the --help flag for more information.
 
