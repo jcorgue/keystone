@@ -471,21 +471,62 @@ def test_detect_gpus(fake_run):
     """
     calls = fake_run(stdout=LSPCI_OUTPUT.read_text())
 
-    assert probe.detect_gpus() == [("intel", ""), ("nvidia", "TU104")]
-    assert calls[0]["cmd"] == ["lspci", "-mm", "-d", "::0300"]
+    assert probe.detect_gpus() == [("intel", ""), ("nvidia", "TU117")]
+    assert calls[0]["cmd"] == ["lspci", "-mm", "-nn"]
+
+
+@pytest.mark.parametrize(
+    "pci_class",
+    ["VGA compatible controller [0300]", "3D controller [0302]", "Display controller [0380]"],
+)
+def test_detect_gpus_display_classes(fake_run, pci_class):
+    """
+    Test that every display controller subclass counts as a GPU, including the 3D controllers of Optimus laptops.
+    """
+    fake_run(stdout=f'01:00.0 "{pci_class}" "NVIDIA Corporation [10de]" "GA107M [GeForce RTX 3050 Mobile] [25a2]"\n')
+    assert probe.detect_gpus() == [("nvidia", "GA107")]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '00:00.0 "Host bridge [0600]" "Intel Corporation [8086]" "Host Bridge [5914]"',
+        '01:00.1 "Audio device [0403]" "NVIDIA Corporation [10de]" "TU104 HD Audio Controller [10f8]"',
+        "malformed line",
+    ],
+)
+def test_detect_gpus_ignores_other_devices(fake_run, line):
+    """
+    Test that devices outside the display class, even from a GPU vendor, and unparseable lines are ignored.
+    """
+    fake_run(stdout=f"{line}\n")
+    assert probe.detect_gpus() == []
+
+
+def test_detect_gpus_chip_only_from_device_name(fake_run):
+    """
+    Test that the chip is read from the device name, not from the subsystem fields.
+    """
+    fake_run(
+        stdout=(
+            '01:00.0 "VGA compatible controller [0300]" "NVIDIA Corporation [10de]" "Device [2c02]" '
+            '-ra1 "Gigabyte [1458]" "GA102 OC [4144]"\n'
+        )
+    )
+    assert probe.detect_gpus() == [("nvidia", "")]
 
 
 @pytest.mark.parametrize(
     "line, expected",
     [
-        ('"VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Navi 21"', [("amd", "")]),
-        ('"VGA compatible controller" "Red Hat, Inc." "Virtio 1.0 GPU"', [("qemu", "")]),
+        ('"VGA compatible controller [0300]" "Advanced Micro Devices, Inc. [AMD/ATI]" "Navi 21"', [("amd", "")]),
+        ('"VGA compatible controller [0300]" "Red Hat, Inc." "Virtio 1.0 GPU"', [("qemu", "")]),
         (
-            '"VGA compatible controller" "InnoTek Systemberatung GmbH" "VirtualBox Graphics Adapter"',
+            '"VGA compatible controller [0300]" "InnoTek Systemberatung GmbH" "VirtualBox Graphics Adapter"',
             [("virtualbox", "")],
         ),
-        ('"VGA compatible controller" "VMware" "SVGA II Adapter"', [("vmware", "")]),
-        ('"VGA compatible controller" "Matrox Electronics Systems Ltd." "MGA G200e"', []),
+        ('"VGA compatible controller [0300]" "VMware" "SVGA II Adapter"', [("vmware", "")]),
+        ('"VGA compatible controller [0300]" "Matrox Electronics Systems Ltd." "MGA G200e"', []),
     ],
 )
 def test_detect_gpus_vendors(fake_run, line, expected):
@@ -505,6 +546,8 @@ def test_detect_gpus_vendors(fake_run, line, expected):
         ("GB202 [GeForce RTX 5090]", "GB202"),
         ("GP104 [GeForce GTX 1080]", "GP104"),
         ("gm204 [GeForce GTX 980]", "GM204"),
+        ("TU117M [GeForce GTX 1650 Mobile / Max-Q]", "TU117"),
+        ("GP107M [GeForce GTX 1050 Mobile]", "GP107"),
         ("[GeForce]", ""),
     ],
 )
@@ -512,7 +555,7 @@ def test_detect_gpus_nvidia_chip(fake_run, model, chip):
     """
     Test that the NVIDIA chip code is extracted and upper-cased, or left empty when absent.
     """
-    fake_run(stdout=f'01:00.0 "VGA compatible controller" "NVIDIA Corporation" "{model}"\n')
+    fake_run(stdout=f'01:00.0 "VGA compatible controller [0300]" "NVIDIA Corporation" "{model}"\n')
     assert probe.detect_gpus() == [("nvidia", chip)]
 
 
@@ -521,7 +564,10 @@ def test_detect_gpus_deduplicates_vendors(fake_run):
     Test that two GPUs from the same vendor are reported once, with the first one's chip.
     """
     fake_run(
-        stdout='01:00.0 "VGA" "NVIDIA Corporation" "TU104"\n02:00.0 "VGA" "NVIDIA Corporation" "GA102"\n',
+        stdout=(
+            '01:00.0 "VGA compatible controller [0300]" "NVIDIA Corporation" "TU104"\n'
+            '02:00.0 "VGA compatible controller [0300]" "NVIDIA Corporation" "GA102"\n'
+        ),
     )
     assert probe.detect_gpus() == [("nvidia", "TU104")]
 

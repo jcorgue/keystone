@@ -9,6 +9,7 @@ Live-system probing functions used for semantic config validation.
 import json
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -38,6 +39,8 @@ _SIGNATURE_TO_VENDOR = [
     ("vmware", "vmware"),
 ]
 """Tuple association between `lscpi` output signature with GPU vendor."""
+_DISPLAY_CLASS = re.compile(r"\[03[0-9a-f]{2}\]$")
+"""PCI class 03 (display controller) as printed by `lspci -nn`: VGA (0300), 3D (0302, e.g. Optimus), other (0380)."""
 
 _NVIDIA_LEGACY_FAMILIES = frozenset({"GV", "GP", "GM", "GK", "GF", "GT"})
 """List of Nvidia chips considered legacy (Volta through Tesla)."""
@@ -266,13 +269,13 @@ def detect_gpus() -> list[tuple[str, str]]:
         Empty list if no GPU detected.
     """
     try:
-        result = subprocess.run(["lspci", "-mm", "-d", "::0300"], capture_output=True, text=True, check=True)
+        result = subprocess.run(["lspci", "-mm", "-nn"], capture_output=True, text=True, check=True)
     except (subprocess.CalledProcessError, FileNotFoundError):
         return []
 
     def _extract_nvidia_chip(line: str) -> str:
-        """Extract the chip from lspci output e.g. 'TU104', 'GM204'."""
-        chips_pattern = r"\b(G[A-Z]\d+|T[A-Z]\d+|AD\d+|GB\d+)\b"
+        """Extract the chip from lspci output e.g. 'TU104', 'GM204', or 'TU117' from the mobile 'TU117M'."""
+        chips_pattern = r"\b(G[A-Z]\d+|T[A-Z]\d+|AD\d+|GB\d+)M?\b"
         match = re.search(chips_pattern, line, re.IGNORECASE)
         chip = match.group(1).upper() if match else ""  # Extract the two first chip letters ('AD', 'GV, etc.)
         return chip
@@ -281,9 +284,12 @@ def detect_gpus() -> list[tuple[str, str]]:
     seen = set()
 
     for line in result.stdout.splitlines():
+        fields = shlex.split(line)  # slot, class, vendor, device, then revision and subsystem
+        if len(fields) < 4 or not _DISPLAY_CLASS.search(fields[1]):
+            continue
         for signature, vendor in _SIGNATURE_TO_VENDOR:
             if signature in line.lower() and vendor not in seen:
-                chip = _extract_nvidia_chip(line) if vendor == "nvidia" else ""
+                chip = _extract_nvidia_chip(fields[3]) if vendor == "nvidia" else ""
                 vendors.append((vendor, chip))
                 seen.add(vendor)
 

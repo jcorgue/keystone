@@ -1,2 +1,4 @@
-00:02.0 "VGA compatible controller" "Intel Corporation" "UHD Graphics 620" -r07 "Lenovo" "Device 2258"
-01:00.0 "VGA compatible controller" "NVIDIA Corporation" "TU104 [GeForce RTX 2080 Rev. A]" -ra1 "ASUSTeK Computer Inc." "Device 8667"
+00:00.0 "Host bridge [0600]" "Intel Corporation [8086]" "Xeon E3-1200 v6/7th Gen Core Processor Host Bridge/DRAM Registers [5914]" -r08 "Lenovo [17aa]" "Device [2258]"
+00:02.0 "VGA compatible controller [0300]" "Intel Corporation [8086]" "UHD Graphics 620 [5917]" -r07 "Lenovo [17aa]" "Device [2258]"
+00:1f.3 "Audio device [0403]" "Intel Corporation [8086]" "Sunrise Point-LP HD Audio [9d71]" -r21 "Lenovo [17aa]" "Device [2258]"
+01:00.0 "3D controller [0302]" "NVIDIA Corporation [10de]" "TU117M [GeForce GTX 1650 Mobile / Max-Q] [1f91]" -ra1 "Lenovo [17aa]" "Device [2258]"
