@@ -93,18 +93,18 @@ repos:
         files: ^(pyproject\.toml|poetry\.lock)$
         pass_filenames: false
 
-      # Enable once the test suite exists (#26)
-      # - id: pytest-unit
-      #   name: Run unit tests
-      #   entry: poetry run pytest tests/unit/
-      #   language: system
-      #   types: [python]
-      #   pass_filenames: false
+      # Coverage options and the 90% threshold come from pyproject.toml ([tool.pytest.ini_options] addopts)
+      - id: pytest-unit
+        name: Run unit tests
+        entry: poetry run pytest tests/unit/
+        language: system
+        types: [python]
+        pass_filenames: false
 
-      # - id: pytest-full
-      #   name: Run full test suite
-      #   entry: poetry run pytest tests/
-      #   language: system
-      #   types: [python]
-      #   pass_filenames: false
-      #   stages: [pre-push]
+      - id: pytest-full
+        name: Run full test suite
+        entry: poetry run pytest tests/
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-push]
