@@ -1,0 +1,74 @@
+"""
+Builders for raw config data, as `yaml.safe_load` would return it.
+
+Each call returns a fresh dict, so tests can mutate it freely.
+"""
+
+from typing import Any
+
+from .constants import DISK, PASSWORD_HASH, ROOT_PASSWORD_HASH, SSH_KEY, WIFI_SSID
+
+
+def minimal_config_data() -> dict[str, Any]:
+    """
+    Smallest valid config: only the required keys, everything else falls back to its default.
+    """
+    return {
+        "disks": {
+            "disk": DISK,
+            "partitions": {"boot": "512 MiB", "root": "40 GiB"},
+        },
+        "network": {},
+        "system": {"user": {"name": "tester", "password": PASSWORD_HASH}},
+    }
+
+
+def full_config_data() -> dict[str, Any]:
+    """
+    Config that sets every key, enabling every optional feature.
+    """
+    return {
+        "disks": {
+            "disk": DISK,
+            "layout": "lvm",
+            "partitions": {
+                "boot": "1 GiB",
+                "swap": "4 GiB",
+                "root": "40 GiB",
+                "var": "10 GiB",
+                "home": "100%FREE",
+            },
+            "encryption": {"enabled": True},
+            "lvm_config": {
+                "vg_name": "vg-main",
+                "lv_root_name": "root",
+                "lv_home_name": "home",
+                "lv_var_name": "var",
+            },
+        },
+        "network": {
+            "hostname": "box",
+            "domain": "example.com",
+            "default_if_names": True,
+            "wifi": {"enabled": True, "ssid": WIFI_SSID},
+        },
+        "system": {
+            "user": {"name": "tester", "password": PASSWORD_HASH, "root_password": ROOT_PASSWORD_HASH, "shell": "zsh"},
+            "locale": "es_ES.UTF-8",
+            "time_region": "Europe/Madrid",
+            "keymap": "es",
+        },
+        "security": {
+            "ssh": {"enabled": True, "ssh_key": SSH_KEY, "ssh_port": 2222, "permit_root_login": "prohibit-password"},
+        },
+        "packages": {
+            "video_drivers": {"mode": "manual", "packages": ["mesa"]},
+            "desktop_env": "kde",
+            "install_paru": False,
+            "extra": ["neovim", "base-devel"],
+        },
+        "extras": {
+            "dotfiles_repo": "https://github.com/example/dotfiles",
+            "post_install_script": "https://example.com/post.sh",
+        },
+    }

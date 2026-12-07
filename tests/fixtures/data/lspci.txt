@@ -1,0 +1,2 @@
+00:02.0 "VGA compatible controller" "Intel Corporation" "UHD Graphics 620" -r07 "Lenovo" "Device 2258"
+01:00.0 "VGA compatible controller" "NVIDIA Corporation" "TU104 [GeForce RTX 2080 Rev. A]" -ra1 "ASUSTeK Computer Inc." "Device 8667"

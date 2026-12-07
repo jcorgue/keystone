@@ -1,0 +1,20 @@
+{
+   "blockdevices": [
+      {
+         "path": "/dev/loop0",
+         "size": 838537216
+      },{
+         "path": "/dev/vda",
+         "size": 107374182400,
+         "children": [
+            {
+               "path": "/dev/vda1",
+               "size": 536870912
+            }
+         ]
+      },{
+         "path": "/dev/sr0",
+         "size": null
+      }
+   ]
+}

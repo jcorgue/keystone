@@ -1,0 +1,7 @@
+phy#0
+	Interface wlan0
+		ifindex 3
+		wdev 0x1
+		addr 52:54:00:12:34:56
+		type managed
+		txpower 22.00 dBm

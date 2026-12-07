@@ -1,0 +1,20 @@
+{
+   "blockdevices": [
+      {
+         "name": "loop0",
+         "path": "/dev/loop0"
+      },{
+         "name": "vda",
+         "path": "/dev/vda",
+         "children": [
+            {
+               "name": "vda1",
+               "path": "/dev/vda1"
+            }
+         ]
+      },{
+         "name": "nvme0n1",
+         "path": "/dev/nvme0n1"
+      }
+   ]
+}

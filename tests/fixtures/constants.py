@@ -1,0 +1,47 @@
+"""
+Constants used in the tests.
+"""
+
+from pathlib import Path
+
+# ----------------------
+# Paths
+# ----------------------
+
+_ROOT = Path(__file__).parent.resolve() / "data"
+
+LSBLK_OUTPUT = _ROOT / "lsblk.json"
+LSBLK_SIZES_OUTPUT = _ROOT / "lsblk_sizes.json"
+LSPCI_OUTPUT = _ROOT / "lspci.txt"
+IW_DEV_OUTPUT = _ROOT / "iw_dev.txt"
+LOCALE_GEN = _ROOT / "locale.gen"
+VALID_CONFIG_FILE = _ROOT / "valid_config.yml"
+
+# ----------------------
+# Sizes
+# ----------------------
+
+MIB = 1024**2
+GIB = 1024**3
+
+DISK_USABLE_BYTES = 100 * GIB
+"""Usable space the fake disk reports, after all reserves."""
+
+# ----------------------
+# Values
+# ----------------------
+
+DISK = "/dev/vda"
+NVME_DISK = "/dev/nvme0n1"
+
+PASSWORD_HASH = "$6$dummysalt$Gq0vF0zQ2pV3l5yXq1o8pT0b9m7c6n5x4z3w2v1u0t9s8r7q6p5o4n3m2l1k0j9i8h7g6f5e4d3c2b1a0"
+ROOT_PASSWORD_HASH = "$6$rootsalt$Zz9yY8xX7wW6vV5uU4tT3sS2rR1qQ0pP9oO8nN7mM6lL5kK4jJ3iI2hH1gG0fF9eE8dD7cC6bB5aA4"
+
+SSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDummyKeyForTestsOnly0123456789abcdefghijk user@host"
+
+LUKS_ENV_VAR = "KEYSTONE_LUKS_PASSPHRASE"
+LUKS_PASSPHRASE = "dummy-luks-passphrase"
+WIFI_ENV_VAR = "KEYSTONE_WIFI_PSK"
+WIFI_PASSPHRASE = "dummy-wifi-passphrase"
+WIFI_SSID = "home-network"
+WIFI_IFACE = "wlan0"

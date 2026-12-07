@@ -42,6 +42,19 @@ pytest = "^8.4"
 pytest-cov = "^7.1"
 ansible-lint = "^26.6.0"
 
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-ra -q --tb=short --strict-markers --cov=keystone --cov-branch --cov-report=term-missing --import-mode=importlib"
+testpaths = ["tests"]
+pythonpath = "."
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+
+[tool.coverage.run]
+source = ["keystone"]
+omit = ["keystone/ansible/*"]
+
 [tool.ruff]
 target-version = "py312"
 line-length = 120

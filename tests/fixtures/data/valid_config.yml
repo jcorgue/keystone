@@ -1,0 +1,17 @@
+# Valid config used by load_config_file tests
+disks:
+  disk: /dev/vda
+  layout: standard
+  partitions:
+    boot: 512 MiB
+    swap: 4 GiB
+    root: 40 GiB
+    home: 100%FREE
+
+network:
+  hostname: keystone
+
+system:
+  user:
+    name: tester
+    password: "$6$dummysalt$Gq0vF0zQ2pV3l5yXq1o8pT0b9m7c6n5x4z3w2v1u0t9s8r7q6p5o4n3m2l1k0j9i8h7g6f5e4d3c2b1a0"
