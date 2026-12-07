@@ -47,18 +47,20 @@ repos:
 
   - repo: local
     hooks:
-      # Matches AGENTS.md § Commits: subject at most 50 characters, including the type prefix
+      # Matches AGENTS.md § Commits: subject at most 50 characters, including the type prefix.
+      # The subject is the first line that is neither blank nor a comment: commit-msg hooks see the message
+      # before git strips comments, e.g. those of a commit.template.
       - id: commit-subject-length
         name: Limit commit subject to 50 characters
         language: pygrep
-        entry: '\A[^\n]{51,}'
+        entry: '\A(?:[ \t]*\n|#[^\n]*\n)*[^#\n][^\n]{50,}'
         args: [--multiline]
         stages: [commit-msg]
 
       - id: commit-subject-capitalized
         name: Capitalize commit subject
         language: pygrep
-        entry: '\A[a-z]+(\([^)]*\))?!?: [a-z]'
+        entry: '\A(?:[ \t]*\n|#[^\n]*\n)*[a-z]+(\([^)]*\))?!?: [a-z]'
         args: [--multiline]
         stages: [commit-msg]
 
