@@ -74,16 +74,21 @@ Config.model_validate(data, context={"schema_only": True})  # schema only: CI, n
 No context means **full** validation. Semantic checks live on the model that owns the data and call `probe.py`.
 Every check that depends on the running machine — including environment variables — must honour `schema_only`.
 
-### Versioning **(target)**
+### Versioning
 
 A config repo declares two requirements in its manifest, `<repo>/keystone.yml` (ADR-0002, ADR-0006), and keystone
-refuses a repo that doesn't meet them:
+refuses a repo that doesn't meet them. `RepoManifest` validates the format and `check_manifest` the requirements,
+keystone version first; loading the manifest from a repo comes with the repo loader **(target, #31)**.
 
 ```yaml
-schema_version: 1   # format the repo is written in
-keystone: ">=0.3"   # PEP 440 specifier: keystone versions whose features and behaviour the repo relies on
+schema_version: 1        # format the repo is written in
+keystone: ">=0.3,<0.4"   # PEP 440 specifier: keystone versions whose features and behaviour the repo relies on
 ```
 
+- **`keystone`** accepts any non-empty PEP 440 specifier, but should be a range: keystone is updated with the
+  system (AUR), and an exact version (`==0.3.2`) would refuse the repo after every update. Before 1.0 a minor
+  release may change behaviour, so the range stops at the next minor (`>=0.3,<0.4`); after 1.0, at the next major.
+  `keystone --version` shows the installed version and the config schema it writes.
 - **`schema_version`** is an integer that changes only on a **breaking** change to the format: a renamed or
   removed field, or a field whose type or meaning changes, so that a valid repo stops being valid or means
   something else. Additions are not breaking: a new optional field (or one with a default) keeps the schema
