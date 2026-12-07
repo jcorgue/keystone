@@ -35,6 +35,7 @@ milestone) before assuming a feature exists or building on legacy code.
 
 ```bash
 poetry install                              # dev environment
+poetry run pre-commit install               # git hooks: lint, format, commit message checks
 poetry run ruff check --fix . && poetry run ruff format .
 poetry run pytest                           # unit tests (no real hardware needed)
 poetry run ansible-lint keystone/ansible
