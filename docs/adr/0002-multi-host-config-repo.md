@@ -1,6 +1,7 @@
 # ADR-0002: The config lives in a user-owned git repository, multi-host
 
-Date: 2026-12-05, updated 2026-12-06 (repo location and host selection moved to ADR-0008)
+Date: 2026-12-05, updated 2026-12-06 (repo location and host selection moved to ADR-0008), 2026-12-08 (GitOps
+as the reason the repo must be git)
 
 ## Status
 
@@ -13,6 +14,12 @@ previous design read a single ad-hoc `config.yml`. Many users own more than one 
 layout later would break every user's repo.
 
 ## Decision
+
+keystone follows GitOps: the config repository is a **git** repository and the single source of truth. Every
+change to a machine is a commit, and a machine only ever reflects one commit of the branch it follows, never
+uncommitted edits. That is what makes every change reviewable, every system traceable to a commit, and a rollback
+a `git revert`. keystone therefore refuses a directory that isn't a git repository, and `install` refuses
+uncommitted changes (ADR-0009); `apply` gets the same guarantee from the mirror (ADR-0008).
 
 A config repository is mandatory; an ad-hoc local file is not the primary flow. The repository layout supports
 several hosts from day one, even if a user only has one:
