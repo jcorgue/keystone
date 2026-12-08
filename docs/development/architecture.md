@@ -72,10 +72,10 @@ host's two specs. The host must be one of the directories listed under `hosts/`,
 ### Templates and `keystone init`
 
 The documented repo format lives only in [keystone/templates/](../../keystone/templates): the manifest and a host's
-`install.yml` and `system.yml`, every field with its comment. `keystone init [path] --host <h>` fills them in
+`install.yml` and `system.yml`, every field with its comment. `keystone init [path] [--host <h>]` fills them in
 (`scaffold.py`, `string.Template`; every value is written as a YAML scalar, so `no` or `1234` stay strings):
 
-- **Asks** user, password (twice, hidden), hostname (default `--host`), disk, timezone and keymap; each answer is
+- **Asks** user, password (twice, hidden), hostname (default `--host`; without it, the host is named after the answer), disk, timezone and keymap; each answer is
   checked with the contract's types or probes as it is given, and asked again with the reason. The disk is always
   picked from a numbered list, even if there is only one, because install erases it.
 - **Detects** the disks, the current timezone and keymap (offered as defaults; on the ISO `loadkeys` leaves no
