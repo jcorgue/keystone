@@ -7,11 +7,13 @@ Two lifecycles (see [ADR-0001](docs/adr/0001-two-lifecycles.md)):
 
 | Command | Runs on | What it does |
 |---------|---------|--------------|
+| `keystone init --host <h> [path]` | Arch live ISO or anywhere | Generate a committed config repo from the templates, asking only what can't be detected |
 | `keystone install --host <h> <repo>` | Arch live ISO, once | Partition disks, pacstrap, apply the system config in a chroot, record state |
 | `keystone apply` | The installed system, repeatedly | Sync the repo mirror, refuse install-time changes, show a plan, converge the system |
 | `keystone validate <repo>` | Anywhere | Schema (+ live-system) validation, no changes |
 
-keystone is **one Python package**. The Ansible content in `keystone/ansible/` is package data, versioned with the
+keystone is **one Python package**. The Ansible content in `keystone/ansible/` and the config repo templates in
+`keystone/templates/` (the only source of the documented repo format) are package data, versioned with the
 Python code. Python decides *what* to do (validate, plan, diff); Ansible does it.
 
 **Status:** in transition from a one-shot installer to the install/apply model. Some code still reflects the old
@@ -41,24 +43,23 @@ poetry run pre-commit install               # git hooks: lint, format, tests, co
 poetry run ruff check --fix . && poetry run ruff format .
 poetry run pytest                           # unit tests, fails under 90% coverage (no real hardware)
 poetry run ansible-lint keystone/ansible
-poetry run keystone validate --schema-only --host example examples/keystone-config  # CLI from the dev venv
+poetry run keystone validate --schema-only --host test tests/fixtures/data/repo  # CLI from the dev venv
 
 ./sandbox.sh --from cd --uefi               # boot the test VM from the ISO (also --bios, --reset-disk)
 ```
 
 ```bash
 # Inside the VM: mount this checkout (shared read-only by sandbox.sh over 9p) so bootstrap.sh installs
-# your working tree instead of downloading main. Then copy the example repo, adapt hosts/example to the VM
-# and commit it: install only accepts committed config.
+# your working tree instead of downloading main. Then generate a repo for the VM (it asks a few questions and
+# commits it) and install it.
 export KEYSTONE_SOURCE=/media/keystone \
     && mkdir -p "$KEYSTONE_SOURCE" \
     && mount -t 9p -o trans=virtio,version=9p2000.L,ro keystone "$KEYSTONE_SOURCE" \
     && "$KEYSTONE_SOURCE/bootstrap.sh" \
-    && cp -r "$KEYSTONE_SOURCE/examples/keystone-config" ~/keystone-config \
-    && git -C ~/keystone-config init -q
-# Edit ~/keystone-config/hosts/example/*.yml, then:
-git -C ~/keystone-config add . && git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -qm Config
-keystone install --host example ~/keystone-config
+    && keystone init --host vm ~/keystone-config \
+    && keystone install --host vm ~/keystone-config
+# To change it first: edit ~/keystone-config/hosts/vm/*.yml and commit (install only accepts committed config):
+git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -qam Config
 ```
 
 ## Definition of done

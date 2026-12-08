@@ -21,7 +21,7 @@ unchanged.
 
 ## Structure
 
-- Dependency direction is `cli → plan → contract → probe`, plus `cli → repo`. `probe.py` and `repo.py` must never
+- Dependency direction is `cli → plan → contract → probe`, plus `cli → repo` and `cli → scaffold → contract, repo`. `probe.py` and `repo.py` must never
   import the models. Every git call lives in `repo.py`.
 - Don't over-modularize. A helper used in one place lives next to its caller. A new module needs more than one
   consumer or a clearly separate responsibility.

@@ -28,13 +28,14 @@ config repo ──► contract (validate) ──► plan (compute) ──► run
 | `contract.py` | Pydantic models for the config, `Annotated` field types, schema + semantic validation |
 | `probe.py` | Read-only live-system queries (disks, locale, timezone, keymap, GPUs, pacman, environment variables). The only module that reads the environment. Never imports the models |
 | `repo.py` | Where the config repo comes from: local working tree or a temporary clone at a ref, and the committed-config check. The only module that runs git (it passes the environment through to git, but reads nothing from it) |
+| `scaffold.py` | Renders the templates in `templates/` into a new config repo and commits it (`keystone init`); hashes the password |
 | `plan.py` | Turns a validated config into the concrete variables Ansible needs (partition table, mounts, LVM, LUKS, hooks, packages) |
 | `runner.py` | The **only** module that touches `ansible-runner` |
 | `exceptions.py` | Exceptions carrying structured data and an `exit_code`; they never terminate the process |
 | `cli/` | Typer app, one module per subcommand; renders exceptions; owns process exit |
 
-Dependencies run one way: `cli → plan → contract → probe`, plus `cli → repo`. `probe` and `repo` import nothing
-from keystone except `exceptions`.
+Dependencies run one way: `cli → plan → contract → probe`, plus `cli → repo` and `cli → scaffold → contract, repo`.
+`probe` and `repo` import nothing from keystone except `exceptions`.
 
 ---
 
@@ -66,8 +67,30 @@ of the former single `config.yml`, so the roles read the same variables.
 `load_host(repo, host)` is the only entry point the commands use. It loads and checks the manifest first, so a
 repo written for another keystone fails on its requirements, not on a confusing schema error. Then it loads the
 host's two specs. The host must be one of the directories listed under `hosts/`, never a path joined blindly, so
-`--host ../x` can't escape the repo. [examples/keystone-config](../../examples/keystone-config) is a documented
-example repo; CI validates it with `--schema-only`.
+`--host ../x` can't escape the repo.
+
+### Templates and `keystone init`
+
+The documented repo format lives only in [keystone/templates/](../../keystone/templates): the manifest and a host's
+`install.yml` and `system.yml`, every field with its comment. `keystone init [path] --host <h>` fills them in
+(`scaffold.py`, `string.Template`; every value is written as a YAML scalar, so `no` or `1234` stay strings):
+
+- **Asks** user, password (twice, hidden), hostname (default `--host`), disk, timezone and keymap; each answer is
+  checked with the contract's types or probes as it is given, and asked again with the reason. The disk is always
+  picked from a numbered list, even if there is only one, because install erases it.
+- **Detects** the disks, the current timezone and keymap (offered as defaults; on the ISO `loadkeys` leaves no
+  trace, so the keymap default is `us`) and whether keystone can pick the GPU drivers (`auto`, else `none`).
+- **Fixed defaults**: LVM, boot 512 MiB, swap 8 GiB, root 40 GiB, home `100%FREE`. Encryption and Wi-Fi are off:
+  their secrets only come from environment variables, so the user turns them on by hand and exports the variable
+  before `install`.
+- The password is hashed in-process with passlib (SHA-512 crypt); the plaintext never reaches a file, a command
+  line or another process.
+- The repo is built in a temporary directory next to `path`, loaded back with `load_host(schema_only=True)` (a
+  template can't drift from the models), committed by keystone on `main` (`repo.init_repo`: no user identity,
+  signing or hooks) and only then renamed to `path`. A failure or Ctrl+C leaves nothing behind; a `path` with
+  content is refused before any question.
+- On the live ISO the repo is also validated against the machine; a mismatch (a disk too small for the template)
+  is a warning, since the repo can be edited and committed before `install`.
 
 `repo.checkout(source, ref)` decides which directory `load_host` reads. `install` and `validate` take the same
 `<repo>` and `--ref`:
