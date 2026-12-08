@@ -2,10 +2,11 @@
 Suite of tests for the CLI commands: the root app, `validate` and `install`.
 """
 
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock
 
 import pytest
 import typer
@@ -14,9 +15,9 @@ from typer.testing import CliRunner
 
 from keystone.__version__ import __version__
 from keystone.cli import _version_callback, app
-from keystone.contract import CONFIG_SCHEMA_VERSION, InstallSpec, SystemSpec
+from keystone.contract import CONFIG_SCHEMA_VERSION
 from keystone.exceptions import ConfigFileNotFound
-from tests.fixtures import DISK, VALID_INSTALL_FILE, VALID_SYSTEM_FILE
+from tests.fixtures import DISK, VALID_HOST, VALID_REPO
 
 # ----------------------
 # Fixtures
@@ -32,62 +33,51 @@ def runner() -> CliRunner:
 
 
 @pytest.fixture
-def spec_files(tmp_path) -> tuple[Path, Path]:
-    """
-    Existing `install.yml` and `system.yml` paths. Their content is irrelevant when `load_spec_file` is mocked.
-    """
-    paths = (tmp_path / "install.yml", tmp_path / "system.yml")
-    for path in paths:
-        path.write_text("{}\n")
-    return paths
-
-
-@pytest.fixture
 def install_env(monkeypatch, make_install, make_system, install_data, system_data):
     """
-    Mock everything `install` touches: the ISO and sentinel checks, config loading, the plan and the Ansible run.
+    Mock everything `install` touches: the ISO and sentinel checks, repo loading, the git check, the plan and the
+    Ansible run.
 
-    Defaults describe a first run on the ISO that succeeds. Tests tweak the returned namespace.
+    Defaults describe a first run on the ISO, from a clean repo, that succeeds. Tests tweak the returned namespace.
     """
-    specs = {InstallSpec: make_install(install_data), SystemSpec: make_system(system_data)}
     env = SimpleNamespace(
         is_archiso=MagicMock(return_value=True),
         disk_setup_done=MagicMock(return_value=False),
-        specs=specs,
-        load_spec_file=MagicMock(side_effect=lambda path, model: specs[model]),
+        install_spec=make_install(install_data),
+        system_spec=make_system(system_data),
+        git_uncommitted_paths=MagicMock(return_value=[]),
         plan=MagicMock(),
         run_install=MagicMock(return_value=SimpleNamespace(status="successful", rc=0)),
     )
+    env.load_host = MagicMock(return_value=(env.install_spec, env.system_spec))
     env.Plan = MagicMock(return_value=env.plan)
 
     monkeypatch.setattr("keystone.cli.install.is_archiso", env.is_archiso)
     monkeypatch.setattr("keystone.cli.install.disk_setup_done", env.disk_setup_done)
-    monkeypatch.setattr("keystone.cli.install.load_spec_file", env.load_spec_file)
+    monkeypatch.setattr("keystone.cli.install.load_host", env.load_host)
+    monkeypatch.setattr("keystone.cli.install.git_uncommitted_paths", env.git_uncommitted_paths)
     monkeypatch.setattr("keystone.cli.install.Plan", env.Plan)
     monkeypatch.setattr("keystone.cli.install.run_install", env.run_install)
     return env
 
 
 @pytest.fixture
-def install(runner, spec_files, install_env):
+def install(runner, install_env):
     """
-    Invoke `keystone install` with the given arguments and confirmation input.
+    Invoke `keystone install` on the test repo and host with the given arguments and confirmation input.
     """
-    install_file, system_file = spec_files
 
     def _install(*args: str, confirm: str | None = "y\n"):
-        files = ["--install-file", str(install_file), "--system-file", str(system_file)]
-        return runner.invoke(app, ["install", *files, *args], input=confirm)
+        return runner.invoke(app, ["install", str(VALID_REPO), "--host", VALID_HOST, *args], input=confirm)
 
     return _install
 
 
-def _validate(runner: CliRunner, *args: str, install_file: Path = VALID_INSTALL_FILE) -> Result:
+def _validate(runner: CliRunner, *args: str, repo: Path = VALID_REPO) -> Result:
     """
-    Invoke `keystone validate` on the valid test files, or on another `install.yml`.
+    Invoke `keystone validate` on the test host of the valid test repo, or of another repo.
     """
-    files = ["--install-file", str(install_file), "--system-file", str(VALID_SYSTEM_FILE)]
-    return runner.invoke(app, ["validate", *files, *args])
+    return runner.invoke(app, ["validate", str(repo), "--host", VALID_HOST, *args])
 
 
 # ----------------------
@@ -125,15 +115,14 @@ def test_no_args_shows_help(runner):
 
 
 @pytest.mark.parametrize("command", ["install", "validate"])
-@pytest.mark.parametrize("option", ["--install-file", "--system-file"])
-def test_missing_config_file_rejected_by_cli(runner, tmp_path, command, option):
+def test_missing_host_rejected_by_cli(runner, command):
     """
-    Test that a config file that doesn't exist is rejected before the command runs.
+    Test that `--host` is required: there is no host to fall back to.
     """
-    result = runner.invoke(app, [command, option, str(tmp_path / "missing.yml")])
+    result = runner.invoke(app, [command, str(VALID_REPO)])
 
     assert result.exit_code == 2
-    assert "does not exist" in result.output
+    assert "--host" in result.output
 
 
 # ----------------------
@@ -148,7 +137,7 @@ def test_validate_valid_config(live_system, runner):
     result = _validate(runner)
 
     assert result.exit_code == 0
-    assert "are valid" in result.output
+    assert "is valid" in result.output
     assert "schema only" not in result.output
     live_system.disk_exists.assert_called_once()
 
@@ -161,7 +150,7 @@ def test_validate_schema_only(live_system, runner):
     result = _validate(runner, "--schema-only")
 
     assert result.exit_code == 0
-    assert "are valid - (schema only)" in result.output
+    assert "is valid - (schema only)" in result.output
     live_system.disk_exists.assert_not_called()
 
 
@@ -180,12 +169,33 @@ def test_validate_unparseable_file(live_system, runner, tmp_path):
     """
     Test that a file that isn't valid YAML exits with its own code.
     """
-    path = tmp_path / "install.yml"
-    path.write_text("disks: [unclosed\n")
-    result = _validate(runner, install_file=path)
+    repo = tmp_path / "repo"
+    shutil.copytree(VALID_REPO, repo)
+    (repo / "hosts" / VALID_HOST / "install.yml").write_text("disks: [unclosed\n")
+    result = _validate(runner, repo=repo)
 
     assert result.exit_code == 12
     assert "is not valid YAML" in result.stderr
+
+
+def test_validate_not_a_repo(live_system, runner, tmp_path):
+    """
+    Test that a directory without a manifest exits with the invalid repo code.
+    """
+    result = _validate(runner, repo=tmp_path)
+
+    assert result.exit_code == 13
+    assert "is not a keystone config repo" in result.stderr
+
+
+def test_validate_unknown_host(live_system, runner):
+    """
+    Test that a host that isn't in the repo exits with its own code.
+    """
+    result = runner.invoke(app, ["validate", str(VALID_REPO), "--host", "laptop"])
+
+    assert result.exit_code == 14
+    assert "Host 'laptop' not found" in result.stderr
 
 
 # ----------------------
@@ -200,18 +210,49 @@ def test_install_success(install, install_env):
     result = install()
 
     assert result.exit_code == 0
-    install_env.Plan.assert_called_once_with(install_env.specs[InstallSpec], install_env.specs[SystemSpec])
+    install_env.Plan.assert_called_once_with(install_env.install_spec, install_env.system_spec)
     install_env.run_install.assert_called_once_with(install_env.plan, quiet=False, skip_tags=None, force_wipe=False)
 
 
-def test_install_validates_fully(install, install_env, spec_files):
+def test_install_validates_fully(install, install_env):
     """
     Test that install never uses schema-only validation: the live-system checks protect the disk.
     """
-    install_file, system_file = spec_files
     install()
+    install_env.load_host.assert_called_once_with(VALID_REPO, VALID_HOST)
 
-    assert install_env.load_spec_file.call_args_list == [call(install_file, InstallSpec), call(system_file, SystemSpec)]
+
+def test_install_checks_only_config_paths(install, install_env):
+    """
+    Test that only the manifest and the hosts are required to be committed: other files in the repo don't matter.
+    """
+    install()
+    install_env.git_uncommitted_paths.assert_called_once_with(VALID_REPO, ["keystone.yml", "hosts"])
+
+
+def test_install_uncommitted_changes(install, install_env):
+    """
+    Test that uncommitted config stops the install before the prompt, listing the paths to commit.
+    """
+    install_env.git_uncommitted_paths.return_value = ["hosts/test/system.yml", "hosts/test/notes.txt"]
+    result = install(confirm=None)
+
+    assert result.exit_code == 15
+    assert "hosts/test/system.yml, hosts/test/notes.txt" in result.stderr
+    assert "Are you sure" not in result.output
+    install_env.run_install.assert_not_called()
+
+
+def test_install_repo_not_git(install, install_env):
+    """
+    Test that a repo that isn't a git repository is rejected as invalid, with the reason.
+    """
+    install_env.git_uncommitted_paths.side_effect = RuntimeError("not the root of a git repository")
+    result = install(confirm=None)
+
+    assert result.exit_code == 13
+    assert "can't be checked: not the root of a git repository" in result.stderr
+    install_env.run_install.assert_not_called()
 
 
 def test_install_outside_iso(install, install_env):
@@ -223,7 +264,7 @@ def test_install_outside_iso(install, install_env):
 
     assert result.exit_code == 21
     assert "official Arch Linux live ISO" in result.stderr
-    install_env.load_spec_file.assert_not_called()
+    install_env.load_host.assert_not_called()
     install_env.run_install.assert_not_called()
 
 
@@ -244,11 +285,12 @@ def test_install_invalid_config(install, install_env):
     """
     Test that a config error stops the install before the prompt and the run.
     """
-    install_env.load_spec_file.side_effect = ConfigFileNotFound("gone")
+    install_env.load_host.side_effect = ConfigFileNotFound("gone")
     result = install(confirm=None)
 
     assert result.exit_code == 10
     assert "Are you sure" not in result.output
+    install_env.git_uncommitted_paths.assert_not_called()
     install_env.run_install.assert_not_called()
 
 

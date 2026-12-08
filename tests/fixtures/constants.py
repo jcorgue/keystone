@@ -15,8 +15,12 @@ LSBLK_SIZES_OUTPUT = _ROOT / "lsblk_sizes.json"
 LSPCI_OUTPUT = _ROOT / "lspci.txt"
 IW_DEV_OUTPUT = _ROOT / "iw_dev.txt"
 LOCALE_GEN = _ROOT / "locale.gen"
-VALID_INSTALL_FILE = _ROOT / "valid_install.yml"
-VALID_SYSTEM_FILE = _ROOT / "valid_system.yml"
+VALID_REPO = _ROOT / "repo"
+VALID_HOST = "test"
+VALID_INSTALL_FILE = VALID_REPO / "hosts" / VALID_HOST / "install.yml"
+VALID_SYSTEM_FILE = VALID_REPO / "hosts" / VALID_HOST / "system.yml"
+EXAMPLE_REPO = Path(__file__).parents[2] / "examples" / "keystone-config"
+"""The example repo shipped for users, validated by the tests so it can't drift from the models."""
 
 # ----------------------
 # Sizes

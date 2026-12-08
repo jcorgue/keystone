@@ -308,3 +308,42 @@ def is_legacy_nvidia_gpu(chip: str) -> bool:
         bool: True if chip is legacy, False otherwise.
     """
     return chip in _NVIDIA_LEGACY_FAMILIES
+
+
+def git_uncommitted_paths(repo: Path, pathspecs: list[str]) -> list[str]:
+    """
+    Return the files under `pathspecs` that differ from the last commit of the git repository at `repo`.
+
+    Counts modified, staged, deleted, untracked and ignored files: anything that would be read from the working
+    tree but is not in the commit. A repository without commits reports every file.
+
+    Args:
+        repo: Root of the git working tree.
+        pathspecs: Paths to check, relative to `repo`.
+
+    Returns:
+        The paths as `git status --porcelain` prints them, relative to `repo`. Empty if everything is committed.
+
+    Raises:
+        RuntimeError: If `repo` is not the root of a git repository, git is not installed, or git fails (e.g. a
+            repository owned by another user, see `safe.directory`).
+    """
+    # A `.git` directory (or file, in worktrees and submodules) only exists at the root of a working tree
+    if not (repo / ".git").exists():
+        raise RuntimeError(f"'{repo}' is not the root of a git repository")
+
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo), "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *pathspecs],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError as e:
+        raise RuntimeError("git is not installed") from e
+
+    if result.returncode != 0:
+        raise RuntimeError(f"git status failed: {result.stderr.strip()}")
+
+    # Porcelain v1 lines are "XY <path>": a two-letter status, a space and the path
+    return [line[3:] for line in result.stdout.splitlines()]

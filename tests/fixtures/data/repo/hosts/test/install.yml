@@ -1,4 +1,4 @@
-# Valid install.yml used by load_spec_file and CLI tests
+# Valid install.yml of the test repo, used by load_spec_file, load_host and CLI tests
 disks:
   disk: /dev/vda
   layout: standard

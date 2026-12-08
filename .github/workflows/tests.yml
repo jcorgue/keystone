@@ -61,7 +61,7 @@ jobs:
 
       # No env vars are set here: schema-only validation must not need secrets or the live system (#19)
       - name: Validate the example config
-        run: poetry run keystone validate --schema-only --config-file config.yml.example
+        run: poetry run keystone validate --schema-only --host example examples/keystone-config
 
   test:
     name: Tests (Python ${{ matrix.python-version }})

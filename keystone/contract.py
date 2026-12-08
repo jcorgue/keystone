@@ -39,7 +39,9 @@ from pydantic import (
 from .__version__ import __version__
 from .exceptions import (
     ConfigFileNotFound,
+    HostNotFound,
     IncompatibleKeystoneVersion,
+    InvalidRepo,
     InvalidYAMLConfigFile,
     UnreadableConfigFile,
     UnsupportedSchemaVersion,
@@ -61,6 +63,12 @@ from .probe import (
 # ----------------------
 # Constants
 # ----------------------
+
+# Repo layout (ADR-0002): <repo>/keystone.yml and <repo>/hosts/<host>/{install,system}.yml
+MANIFEST_FILE = "keystone.yml"
+HOSTS_DIR = "hosts"
+INSTALL_FILE = "install.yml"
+SYSTEM_FILE = "system.yml"
 
 # Manifest values
 CONFIG_SCHEMA_VERSION = 1
@@ -1036,3 +1044,55 @@ def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only:
         raise InvalidYAMLConfigFile(f"File '{config_file}' must contain a YAML mapping, found {type(data).__name__}")
 
     return model.model_validate(data, context={"schema_only": schema_only})
+
+
+def _list_hosts(repo: Path) -> list[str]:
+    """
+    Return the hosts of a config repo: the directories under `hosts/`, sorted. Empty if `hosts/` doesn't exist.
+    """
+    hosts_dir = repo / HOSTS_DIR
+    if not hosts_dir.is_dir():
+        return []
+    return sorted(path.name for path in hosts_dir.iterdir() if path.is_dir())
+
+
+def load_host(repo: Path, host: str, schema_only: bool = False) -> tuple[InstallSpec, SystemSpec]:
+    """
+    Load and validate the config of one host from a local config repo (ADR-0002).
+
+    The manifest is checked first: a repo written for another keystone version or config schema can't be validated
+    meaningfully. The host must be one of the directories under `hosts/`, which also keeps `host` from pointing
+    outside the repo (e.g. `../..`).
+
+    Args:
+        repo (Path): Root of the config repo.
+        host (str): Name of a directory under `hosts/`.
+        schema_only (bool): Skip semantic validation.
+
+    Returns:
+        tuple[InstallSpec, SystemSpec]: The validated `install.yml` and `system.yml` of the host.
+
+    Raises:
+        InvalidRepo: If `repo` is not a directory or has no `keystone.yml` at its root.
+        IncompatibleKeystoneVersion, UnsupportedSchemaVersion: If this keystone can't use the repo.
+        HostNotFound: If `host` is not a directory under `hosts/`.
+        ConfigFileNotFound, UnreadableConfigFile, InvalidYAMLConfigFile, ValidationError: See `load_spec_file`.
+    """
+    if not repo.is_dir():
+        raise InvalidRepo(f"'{repo}' is not a directory")
+
+    manifest_file = repo / MANIFEST_FILE
+    if not manifest_file.is_file():
+        raise InvalidRepo(f"'{repo}' is not a keystone config repo: there is no {MANIFEST_FILE} at its root")
+
+    check_manifest(load_spec_file(manifest_file, RepoManifest))
+
+    hosts = _list_hosts(repo)
+    if host not in hosts:
+        available = ", ".join(hosts) if hosts else "none"
+        raise HostNotFound(f"Host '{host}' not found in '{repo / HOSTS_DIR}'. Available hosts: {available}")
+
+    host_dir = repo / HOSTS_DIR / host
+    install = load_spec_file(host_dir / INSTALL_FILE, InstallSpec, schema_only)
+    system = load_spec_file(host_dir / SYSTEM_FILE, SystemSpec, schema_only)
+    return install, system

@@ -20,26 +20,18 @@ from keystone.exceptions import (
     KeystoneException,
 )
 
-# TODO(#31): Replace `--install-file`/`--system-file` with `<repo> --host <host>`
-DEFAULT_INSTALL_FILE = Path("install.yml")
-DEFAULT_SYSTEM_FILE = Path("system.yml")
-
 _ISSUES_URL = "https://github.com/jvicg/keystone/issues"
 
 _PanelType = Literal["info", "error", "warning", "result", "success"]
 """String literals representing valid panel types for rich panels."""
 
-InstallFileOption = Annotated[
-    Path,
-    typer.Option(help="Path to the install-time config (install.yml).", exists=True, dir_okay=False, readable=True),
-]
-"""Annotated alias used for `--install-file` option."""
+# TODO(#31): Accept https:// URLs and clone them. The repo is not checked by Typer (`exists=True`) because a URL
+#            won't be a path: `contract.load_host` reports a missing repo instead.
+RepoArgument = Annotated[Path, typer.Argument(help="Path to the config repo.", show_default=False)]
+"""Annotated alias used for the `<repo>` argument."""
 
-SystemFileOption = Annotated[
-    Path,
-    typer.Option(help="Path to the system config (system.yml).", exists=True, dir_okay=False, readable=True),
-]
-"""Annotated alias used for `--system-file` option."""
+HostOption = Annotated[str, typer.Option("--host", help="Host to use: a directory under hosts/ in the repo.")]
+"""Annotated alias used for the `--host` option."""
 
 # ----------------------
 # Helper functions

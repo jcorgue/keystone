@@ -618,6 +618,96 @@ def test_is_legacy_nvidia_gpu_supported(family):
 
 
 # ----------------------
+# Tests - git
+# ----------------------
+
+
+@pytest.fixture
+def git_repo(tmp_path) -> Path:
+    """
+    A directory that looks like the root of a git working tree. `git` itself is faked with `fake_run`.
+    """
+    (tmp_path / ".git").mkdir()
+    return tmp_path
+
+
+def test_git_uncommitted_paths(fake_run, git_repo):
+    """
+    Test that every porcelain line becomes its path, whatever its status: modified, staged, untracked or ignored.
+    """
+    fake_run(stdout=" M hosts/a/system.yml\nA  keystone.yml\n?? hosts/b/install.yml\n!! hosts/a/secret.yml\n")
+    assert probe.git_uncommitted_paths(git_repo, ["keystone.yml", "hosts"]) == [
+        "hosts/a/system.yml",
+        "keystone.yml",
+        "hosts/b/install.yml",
+        "hosts/a/secret.yml",
+    ]
+
+
+def test_git_uncommitted_paths_clean(fake_run, git_repo):
+    """
+    Test that a clean tree has no uncommitted paths.
+    """
+    fake_run(stdout="")
+    assert probe.git_uncommitted_paths(git_repo, ["hosts"]) == []
+
+
+def test_git_uncommitted_paths_command(fake_run, git_repo):
+    """
+    Test that git status runs in the repo, includes ignored and untracked files, is limited to the pathspecs and
+    captures its output.
+    """
+    calls = fake_run()
+    probe.git_uncommitted_paths(git_repo, ["keystone.yml", "hosts"])
+
+    assert calls[0]["cmd"] == [
+        "git",
+        "-C",
+        str(git_repo),
+        "status",
+        "--porcelain",
+        "--ignored",
+        "--untracked-files=all",
+        "--",
+        "keystone.yml",
+        "hosts",
+    ]
+    assert calls[0]["capture_output"] is True
+    assert calls[0]["text"] is True
+
+
+def test_git_uncommitted_paths_not_a_repo_root(fake_run, tmp_path):
+    """
+    Test that a directory without `.git` is rejected without running git, even inside another working tree.
+    """
+    calls = fake_run()
+
+    with pytest.raises(RuntimeError, match="is not the root of a git repository"):
+        probe.git_uncommitted_paths(tmp_path, ["hosts"])
+    assert calls == []
+
+
+def test_git_uncommitted_paths_git_missing(fake_run, git_repo):
+    """
+    Test that a missing git binary is reported as such.
+    """
+    fake_run(exc=FileNotFoundError("git"))
+
+    with pytest.raises(RuntimeError, match="git is not installed"):
+        probe.git_uncommitted_paths(git_repo, ["hosts"])
+
+
+def test_git_uncommitted_paths_git_fails(fake_run, git_repo):
+    """
+    Test that a failing git status is reported with git's own message, e.g. a repo owned by another user.
+    """
+    fake_run(stderr="fatal: detected dubious ownership in repository\n", returncode=128)
+
+    with pytest.raises(RuntimeError, match=r"git status failed: fatal: detected dubious ownership in repository$"):
+        probe.git_uncommitted_paths(git_repo, ["hosts"])
+
+
+# ----------------------
 # Tests - subprocess calls
 # ----------------------
 
