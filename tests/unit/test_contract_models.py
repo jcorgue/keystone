@@ -408,7 +408,7 @@ def test_disk_requested_exceeds_available(live_system, make_install, install_dat
     """
     live_system.disk_usable_space.return_value = 40 * GIB
 
-    with pytest.raises(ValidationError, match=f"Requested partitions total 41472 MiB but '{DISK}' only has 40 GiB"):
+    with pytest.raises(ValidationError, match=f"Requested partitions total 40.5 GiB but '{DISK}' only has 40 GiB"):
         make_install(install_data)
 
 

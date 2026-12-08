@@ -96,14 +96,18 @@ def test_convert_size_to_bytes_invalid(size):
         (512 * MIB, "512 MiB"),
         (GIB, "1 GiB"),
         (40 * GIB, "40 GiB"),
-        (GIB + 512 * MIB, "1536 MiB"),  # Not a whole number of GiB
+        (GIB + 512 * MIB, "1.5 GiB"),
+        (49664 * MIB, "48.5 GiB"),
+        (10 * GIB + 50 * MIB, "10.04 GiB"),  # Keeps a leading zero in the decimals
+        (40 * GIB - 1, "39.99 GiB"),  # Truncated: never rounded up to 40 GiB
+        (1023 * MIB, "1023 MiB"),  # Below 1 GiB
         (MIB + 1, "1 MiB"),  # Truncated to whole MiB
         (0, "0 MiB"),
     ],
 )
 def test_format_bytes(size_bytes, expected):
     """
-    Test that byte counts render as whole GiB when exact, else as whole MiB.
+    Test that byte counts render in GiB with at most two decimals from 1 GiB up, else in whole MiB, truncated.
     """
     assert contract._format_bytes(size_bytes) == expected
 
