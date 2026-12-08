@@ -213,12 +213,15 @@ main() {
 
 success: keystone is installed. Available commands:
 
+  keystone init --host <host> [<path>]                    Generate a config repo for this machine
   keystone validate --host <host> [--ref <ref>] <repo>    Check a host's config without installing
   keystone install --host <host> [--ref <ref>] <repo>     Install a host from its committed config
 
+First install? Run 'keystone init --host <host>': it asks a few questions and
+creates ./keystone-config, ready for 'keystone install --host <host> ./keystone-config'.
+
 <repo> is a local path or an https:// URL of a git repo with a keystone.yml at its
-root and one directory per host under hosts/. See examples/keystone-config in the
-keystone source. --ref picks a branch, tag or commit.
+root and one directory per host under hosts/. --ref picks a branch, tag or commit.
 
 You can run any command with the --help flag for more information.
 

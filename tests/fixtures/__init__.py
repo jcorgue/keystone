@@ -6,7 +6,6 @@ from .configs import full_install_data, full_system_data, minimal_install_data, 
 from .constants import (
     DISK,
     DISK_USABLE_BYTES,
-    EXAMPLE_REPO,
     GIB,
     IW_DEV_OUTPUT,
     LOCALE_GEN,

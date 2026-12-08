@@ -60,8 +60,8 @@ jobs:
         run: poetry run ansible-lint keystone/ansible
 
       # No env vars are set here: schema-only validation must not need secrets or the live system (#19)
-      - name: Validate the example config
-        run: poetry run keystone validate --schema-only --host example examples/keystone-config
+      - name: Validate a config repo without secrets
+        run: poetry run keystone validate --schema-only --host test tests/fixtures/data/repo
 
   test:
     name: Tests (Python ${{ matrix.python-version }})

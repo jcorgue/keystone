@@ -19,7 +19,7 @@ from keystone.exceptions import (
     InvalidYAMLConfigFile,
     UnreadableConfigFile,
 )
-from tests.fixtures import EXAMPLE_REPO, VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE
+from tests.fixtures import VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE
 
 # ----------------------
 # Fixtures
@@ -347,10 +347,3 @@ def test_load_host_invalid_manifest(repo):
     with pytest.raises(InvalidConfig) as exc_info:
         load_host(repo, "laptop")  # An unknown host: the manifest fails first
     assert list(exc_info.value.errors) == ["keystone.yml"]
-
-
-def test_example_repo_is_valid():
-    """
-    Test that the example repo shipped for users passes schema validation, so it can't drift from the models.
-    """
-    load_host(EXAMPLE_REPO, "example", schema_only=True)
