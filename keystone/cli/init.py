@@ -206,13 +206,13 @@ def init(ctx: typer.Context, host: NewHostOption = None, path: PathArgument = _D
     shown_path = escape(str(path))
     print_info(
         f"[b]Next steps[/], in {shown_path}:\n"
-        f"  1. Review {host_dir / INSTALL_FILE} (disk and partitions)\n"
-        f"     and {host_dir / SYSTEM_FILE}.\n"
+        f"  1. Configure the partition plan in {host_dir / INSTALL_FILE},\n"
+        f"     and the rest of the system in {host_dir / SYSTEM_FILE}.\n"
         "     Encryption and Wi-Fi are off. To turn them on, set `enabled: true`\n"
-        "     and export KEYSTONE_LUKS_PASSPHRASE or KEYSTONE_WIFI_PSK.\n"
-        "  2. Commit every change: install only uses committed config.\n"
-        f"     git -C {shown_path} commit -am '...'\n"
+        "     and export `KEYSTONE_LUKS_PASSPHRASE` or `KEYSTONE_WIFI_PSK`.\n"
+        "  2. Commit every change: `install` only uses committed config.\n"
+        f"     [b]git -C {shown_path} commit -am '...'[/]\n"
         "  3. Install:\n"
-        f"     keystone install --host {host} {shown_path}",
+        f"     [b]keystone install --host {host} {shown_path}[/]",
         console,
     )
