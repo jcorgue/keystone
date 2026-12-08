@@ -59,13 +59,13 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
         plan=MagicMock(),
         run_install=MagicMock(return_value=SimpleNamespace(status="successful", rc=0)),
     )
-    env.load_host = MagicMock(return_value=(env.install_spec, env.system_spec))
+    env.load_host_config = MagicMock(return_value=(env.install_spec, env.system_spec))
     env.Plan = MagicMock(return_value=env.plan)
 
     monkeypatch.setattr("keystone.cli.install.is_archiso", env.is_archiso)
     monkeypatch.setattr("keystone.cli.install.disk_setup_done", env.disk_setup_done)
     monkeypatch.setattr("keystone.cli.install.checkout", env.checkout)
-    monkeypatch.setattr("keystone.cli.install.load_host", env.load_host)
+    monkeypatch.setattr("keystone.cli.install.load_host_config", env.load_host_config)
     monkeypatch.setattr("keystone.cli.install.uncommitted_paths", env.uncommitted_paths)
     monkeypatch.setattr("keystone.cli.install.head_ref", env.head_ref)
     monkeypatch.setattr("keystone.cli.install.Plan", env.Plan)
@@ -310,7 +310,7 @@ def test_install_validates_fully(install, install_env):
     Test that install never uses schema-only validation: the live-system checks protect the disk.
     """
     install()
-    install_env.load_host.assert_called_once_with(VALID_REPO, VALID_HOST)
+    install_env.load_host_config.assert_called_once_with(VALID_REPO, VALID_HOST)
 
 
 def test_install_checks_only_config_paths(install, install_env):
@@ -384,7 +384,7 @@ def test_install_ref_not_found(install, install_env):
 
     assert result.exit_code == 16
     assert "Ref 'v9' not found" in result.stderr
-    install_env.load_host.assert_not_called()
+    install_env.load_host_config.assert_not_called()
     install_env.run_install.assert_not_called()
 
 
@@ -397,7 +397,7 @@ def test_install_outside_iso(install, install_env):
 
     assert result.exit_code == 21
     assert "official Arch Linux live ISO" in result.stderr
-    install_env.load_host.assert_not_called()
+    install_env.load_host_config.assert_not_called()
     install_env.run_install.assert_not_called()
 
 
@@ -418,7 +418,7 @@ def test_install_invalid_config(install, install_env):
     """
     Test that a config error stops the install before the prompt and the run.
     """
-    install_env.load_host.side_effect = ConfigFileNotFound("gone")
+    install_env.load_host_config.side_effect = ConfigFileNotFound("gone")
     result = install(confirm=None)
 
     assert result.exit_code == 10

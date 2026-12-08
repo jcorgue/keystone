@@ -22,7 +22,7 @@ from keystone.contract import (
     SystemConfig,
     Username,
     VideoDrivers,
-    load_host,
+    load_host_config,
 )
 from keystone.exceptions import InvalidConfig, NoDiskFound, RepoPathNotEmpty
 from keystone.probe import (
@@ -196,14 +196,14 @@ def init(ctx: typer.Context, host: NewHostOption, path: PathArgument = _DEFAULT_
     create_repo(path, answers)
 
     host_dir = Path(HOSTS_DIR, host)
-    install, _ = load_host(path, host, schema_only=True)
+    install, _ = load_host_config(path, host, schema_only=True)
     print_success(f"Config repo for host {bold_underline(host)} created in {bold_underline(str(path))}", console)
     _print_disk_plan(install, console)
 
     # On the live ISO the repo describes this machine, so check it against it: a warning, since it can be edited
     if is_archiso():
         try:
-            load_host(path, host)
+            load_host_config(path, host)
         except InvalidConfig as e:
             print_invalid_config(e, console, panel_type="warning")
 

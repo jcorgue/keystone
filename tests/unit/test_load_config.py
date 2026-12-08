@@ -1,5 +1,5 @@
 """
-Suite of tests for loading config: single files (`load_spec_file`) and hosts of a config repo (`load_host`).
+Suite of tests for loading config: single files (`load_spec_file`) and hosts of a config repo (`load_host_config`).
 """
 
 import os
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from keystone.contract import InstallSpec, SystemSpec, load_host, load_spec_file
+from keystone.contract import InstallSpec, SystemSpec, load_host_config, load_spec_file
 from keystone.exceptions import (
     ConfigFileNotFound,
     HostNotFound,
@@ -193,63 +193,63 @@ def test_load_never_executes_yaml_tags(write_config):
 
 
 # ----------------------
-# Tests - load_host
+# Tests - load_host_config
 # ----------------------
 
 
-def test_load_host_valid(live_system):
+def test_load_host_config_valid(live_system):
     """
     Test that a host of a valid repo loads into its two specs, fully validated.
     """
-    install, system = load_host(VALID_REPO, VALID_HOST)
+    install, system = load_host_config(VALID_REPO, VALID_HOST)
 
     assert install.disks.disk == "/dev/vda"
     assert system.system.user.name == "tester"
     live_system.disk_exists.assert_called_once()
 
 
-def test_load_host_schema_only(live_system):
+def test_load_host_config_schema_only(live_system):
     """
     Test that `schema_only=True` reaches both files.
     """
     live_system.disk_exists.return_value = False
     live_system.locale_exists.return_value = False
 
-    load_host(VALID_REPO, VALID_HOST, schema_only=True)
+    load_host_config(VALID_REPO, VALID_HOST, schema_only=True)
 
 
 @pytest.mark.parametrize("make_path", [lambda tmp: tmp / "missing", lambda tmp: _touch(tmp / "file")])
-def test_load_host_repo_not_a_directory(tmp_path, make_path):
+def test_load_host_config_repo_not_a_directory(tmp_path, make_path):
     """
     Test that a repo path that doesn't exist, or is a file, raises `InvalidRepo`.
     """
     path = make_path(tmp_path)
 
     with pytest.raises(InvalidRepo, match=f"'{path}' is not a directory"):
-        load_host(path, VALID_HOST)
+        load_host_config(path, VALID_HOST)
 
 
-def test_load_host_without_manifest(repo):
+def test_load_host_config_without_manifest(repo):
     """
     Test that a directory without `keystone.yml` is not taken for a config repo.
     """
     (repo / "keystone.yml").unlink()
 
     with pytest.raises(InvalidRepo, match=r"is not a keystone config repo: there is no keystone\.yml"):
-        load_host(repo, VALID_HOST)
+        load_host_config(repo, VALID_HOST)
 
 
-def test_load_host_checks_manifest_first(repo):
+def test_load_host_config_checks_manifest_first(repo):
     """
     Test that an incompatible manifest is reported before anything about the host.
     """
     (repo / "keystone.yml").write_text('schema_version: 1\nkeystone: ">=99"\n')
 
     with pytest.raises(IncompatibleKeystoneVersion):
-        load_host(repo, "missing-host")
+        load_host_config(repo, "missing-host")
 
 
-def test_load_host_unknown_host(repo):
+def test_load_host_config_unknown_host(repo):
     """
     Test that an unknown host raises `HostNotFound`, listing the hosts the repo has, sorted.
     """
@@ -257,30 +257,30 @@ def test_load_host_unknown_host(repo):
     _touch(repo / "hosts" / "not-a-host.yml")
 
     with pytest.raises(HostNotFound, match=r"Host 'laptop' not found in .*Available hosts: alpha, test$"):
-        load_host(repo, "laptop")
+        load_host_config(repo, "laptop")
 
 
-def test_load_host_without_hosts(repo):
+def test_load_host_config_without_hosts(repo):
     """
     Test that a repo without `hosts/` reports that it has no hosts.
     """
     shutil.rmtree(repo / "hosts")
 
     with pytest.raises(HostNotFound, match="Available hosts: none"):
-        load_host(repo, VALID_HOST)
+        load_host_config(repo, VALID_HOST)
 
 
 @pytest.mark.parametrize("host", ["..", "../hosts/test", "test/../test", ".", ""])
-def test_load_host_rejects_paths(repo, host):
+def test_load_host_config_rejects_paths(repo, host):
     """
     Test that the host must be the name of a directory under `hosts/`, never a path that leads elsewhere.
     """
     with pytest.raises(HostNotFound):
-        load_host(repo, host)
+        load_host_config(repo, host)
 
 
 @pytest.mark.parametrize("name", ["install.yml", "system.yml"])
-def test_load_host_missing_file(live_system, repo, name):
+def test_load_host_config_missing_file(live_system, repo, name):
     """
     Test that a host without one of its files raises `ConfigFileNotFound`, naming the file.
     """
@@ -288,7 +288,7 @@ def test_load_host_missing_file(live_system, repo, name):
     path.unlink()
 
     with pytest.raises(ConfigFileNotFound, match=f"The file '{path}' does not exist"):
-        load_host(repo, VALID_HOST)
+        load_host_config(repo, VALID_HOST)
 
 
 def _append(path: Path, text: str) -> None:
@@ -299,14 +299,14 @@ def _append(path: Path, text: str) -> None:
 
 
 @pytest.mark.parametrize("name", ["install.yml", "system.yml"])
-def test_load_host_invalid_file(live_system, repo, name):
+def test_load_host_config_invalid_file(live_system, repo, name):
     """
     Test that a host file that doesn't validate raises `InvalidConfig`, with its errors under its repo-relative path.
     """
     _append(repo / "hosts" / VALID_HOST / name, "bogus: 1\n")
 
     with pytest.raises(InvalidConfig) as exc_info:
-        load_host(repo, VALID_HOST)
+        load_host_config(repo, VALID_HOST)
 
     relative = f"hosts/{VALID_HOST}/{name}"
     assert list(exc_info.value.errors) == [relative]
@@ -314,7 +314,7 @@ def test_load_host_invalid_file(live_system, repo, name):
     assert exc_info.value.exit_code == 30
 
 
-def test_load_host_reports_both_files(live_system, repo):
+def test_load_host_config_reports_both_files(live_system, repo):
     """
     Test that both host files are validated in one pass: errors in `install.yml` don't hide those in `system.yml`.
     """
@@ -323,10 +323,10 @@ def test_load_host_reports_both_files(live_system, repo):
     _append(host_dir / "system.yml", "bogus_system: 1\nother: 2\n")
 
     with pytest.raises(InvalidConfig, match=r"3 validation errors in hosts/test/install\.yml, hosts/test/system\.yml"):
-        load_host(repo, VALID_HOST)
+        load_host_config(repo, VALID_HOST)
 
 
-def test_load_host_unparseable_file_stops(live_system, repo):
+def test_load_host_config_unparseable_file_stops(live_system, repo):
     """
     Test that a file that can't be parsed stops at once, even when the other file has validation errors.
     """
@@ -335,15 +335,15 @@ def test_load_host_unparseable_file_stops(live_system, repo):
     _append(host_dir / "system.yml", "bogus: 1\n")
 
     with pytest.raises(InvalidYAMLConfigFile):
-        load_host(repo, VALID_HOST)
+        load_host_config(repo, VALID_HOST)
 
 
-def test_load_host_invalid_manifest(repo):
+def test_load_host_config_invalid_manifest(repo):
     """
     Test that an invalid manifest raises `InvalidConfig` under `keystone.yml`, before reading any host.
     """
     _append(repo / "keystone.yml", "bogus: 1\n")
 
     with pytest.raises(InvalidConfig) as exc_info:
-        load_host(repo, "laptop")  # An unknown host: the manifest fails first
+        load_host_config(repo, "laptop")  # An unknown host: the manifest fails first
     assert list(exc_info.value.errors) == ["keystone.yml"]

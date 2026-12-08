@@ -26,7 +26,7 @@ _PanelType = Literal["info", "error", "warning", "result", "success"]
 """String literals representing valid panel types for rich panels."""
 
 # A `str`, not a `Path`: `Path` would collapse the `//` of a URL. Typer doesn't check that it exists either:
-# `repo.checkout` and `contract.load_host` report a missing or unusable repo.
+# `repo.checkout` and `contract.load_host_config` report a missing or unusable repo.
 RepoArgument = Annotated[str, typer.Argument(help="Path or https:// URL of the config repo.", show_default=False)]
 """Annotated alias used for the `<repo>` argument."""
 
@@ -116,7 +116,7 @@ def print_invalid_config(err: InvalidConfig, console: Console, panel_type: _Pane
     Render the validation errors of several config files, grouped under each file's path.
 
     Args:
-        err (InvalidConfig): The exception raised by `contract.load_host`.
+        err (InvalidConfig): The exception raised by `contract.load_host_config`.
         console (Console): Rich Console used to print the errors.
         panel_type (_PanelType): Style of the panel: an error by default, a warning when the errors don't stop the
             command.

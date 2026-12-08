@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from keystone.contract import load_host
+from keystone.contract import load_host_config
 from keystone.repo import checkout
 
 from ._shared import HostOption, RefOption, RepoArgument, bold_underline, handle_exceptions, print_success
@@ -31,11 +31,11 @@ def validate(
     console = ctx.obj.console
 
     with checkout(repo, ref) as path:
-        load_host(path, host, schema_only)
+        load_host_config(path, host, schema_only)
 
     mode = " - (schema only)" if schema_only else ""
     source = f"{repo} at {ref}" if ref else repo
 
-    # If fail to `load_host`, an exception will be raised and it'll be automatically
+    # If fail to `load_host_config`, an exception will be raised and it'll be automatically
     # captured via `@handle_exceptions` - if gets to this point, config is valid
     print_success(f"Host {bold_underline(host)} in {bold_underline(source)} is valid{mode}", console=console)

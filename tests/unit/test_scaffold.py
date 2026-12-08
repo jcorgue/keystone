@@ -15,7 +15,7 @@ from keystone.contract import (
     InstallSpec,
     RepoManifest,
     SystemSpec,
-    load_host,
+    load_host_config,
     load_spec_file,
 )
 from keystone.exceptions import InvalidConfig, InvalidRepo
@@ -117,7 +117,7 @@ def test_render_repo_validates(tmp_path, video_mode):
     """
     _render_into(tmp_path, replace(ANSWERS, video_mode=video_mode))
 
-    _, system = load_host(tmp_path, "laptop", schema_only=True)
+    _, system = load_host_config(tmp_path, "laptop", schema_only=True)
     assert system.packages.video_drivers.mode == video_mode
 
 
@@ -184,7 +184,7 @@ def test_create_repo(real_git, tmp_path, exists):
 
     scaffold.create_repo(path, ANSWERS)
 
-    load_host(path, "laptop", schema_only=True)
+    load_host_config(path, "laptop", schema_only=True)
     assert real_git(path, "log", "--format=%an|%s") == "keystone|Initial commit"
     assert real_git(path, "status", "--porcelain") == ""
     assert sorted(p.name for p in tmp_path.iterdir()) == ["config"]

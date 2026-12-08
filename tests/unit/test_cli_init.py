@@ -12,7 +12,7 @@ from click.testing import Result
 from typer.testing import CliRunner
 
 from keystone.cli.main import app
-from keystone.contract import InstallSpec, SystemSpec, load_host, load_spec_file
+from keystone.contract import InstallSpec, SystemSpec, load_host_config, load_spec_file
 from keystone.probe import Disk
 from tests.fixtures import GIB
 
@@ -85,7 +85,7 @@ def test_init_creates_repo(init_env, init, real_git, tmp_path):
 
     assert result.exit_code == 0, result.output
     path = tmp_path / "config"
-    load_host(path, "laptop", schema_only=True)
+    load_host_config(path, "laptop", schema_only=True)
     assert real_git(path, "log", "--format=%an|%s") == "keystone|Initial commit"
 
     install, system = _specs(path)
