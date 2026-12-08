@@ -15,7 +15,8 @@ LSBLK_SIZES_OUTPUT = _ROOT / "lsblk_sizes.json"
 LSPCI_OUTPUT = _ROOT / "lspci.txt"
 IW_DEV_OUTPUT = _ROOT / "iw_dev.txt"
 LOCALE_GEN = _ROOT / "locale.gen"
-VALID_CONFIG_FILE = _ROOT / "valid_config.yml"
+VALID_INSTALL_FILE = _ROOT / "valid_install.yml"
+VALID_SYSTEM_FILE = _ROOT / "valid_system.yml"
 
 # ----------------------
 # Sizes

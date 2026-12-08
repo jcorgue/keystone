@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from keystone.contract import Config
+from keystone.contract import InstallSpec, SystemSpec
 from tests.fixtures import (
     DISK_USABLE_BYTES,
     LUKS_ENV_VAR,
@@ -18,8 +18,10 @@ from tests.fixtures import (
     WIFI_ENV_VAR,
     WIFI_IFACE,
     WIFI_PASSPHRASE,
-    full_config_data,
-    minimal_config_data,
+    full_install_data,
+    full_system_data,
+    minimal_install_data,
+    minimal_system_data,
 )
 
 # Disable rich formatting to prevent ANSI escape codes from breaking string assertions
@@ -123,30 +125,60 @@ def secrets_env(live_system) -> LiveSystem:
 
 
 @pytest.fixture
-def minimal_data() -> dict[str, Any]:
+def install_data() -> dict[str, Any]:
     """
-    Raw data of the smallest valid config.
+    Raw data of the smallest valid `install.yml`.
     """
-    return minimal_config_data()
+    return minimal_install_data()
 
 
 @pytest.fixture
-def full_data() -> dict[str, Any]:
+def system_data() -> dict[str, Any]:
     """
-    Raw data of a config that enables every optional feature.
+    Raw data of the smallest valid `system.yml`.
     """
-    return full_config_data()
+    return minimal_system_data()
 
 
 @pytest.fixture
-def make_config(live_system) -> Callable[..., Config]:
+def full_install() -> dict[str, Any]:
     """
-    Factory that validates raw config data against the mocked live system.
+    Raw data of an `install.yml` that enables every optional feature.
+    """
+    return full_install_data()
+
+
+@pytest.fixture
+def full_system() -> dict[str, Any]:
+    """
+    Raw data of a `system.yml` that enables every optional feature.
+    """
+    return full_system_data()
+
+
+@pytest.fixture
+def make_install(live_system) -> Callable[..., InstallSpec]:
+    """
+    Factory that validates raw `install.yml` data against the mocked live system.
 
     Full validation by default; pass `schema_only=True` to skip the live-system checks.
     """
 
-    def _make(data: dict[str, Any], schema_only: bool = False) -> Config:
-        return Config.model_validate(data, context={"schema_only": schema_only})
+    def _make(data: dict[str, Any], schema_only: bool = False) -> InstallSpec:
+        return InstallSpec.model_validate(data, context={"schema_only": schema_only})
+
+    return _make
+
+
+@pytest.fixture
+def make_system(live_system) -> Callable[..., SystemSpec]:
+    """
+    Factory that validates raw `system.yml` data against the mocked live system.
+
+    Full validation by default; pass `schema_only=True` to skip the live-system checks.
+    """
+
+    def _make(data: dict[str, Any], schema_only: bool = False) -> SystemSpec:
+        return SystemSpec.model_validate(data, context={"schema_only": schema_only})
 
     return _make

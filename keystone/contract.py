@@ -1,7 +1,8 @@
 """
-Pydantic model defining the installation config contract.
+Pydantic models defining the config contract of a keystone repo.
 
-This module exposes different models responsible of validating the user input obtained via TUI or via `config.yml`.
+Each file of the repo has its root model: `RepoManifest` (`keystone.yml`), `InstallSpec` (`hosts/<host>/install.yml`)
+and `SystemSpec` (`hosts/<host>/system.yml`).
 """
 
 # TODO: Raise custom exception on _convert_size_to_bytes()
@@ -24,7 +25,16 @@ from typing import Annotated, Any
 import yaml
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from .__version__ import __version__
 from .exceptions import (
@@ -225,8 +235,8 @@ def convert_size_to_bytes(size: str | None) -> int:
 
     m = _SIZE_PATTERN.match(size)
 
-    # The size pattern is already validated by `Config.PartitionConfig` model,
-    # just double check for cases when it's used outside Config
+    # The size pattern is already validated by `PartitionsConfig`,
+    # just double check for cases when it's used outside the models
     if m is None:
         raise ValueError(f"'{size}' does not match the expected size format")
 
@@ -339,8 +349,8 @@ def _is_schema_only(info: ValidationInfo) -> bool:
     """
     Return whether semantic (live-system) validation should be skipped.
 
-    Context is optional. `Config.model_validate(data)` with no context at all means full validation.
-    To skip semantic checks: `Config.model_validate(data, context={"schema_only": True})`
+    Context is optional. `SystemSpec.model_validate(data)` with no context at all means full validation.
+    To skip semantic checks: `SystemSpec.model_validate(data, context={"schema_only": True})`
 
     Args:
         info: The ValidationInfo passed into a field_validator/model_validator.
@@ -522,7 +532,17 @@ ExtraPackages = Annotated[list[PackageName], BeforeValidator(_default_if_none([]
 # ----------------------
 
 
-class EncryptionConfig(BaseModel):
+class _StrictModel(BaseModel):
+    """
+    Base of every contract model: unknown keys fail validation at their location instead of being ignored.
+
+    Catches typos (`dekstop_env`) and keys placed in the wrong file (`install.yml` vs `system.yml`).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class EncryptionConfig(_StrictModel):
     """
     LUKS full-disk encryption settings.
     """
@@ -545,7 +565,7 @@ class EncryptionConfig(BaseModel):
         return self
 
 
-class LVMConfig(BaseModel):
+class LVMConfig(_StrictModel):
     """
     LVM configuration.
     """
@@ -567,7 +587,7 @@ class LVMConfig(BaseModel):
         return mapping[partition]
 
 
-class PartitionsConfig(BaseModel):
+class PartitionsConfig(_StrictModel):
     """
     Partition size settings.
     """
@@ -579,7 +599,7 @@ class PartitionsConfig(BaseModel):
     home: SizeHome | None = None
 
 
-class DiskConfig(BaseModel):
+class DiskConfig(_StrictModel):
     """
     Disk selection and partition layout.
     """
@@ -646,7 +666,7 @@ class DiskConfig(BaseModel):
         return self
 
 
-class WifiConfig(BaseModel):
+class WifiConfig(_StrictModel):
     """
     Wi-Fi network credentials.
     """
@@ -697,7 +717,7 @@ class WifiConfig(BaseModel):
         return self
 
 
-class NetworkConfig(BaseModel):
+class NetworkConfig(_StrictModel):
     """
     Hostname, domain, interface naming, and optional Wi-Fi.
     """
@@ -708,7 +728,7 @@ class NetworkConfig(BaseModel):
     wifi: WifiConfig = Field(default_factory=WifiConfig)
 
 
-class UserConfig(BaseModel):
+class UserConfig(_StrictModel):
     """User account settings."""
 
     name: Username
@@ -717,7 +737,7 @@ class UserConfig(BaseModel):
     shell: Shell = _DEFAULT_SHELL
 
 
-class SystemConfig(BaseModel):
+class SystemConfig(_StrictModel):
     """
     User account, password, and locale settings.
     """
@@ -750,7 +770,7 @@ class SystemConfig(BaseModel):
         return self
 
 
-class SSHConfig(BaseModel):
+class SSHConfig(_StrictModel):
     """
     SSH access settings.
     """
@@ -784,13 +804,13 @@ class SSHConfig(BaseModel):
         return value
 
 
-class SecurityConfig(BaseModel):
+class SecurityConfig(_StrictModel):
     """SSH settings. Defaults are secure-by-default."""
 
     ssh: SSHConfig = Field(default_factory=SSHConfig)
 
 
-class VideoDrivers(BaseModel):
+class VideoDrivers(_StrictModel):
     """
     Manual driver override.
 
@@ -853,7 +873,7 @@ class VideoDrivers(BaseModel):
         return self
 
 
-class PackagesConfig(BaseModel):
+class PackagesConfig(_StrictModel):
     """
     Driver overrides, display server, desktop environment, and extra packages.
     """
@@ -880,16 +900,15 @@ class PackagesConfig(BaseModel):
         return value
 
 
-class ExtrasConfig(BaseModel):
+class ExtrasConfig(_StrictModel):
     """
-    Optional post-install extras.
+    Optional extras.
     """
 
     dotfiles_repo: HttpsUrl | None = None
-    post_install_script: str | None = None
 
 
-class RepoManifest(BaseModel):
+class RepoManifest(_StrictModel):
     """
     Repo manifest (`<repo>/keystone.yml`): the config schema the repo is written in and the keystone versions it
     requires.
@@ -918,12 +937,22 @@ class RepoManifest(BaseModel):
         return value
 
 
-class Config(BaseModel):
+class InstallSpec(_StrictModel):
     """
-    Root config model that matches all the values of `config.yml` file.
+    Root model of `hosts/<host>/install.yml`: what can only be applied by installing the system (ADR-0003).
+
+    A setting belongs here when keystone can't converge it on a running system, e.g. disk layout or encryption.
+    `apply` refuses to run if this spec differs from the one recorded at install time.
     """
 
     disks: DiskConfig
+
+
+class SystemSpec(_StrictModel):
+    """
+    Root model of `hosts/<host>/system.yml`: what `apply` converges on every run.
+    """
+
     network: NetworkConfig = Field(default_factory=NetworkConfig)
     system: SystemConfig
     security: SecurityConfig = Field(default_factory=SecurityConfig)
@@ -969,22 +998,23 @@ def check_manifest(manifest: RepoManifest) -> None:
         )
 
 
-def load_config_file(config_file: Path, schema_only: bool = False) -> Config:
+def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only: bool = False) -> M:
     """
-    Read and parse a YAML config file.
+    Read a YAML config file and validate it against its root model.
 
     Args:
-        config_file (Path): A Path object containing the config file path.
+        config_file (Path): Path of the config file.
+        model (type[M]): Root model of the file, e.g. `InstallSpec` for `install.yml`.
         schema_only (bool): Skip semantic validation.
 
     Returns:
-        Config: The parsed YAML contents.
+        M: The validated file contents.
 
     Raises:
         ConfigFileNotFound: If the file does not exist.
         UnreadableConfigFile: If the file exists but cannot be read, e.g. a permissions problem or an I/O error.
         InvalidYAMLConfigFile: If the file is not parseable as YAML, or parses to something other than a mapping.
-        ValidationError: If the file cannot be parsed into a `Config` object.
+        ValidationError: If the contents don't validate against `model`.
     """
     try:
         raw = config_file.read_text()
@@ -1005,4 +1035,4 @@ def load_config_file(config_file: Path, schema_only: bool = False) -> Config:
     if not isinstance(data, dict):
         raise InvalidYAMLConfigFile(f"File '{config_file}' must contain a YAML mapping, found {type(data).__name__}")
 
-    return Config.model_validate(data, context={"schema_only": schema_only})
+    return model.model_validate(data, context={"schema_only": schema_only})

@@ -1,13 +1,4 @@
-# Valid config used by load_config_file tests
-disks:
-  disk: /dev/vda
-  layout: standard
-  partitions:
-    boot: 512 MiB
-    swap: 4 GiB
-    root: 40 GiB
-    home: 100%FREE
-
+# Valid system.yml used by load_spec_file and CLI tests
 network:
   hostname: keystone
 

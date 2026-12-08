@@ -9,7 +9,15 @@ This module exposes `Plan` object that will be consumed by Ansible through `runn
 from hashlib import pbkdf2_hmac
 from typing import Any, NotRequired, TypedDict, assert_never
 
-from .contract import REST_OF_DISK_KEYWORD, Config, DesktopEnvEnum, DriversModeEnum, ShellEnum, convert_size_to_bytes
+from .contract import (
+    REST_OF_DISK_KEYWORD,
+    DesktopEnvEnum,
+    DriversModeEnum,
+    InstallSpec,
+    ShellEnum,
+    SystemSpec,
+    convert_size_to_bytes,
+)
 from .probe import DISK_SENTINEL, detect_gpus, disk_usable_space, env_var, is_boot_efi, wifi_interface
 
 # Partition and filesystem related constants
@@ -30,8 +38,8 @@ _LUKS_CONTAINER_SIZE_MIB = 16
 _CRYPT_DEVICE_PREFIX = "crypt_"
 """Prefix used to name the LUKS containers."""
 
-_SECRET_CONFIG_FIELDS = {"system": {"user": {"password", "root_password"}}}
-"""Config fields left out of `ansible_vars`: they reach Ansible through `Plan.secrets` instead."""
+_SECRET_SYSTEM_FIELDS = {"system": {"user": {"password", "root_password"}}}
+"""`SystemSpec` fields left out of `ansible_vars`: they reach Ansible through `Plan.secrets` instead."""
 
 _GPU_VENDOR_TO_DRIVERS_MAP = {
     "nvidia": ["nvidia-open"],
@@ -227,22 +235,23 @@ _EncryptionPlan = list[_EncryptedDeviceEntry]
 
 class Plan:
     """
-    Translates a validated `contract.Config` object into a dictionary of variables
+    Translates a validated host config (`InstallSpec` + `SystemSpec`) into a dictionary of variables
     that the Ansible runner can consume natively.
     """
 
-    def __init__(self, config: Config) -> None:
+    def __init__(self, install: InstallSpec, system: SystemSpec) -> None:
         """
         Initialize calculations and build variables for Ansible runner.
         """
-        self._config = config
+        self._install = install
+        self._system = system
 
         # Base disk-related flags and variables
-        self._disk = self._config.disks.disk
-        self._is_lvm = self._config.disks.layout == "lvm"
-        self._is_encrypt = self._config.disks.encryption.enabled
+        self._disk = self._install.disks.disk
+        self._is_lvm = self._install.disks.layout == "lvm"
+        self._is_encrypt = self._install.disks.encryption.enabled
         self._is_boot_efi = is_boot_efi()
-        self._lvm_config = self._config.disks.lvm_config
+        self._lvm_config = self._install.disks.lvm_config
         self._disk_total_usable_bytes = disk_usable_space(self._disk, self._is_encrypt, self._is_lvm)
 
         # Key-value maps containing partition name as key and size as value
@@ -269,7 +278,7 @@ class Plan:
         allocated_bytes = 0
         dynamic_partition = None
 
-        partitions_raw = self._config.disks.partitions.model_dump(exclude_none=True)
+        partitions_raw = self._install.disks.partitions.model_dump(exclude_none=True)
 
         """
         NOTE: model_dump() preserves the field declaration order from `contract.PartitionsConfig`.
@@ -517,8 +526,8 @@ class Plan:
         if not equal to Bash.
         """
         packages = []
-        if self._config.system.user.shell != ShellEnum.BASH:
-            packages.append(self._config.system.user.shell.value)
+        if self._system.system.user.shell != ShellEnum.BASH:
+            packages.append(self._system.system.user.shell.value)
         return packages
 
     def _build_gpu_driver_packages(self) -> list[str]:
@@ -527,11 +536,11 @@ class Plan:
         Dynamical detection only will be performed if `packages.video_drivers.mode` is auto, will return
         the user input otherwise.
         """
-        match self._config.packages.video_drivers.mode:
+        match self._system.packages.video_drivers.mode:
             case DriversModeEnum.NONE:
                 return []
             case DriversModeEnum.MANUAL:
-                return self._config.packages.video_drivers.packages or []
+                return self._system.packages.video_drivers.packages or []
             case DriversModeEnum.AUTO:
                 packages = []
                 for vendor, _ in detect_gpus():
@@ -545,7 +554,11 @@ class Plan:
         """
         Builds the final dictionary to pass to ansible-runner.
         """
-        plan = self._config.model_dump(exclude_none=True, exclude=_SECRET_CONFIG_FIELDS)
+        # Both specs keep the top-level sections of the former single config file, so the roles read the same vars
+        plan = {
+            **self._install.model_dump(exclude_none=True),
+            **self._system.model_dump(exclude_none=True, exclude=_SECRET_SYSTEM_FIELDS),
+        }
         plan["parted_unit"] = _PARTED_UNIT
         plan["system_root"] = _SYSTEM_ROOT
         plan["disk_sentinel_path"] = str(DISK_SENTINEL)
@@ -562,13 +575,13 @@ class Plan:
         swap_part = self._partition_plan_map.get("swap")
         plan["swap_device"] = swap_part["device"] if swap_part else None
 
-        selected_de = self._config.packages.desktop_env
+        selected_de = self._system.packages.desktop_env
 
         if selected_de != DesktopEnvEnum.NONE:
             plan["de_packages"] = _DESKTOP_ENV_PACKAGES[selected_de]
             plan["dm_service"] = _DESKTOP_ENV_SERVICE[selected_de]
 
-        if self._config.network.wifi.enabled:
+        if self._system.network.wifi.enabled:
             plan["wifi_iface"] = wifi_interface()
 
         # Crypt-specific variables
@@ -590,12 +603,12 @@ class Plan:
         """
         Build the secrets Ansible reads as `keystone_secrets`. Never logged, printed or passed as extravars.
         """
-        user = self._config.system.user
+        user = self._system.system.user
         secrets = {"user_password": user.password}
         if user.root_password is not None:
             secrets["root_password"] = user.root_password
 
-        wifi = self._config.network.wifi
+        wifi = self._system.network.wifi
         if wifi.enabled:
             # `WifiConfig` rejects an enabled config without SSID; reaching this is a keystone bug.
             if wifi.ssid is None:
@@ -603,7 +616,7 @@ class Plan:
             secrets["wifi_psk"] = _derive_wifi_psk(wifi.ssid, _required_env_var(wifi.passphrase_env_var, "WiFi"))
 
         if self._is_encrypt:
-            passphrase_env_var = self._config.disks.encryption.passphrase_env_var
+            passphrase_env_var = self._install.disks.encryption.passphrase_env_var
             secrets["luks_passphrase"] = _required_env_var(passphrase_env_var, "Encryption")
 
         return secrets
@@ -613,8 +626,8 @@ class Plan:
         Names of the environment variables the enabled features read secrets from.
         """
         names = []
-        if self._config.network.wifi.enabled:
-            names.append(self._config.network.wifi.passphrase_env_var)
+        if self._system.network.wifi.enabled:
+            names.append(self._system.network.wifi.passphrase_env_var)
         if self._is_encrypt:
-            names.append(self._config.disks.encryption.passphrase_env_var)
+            names.append(self._install.disks.encryption.passphrase_env_var)
         return names

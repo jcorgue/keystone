@@ -17,7 +17,7 @@ from tests.fixtures import DISK, GIB, MIB, NVME_DISK
 
 
 @pytest.fixture
-def make_plan(secrets_env, make_config):
+def make_plan(secrets_env, make_install, make_system, system_data):
     """
     Factory that builds a `Plan` for the given layout on the mocked live system.
     """
@@ -33,7 +33,7 @@ def make_plan(secrets_env, make_config):
     ) -> Plan:
         secrets_env.is_boot_efi.return_value = efi
         secrets_env.disk_usable_space.return_value = usable_bytes
-        data: dict[str, Any] = {
+        install_data: dict[str, Any] = {
             "disks": {
                 "disk": disk,
                 "layout": layout,
@@ -41,10 +41,8 @@ def make_plan(secrets_env, make_config):
                 "encryption": {"enabled": encrypted},
                 "lvm_config": lvm_config or {},
             },
-            "network": {},
-            "system": {"user": {"name": "tester", "password": "$6$s$h"}},
         }
-        return Plan(make_config(data))
+        return Plan(make_install(install_data), make_system(system_data))
 
     return _make
 

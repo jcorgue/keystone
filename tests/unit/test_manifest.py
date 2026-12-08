@@ -105,6 +105,19 @@ def test_manifest_required_fields(missing):
     assert exc_info.value.errors()[0]["loc"] == (missing,)
 
 
+@pytest.mark.parametrize("key", ["schema_versoin", "disks"])
+def test_manifest_rejects_unknown_keys(key):
+    """
+    Test that a typo or a key from another file fails instead of being ignored.
+    """
+    data = {"schema_version": CONFIG_SCHEMA_VERSION, "keystone": ">=0.3", key: 1}
+
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted") as exc_info:
+        RepoManifest.model_validate(data)
+
+    assert exc_info.value.errors()[0]["loc"] == (key,)
+
+
 @pytest.mark.parametrize("value", ["one", 1.5, None])
 def test_manifest_schema_version_must_be_an_integer(value):
     """
