@@ -185,6 +185,19 @@ written by root, readable by everyone (ADR-0008). Configuration is always applie
 clones may be a URL or a local working copy: after a first install with `keystone init` it is `~/keystone-config`
 (ADR-0009).
 
+`machine.yml` is written today (`MachineConfig` in `contract.py`). Python renders it and passes it to Ansible
+as `keystone.machine_file`; the `base_system` role only copies it into place (root, `0644`). The fields record
+what `install` was given:
+
+- `repo`: the `<repo>` argument exactly as given, a URL or a local path. It will point to the working copy once
+  `keystone init` exists.
+- `ref`: `--ref` as given. Without it, the branch that HEAD of the checkout was on (the default branch of a URL,
+  the current branch of a local working tree), or its full commit if HEAD was detached.
+- `host`: `--host`.
+
+`yaml.safe_dump` quotes any ref that YAML would read as another type, such as a short commit like `1234567`, so
+the file always loads back into the model.
+
 Proposed shape:
 
 ```jsonc
