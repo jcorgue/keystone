@@ -18,7 +18,7 @@ from keystone.exceptions import InvalidRepo, KeystoneException, RefNotFound
 _KEYSTONE_IDENTITY = {
     f"GIT_{role}_{field}": value
     for role in ("AUTHOR", "COMMITTER")
-    for field, value in (("NAME", "keystone"), ("EMAIL", "noreply@keystone.invalid"))
+    for field, value in (("NAME", "keystone"), ("EMAIL", "noreply@keystone.tld"))
 }
 """Who commits what keystone generates, whatever git identity the machine has (the live ISO has none)."""
 
