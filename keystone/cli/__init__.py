@@ -11,10 +11,12 @@ from rich.console import Console
 from keystone.__version__ import __title__, __version__
 from keystone.contract import CONFIG_SCHEMA_VERSION
 
+from .init import app as init_app
 from .install import app as install_app
 from .validate import app as validate_app
 
 app = typer.Typer(rich_markup_mode="rich", no_args_is_help=True)
+app.add_typer(init_app)
 app.add_typer(validate_app)
 app.add_typer(install_app)
 

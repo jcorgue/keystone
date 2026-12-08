@@ -1,0 +1,325 @@
+"""
+Suite of tests for `keystone init`: the questions, the generated repo and the messages around it.
+"""
+
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from click.testing import Result
+from typer.testing import CliRunner
+
+from keystone.cli import app
+from keystone.contract import InstallSpec, SystemSpec, load_host, load_spec_file
+from keystone.probe import Disk
+from tests.fixtures import GIB
+
+VDA = Disk(path="/dev/vda", size=64 * GIB, model=None)
+NVME = Disk(path="/dev/nvme0n1", size=512 * GIB, model="Samsung SSD 980")
+
+ANSWERS = "alice\ns3cret\ns3cret\n\n1\n\n\n"
+"""User, password twice, hostname (default), disk 1, timezone (default), keymap (default)."""
+
+# ----------------------
+# Fixtures
+# ----------------------
+
+
+@pytest.fixture
+def init_env(live_system, real_git, monkeypatch) -> SimpleNamespace:
+    """
+    Mock what `init` reads from this machine: one disk, a timezone, no keymap, off the ISO. The contract probes come
+    from `live_system`; git is real, on files under `tmp_path`. Hashing is replaced by a fast fake.
+    """
+    env = SimpleNamespace(
+        list_disks=MagicMock(return_value=[VDA]),
+        current_timezone=MagicMock(return_value="Europe/Madrid"),
+        current_keymap=MagicMock(return_value=None),
+        is_archiso=MagicMock(return_value=False),
+        hash_password=MagicMock(side_effect=lambda password: f"$6$fake${password}"),
+        live_system=live_system,
+    )
+    for name in ("list_disks", "current_timezone", "current_keymap", "is_archiso", "hash_password"):
+        monkeypatch.setattr(f"keystone.cli.init.{name}", getattr(env, name))
+    monkeypatch.setattr("keystone.cli.init.timezone_exists", live_system.timezone_exists)
+    monkeypatch.setattr("keystone.cli.init.keymap_exists", live_system.keymap_exists)
+    return env
+
+
+@pytest.fixture
+def init(tmp_path) -> Callable[..., Result]:
+    """
+    Invoke `keystone init --host laptop <tmp_path>/config` with the given answers.
+    """
+
+    def _init(answers: str | None = ANSWERS, *args: str, path: Path | None = None) -> Result:
+        target = path or tmp_path / "config"
+        return CliRunner().invoke(app, ["init", "--host", "laptop", str(target), *args], input=answers)
+
+    return _init
+
+
+def _specs(path: Path) -> tuple[InstallSpec, SystemSpec]:
+    """
+    Load the generated host's specs, schema only.
+    """
+    host_dir = path / "hosts" / "laptop"
+    return (
+        load_spec_file(host_dir / "install.yml", InstallSpec, schema_only=True),
+        load_spec_file(host_dir / "system.yml", SystemSpec, schema_only=True),
+    )
+
+
+# ----------------------
+# Tests - generated repo
+# ----------------------
+
+
+def test_init_creates_repo(init_env, init, real_git, tmp_path):
+    """
+    Test a run with the defaults: the repo validates, is committed by keystone and holds the answers.
+    """
+    result = init()
+
+    assert result.exit_code == 0, result.output
+    path = tmp_path / "config"
+    load_host(path, "laptop", schema_only=True)
+    assert real_git(path, "log", "--format=%an|%s") == "keystone|Initial commit"
+
+    install, system = _specs(path)
+    assert install.disks.disk == "/dev/vda"
+    assert system.network.hostname == "laptop"
+    assert (system.system.user.name, system.system.user.password) == ("alice", "$6$fake$s3cret")
+    assert (system.system.time_region, system.system.keymap) == ("Europe/Madrid", "us")
+    assert system.packages.video_drivers.mode == "auto"
+    init_env.hash_password.assert_called_once_with("s3cret")
+
+
+def test_init_default_path(init_env, real_git, monkeypatch, tmp_path):
+    """
+    Test that the repo goes to ./keystone-config without a path.
+    """
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["init", "--host", "laptop"], input=ANSWERS)
+
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "keystone-config" / "keystone.yml").is_file()
+
+
+def test_init_answers(init_env, init, tmp_path):
+    """
+    Test that every answer given overrides its default, and the chosen disk is the one numbered.
+    """
+    init_env.list_disks.return_value = [VDA, NVME]
+    init_env.current_keymap.return_value = "es"
+
+    result = init("bob\npw\npw\nworkstation\n2\nAmerica/New_York\nde-latin1\n")
+
+    assert result.exit_code == 0, result.output
+    install, system = _specs(tmp_path / "config")
+    assert install.disks.disk == "/dev/nvme0n1"
+    assert (system.system.user.name, system.network.hostname) == ("bob", "workstation")
+    assert (system.system.time_region, system.system.keymap) == ("America/New_York", "de-latin1")
+
+
+def test_init_detected_keymap_is_the_default(init_env, init, tmp_path):
+    """
+    Test that a keymap detected on this machine is offered as the default.
+    """
+    init_env.current_keymap.return_value = "es"
+
+    result = init()
+
+    assert "Console keymap [es]" in result.output
+    assert _specs(tmp_path / "config")[1].system.keymap == "es"
+
+
+def test_init_without_gpu_drivers(init_env, init, tmp_path):
+    """
+    Test that the drivers are left out when keystone can't pick them for this machine (no GPU detected).
+    """
+    init_env.live_system.detect_gpus.return_value = []
+
+    init()
+
+    assert _specs(tmp_path / "config")[1].packages.video_drivers.mode == "none"
+
+
+# ----------------------
+# Tests - questions
+# ----------------------
+
+
+def test_init_asks_again(init_env, init, tmp_path):
+    """
+    Test that an invalid answer is asked again, with the reason.
+    """
+    init_env.live_system.timezone_exists.side_effect = lambda zone: zone != "Mars/Base"
+    init_env.live_system.keymap_exists.side_effect = lambda keymap: keymap != "klingon"
+
+    result = init("Bad\nalice\npw\npw\nbad.name\n\n7\n1\nMars/Base\n\nklingon\n\n")
+
+    assert result.exit_code == 0, result.output
+    assert "'Bad' is not a valid username" in result.output
+    assert "'bad.name' is not a valid hostname" in result.output
+    assert "7 is not in the range 1<=x<=1" in result.output
+    assert "Timezone 'Mars/Base' does not exist on this machine" in result.output
+    assert "Keymap 'klingon' does not exist on this machine" in result.output
+    assert _specs(tmp_path / "config")[1].system.user.name == "alice"
+
+
+def test_init_password_confirmation(init_env, init):
+    """
+    Test that a password is asked again until both entries match, and never echoed.
+    """
+    result = init("alice\none\ntwo\ns3cret\ns3cret\n\n1\n\n\n")
+
+    assert result.exit_code == 0, result.output
+    assert "do not match" in result.output
+    assert "s3cret" not in result.output
+    init_env.hash_password.assert_called_once_with("s3cret")
+
+
+def test_init_always_confirms_the_disk(init_env, init):
+    """
+    Test that the disk is asked for even when it is the only one: it gets erased on install.
+    """
+    result = init()
+
+    assert "/dev/vda" in result.output
+    assert "Disk to install to (ALL ITS DATA IS ERASED on install)" in result.output
+
+
+def test_init_disk_table(init_env, init):
+    """
+    Test that each disk is shown with its number, size and model.
+    """
+    init_env.list_disks.return_value = [VDA, NVME]
+
+    result = init("alice\npw\npw\n\n1\n\n\n")
+
+    assert "/dev/nvme0n1" in result.output
+    assert "512.0 GiB" in result.output
+    assert "Samsung SSD 980" in result.output
+
+
+# ----------------------
+# Tests - refusals and failures
+# ----------------------
+
+
+def test_init_refuses_content(init_env, init, tmp_path):
+    """
+    Test that a path with content stops init before any question, untouched.
+    """
+    path = tmp_path / "config"
+    path.mkdir()
+    (path / "notes.txt").write_text("mine")
+
+    result = init(None)
+
+    assert result.exit_code == 17
+    assert "already exists and is not an empty directory" in result.output
+    assert "User name" not in result.output
+    assert [p.name for p in path.iterdir()] == ["notes.txt"]
+
+
+def test_init_refuses_a_file(init_env, init, tmp_path):
+    """
+    Test that a path that is a file is refused.
+    """
+    (tmp_path / "config").write_text("mine")
+
+    assert init(None).exit_code == 17
+
+
+def test_init_into_empty_directory(init_env, init, tmp_path):
+    """
+    Test that an existing empty directory is used.
+    """
+    (tmp_path / "config").mkdir()
+
+    assert init().exit_code == 0
+    assert (tmp_path / "config" / "keystone.yml").is_file()
+
+
+def test_init_invalid_host(init_env, init):
+    """
+    Test that a host that can't be a hostname is rejected while parsing the command line.
+    """
+    result = CliRunner().invoke(app, ["init", "--host", "bad.name"])
+
+    assert result.exit_code == 2
+    assert "Invalid value for '--host'" in result.output
+
+
+def test_init_no_disk(init_env, init, tmp_path):
+    """
+    Test that a machine without disks stops init, without creating anything.
+    """
+    init_env.list_disks.return_value = []
+
+    result = init()
+
+    assert result.exit_code == 18
+    assert "No disk found" in result.output
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_init_aborted(init_env, init, tmp_path):
+    """
+    Test that stopping in the middle of the questions (here, input runs out) creates nothing.
+    """
+    result = init("alice\n")
+
+    assert result.exit_code == 1
+    assert list(tmp_path.iterdir()) == []
+
+
+# ----------------------
+# Tests - messages
+# ----------------------
+
+
+def test_init_next_steps(init_env, init, tmp_path):
+    """
+    Test that the summary shows the disk plan and how to go on: edit, commit, install.
+    """
+    result = init()
+
+    assert "Disk plan for /dev/vda (lvm, not encrypted)" in result.output
+    for row in ("512 MiB", "8 GiB", "40 GiB", "100%FREE"):
+        assert row in result.output
+    assert "install only uses committed config" in result.output
+    assert "KEYSTONE_LUKS_PASSPHRASE" in result.output
+    assert f"keystone install --host laptop {tmp_path / 'config'}" in result.output
+
+
+def test_init_on_iso_checks_this_machine(init_env, init, tmp_path):
+    """
+    Test that on the ISO the repo is checked against this machine, and a mismatch (a disk too small for the
+    template) is a warning: the repo is still created, to be edited.
+    """
+    init_env.is_archiso.return_value = True
+    init_env.live_system.disk_usable_space.return_value = 20 * GIB
+
+    result = init()
+
+    assert result.exit_code == 0, result.output
+    assert "Warning" in result.output
+    assert "'/dev/vda' only has 20 GiB available" in result.output
+    assert (tmp_path / "config" / "keystone.yml").is_file()
+
+
+def test_init_on_iso_valid(init_env, init):
+    """
+    Test that no warning is shown when the repo fits this machine.
+    """
+    init_env.is_archiso.return_value = True
+
+    result = init()
+
+    assert result.exit_code == 0, result.output
+    assert "Warning" not in result.output

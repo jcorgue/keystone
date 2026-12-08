@@ -15,10 +15,21 @@ from urllib.parse import urlsplit
 
 from keystone.exceptions import InvalidRepo, KeystoneException, RefNotFound
 
+_KEYSTONE_IDENTITY = {
+    f"GIT_{role}_{field}": value
+    for role in ("AUTHOR", "COMMITTER")
+    for field, value in (("NAME", "keystone"), ("EMAIL", "noreply@keystone.invalid"))
+}
+"""Who commits what keystone generates, whatever git identity the machine has (the live ISO has none)."""
 
-def _git(*args: str) -> subprocess.CompletedProcess[str]:
+
+def _git(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """
     Run git, capturing its output, without ever prompting: a repo that needs credentials fails instead of waiting.
+
+    Args:
+        *args: git's arguments.
+        env: Extra environment variables for git.
 
     Raises:
         InvalidRepo: If git is not installed.
@@ -29,7 +40,7 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
             capture_output=True,
             text=True,
             check=False,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})},
         )
     except FileNotFoundError as e:
         raise InvalidRepo("git is not installed") from e
@@ -146,6 +157,30 @@ def head_ref(repo: Path) -> str:
     if commit.returncode == 0:
         return commit.stdout.strip()
     raise InvalidRepo(f"git can't read the HEAD of '{repo}': {commit.stderr.strip()}")
+
+
+def init_repo(path: Path, message: str) -> None:
+    """
+    Make the directory at `path` a git repo whose only commit, on `main`, holds every file in it.
+
+    keystone authors and commits it, so the user's identity, signing and hooks never get involved: generating a
+    repo needs no git config and never asks for a key's PIN.
+
+    Args:
+        path (Path): Directory with the files to commit.
+        message (str): Commit message, subject and body.
+
+    Raises:
+        InvalidRepo: If a git step fails.
+    """
+    for args in (
+        ("init", "--quiet", "--initial-branch=main"),
+        ("add", "--all"),
+        ("-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "--message", message),
+    ):
+        result = _git("-C", str(path), *args, env=_KEYSTONE_IDENTITY)
+        if result.returncode != 0:
+            raise InvalidRepo(f"git can't create a repo in '{path}': {result.stderr.strip()}")
 
 
 def uncommitted_paths(repo: Path, pathspecs: list[str]) -> list[str]:
