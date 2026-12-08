@@ -1,5 +1,5 @@
 """
-Install Arch Linux from the configuration files.
+Install Arch Linux from the config of a host in a config repo.
 """
 
 # TODO: Improve error message when installation fails
@@ -9,27 +9,24 @@ Install Arch Linux from the configuration files.
 #       print a little summary of the installation
 
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from keystone.contract import InstallSpec, SystemSpec, load_spec_file
+from keystone.contract import HOSTS_DIR, MANIFEST_FILE, load_host
 from keystone.exceptions import (
     InstallationFailed,
+    InvalidRepo,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
+    UncommittedChanges,
 )
 from keystone.plan import Plan
-from keystone.probe import disk_setup_done, is_archiso
+from keystone.probe import disk_setup_done, git_uncommitted_paths, is_archiso
 from keystone.runner import run_install
 
-from ._shared import (
-    DEFAULT_INSTALL_FILE,
-    DEFAULT_SYSTEM_FILE,
-    InstallFileOption,
-    SystemFileOption,
-    handle_exceptions,
-)
+from ._shared import HostOption, RepoArgument, handle_exceptions
 
 
 class _Role(StrEnum):
@@ -56,12 +53,34 @@ def _roles_before(role: _Role) -> list[_Role]:
     return _ROLE_ORDER[: _ROLE_ORDER.index(role)]
 
 
+def _require_committed_repo(repo: Path) -> None:
+    """
+    Refuse a repo whose config differs from its last commit.
+
+    The installed system must match one commit of the repo, the one its working copy and mirror will hold
+    (ADR-0008, ADR-0009). Otherwise the first `apply` would undo the uncommitted edits.
+
+    Raises:
+        InvalidRepo: If `repo` is not the root of a git repository, or git can't read it.
+        UncommittedChanges: If `keystone.yml` or anything under `hosts/` is not committed.
+    """
+    try:
+        uncommitted = git_uncommitted_paths(repo, [MANIFEST_FILE, HOSTS_DIR])
+    except RuntimeError as e:
+        raise InvalidRepo(f"Install only accepts config committed to git, and '{repo}' can't be checked: {e}") from e
+
+    if uncommitted:
+        raise UncommittedChanges(
+            f"Commit (or discard) these changes in '{repo}' before installing: {', '.join(uncommitted)}"
+        )
+
+
 @app.command()
 @handle_exceptions
 def install(
     ctx: typer.Context,
-    install_file: InstallFileOption = DEFAULT_INSTALL_FILE,
-    system_file: SystemFileOption = DEFAULT_SYSTEM_FILE,
+    repo: RepoArgument,
+    host: HostOption,
     no_confirm: Annotated[bool, typer.Option("--no-confirm", help="Avoid prompting for any confirmation.")] = False,
     quiet: Annotated[bool, typer.Option("--quiet", help="Don't print Ansible installation progress.")] = False,
     force_wipe: Annotated[
@@ -77,7 +96,7 @@ def install(
     ] = None,
 ) -> None:
     """
-    Install Arch Linux from the configuration files.
+    Install Arch Linux from the config of a host in a config repo.
     """
     # Reject invalid option combinations before anything else, including the confirmation prompt
     if from_role and skip_roles:
@@ -86,8 +105,9 @@ def install(
     if not is_archiso():
         raise NotArchISOEnvironment("You must run the script from an official Arch Linux live ISO.")
 
-    install_spec = load_spec_file(install_file, InstallSpec)
-    system_spec = load_spec_file(system_file, SystemSpec)
+    # Validation errors come first: they are what the user has to fix before committing
+    install_spec, system_spec = load_host(repo, host)
+    _require_committed_repo(repo)
 
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
     will_wipe = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())

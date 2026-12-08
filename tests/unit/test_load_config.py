@@ -1,16 +1,24 @@
 """
-Suite of tests for `load_spec_file`.
+Suite of tests for loading config: single files (`load_spec_file`) and hosts of a config repo (`load_host`).
 """
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from keystone.contract import InstallSpec, SystemSpec, load_spec_file
-from keystone.exceptions import ConfigFileNotFound, InvalidYAMLConfigFile, UnreadableConfigFile
-from tests.fixtures import VALID_INSTALL_FILE, VALID_SYSTEM_FILE
+from keystone.contract import InstallSpec, SystemSpec, load_host, load_spec_file
+from keystone.exceptions import (
+    ConfigFileNotFound,
+    HostNotFound,
+    IncompatibleKeystoneVersion,
+    InvalidRepo,
+    InvalidYAMLConfigFile,
+    UnreadableConfigFile,
+)
+from tests.fixtures import EXAMPLE_REPO, VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE
 
 # ----------------------
 # Fixtures
@@ -31,8 +39,24 @@ def write_config(tmp_path):
     return _write
 
 
+@pytest.fixture
+def repo(tmp_path) -> Path:
+    """
+    Copy of the valid test repo that tests can modify.
+    """
+    return Path(shutil.copytree(VALID_REPO, tmp_path / "repo"))
+
+
+def _touch(path: Path) -> Path:
+    """
+    Create an empty file and return its path.
+    """
+    path.touch()
+    return path
+
+
 # ----------------------
-# Tests
+# Tests - load_spec_file
 # ----------------------
 
 
@@ -165,3 +189,109 @@ def test_load_never_executes_yaml_tags(write_config):
 
     with pytest.raises(InvalidYAMLConfigFile):
         load_spec_file(path, InstallSpec)
+
+
+# ----------------------
+# Tests - load_host
+# ----------------------
+
+
+def test_load_host_valid(live_system):
+    """
+    Test that a host of a valid repo loads into its two specs, fully validated.
+    """
+    install, system = load_host(VALID_REPO, VALID_HOST)
+
+    assert install.disks.disk == "/dev/vda"
+    assert system.system.user.name == "tester"
+    live_system.disk_exists.assert_called_once()
+
+
+def test_load_host_schema_only(live_system):
+    """
+    Test that `schema_only=True` reaches both files.
+    """
+    live_system.disk_exists.return_value = False
+    live_system.locale_exists.return_value = False
+
+    load_host(VALID_REPO, VALID_HOST, schema_only=True)
+
+
+@pytest.mark.parametrize("make_path", [lambda tmp: tmp / "missing", lambda tmp: _touch(tmp / "file")])
+def test_load_host_repo_not_a_directory(tmp_path, make_path):
+    """
+    Test that a repo path that doesn't exist, or is a file, raises `InvalidRepo`.
+    """
+    path = make_path(tmp_path)
+
+    with pytest.raises(InvalidRepo, match=f"'{path}' is not a directory"):
+        load_host(path, VALID_HOST)
+
+
+def test_load_host_without_manifest(repo):
+    """
+    Test that a directory without `keystone.yml` is not taken for a config repo.
+    """
+    (repo / "keystone.yml").unlink()
+
+    with pytest.raises(InvalidRepo, match=r"is not a keystone config repo: there is no keystone\.yml"):
+        load_host(repo, VALID_HOST)
+
+
+def test_load_host_checks_manifest_first(repo):
+    """
+    Test that an incompatible manifest is reported before anything about the host.
+    """
+    (repo / "keystone.yml").write_text('schema_version: 1\nkeystone: ">=99"\n')
+
+    with pytest.raises(IncompatibleKeystoneVersion):
+        load_host(repo, "missing-host")
+
+
+def test_load_host_unknown_host(repo):
+    """
+    Test that an unknown host raises `HostNotFound`, listing the hosts the repo has, sorted.
+    """
+    (repo / "hosts" / "alpha").mkdir()
+    _touch(repo / "hosts" / "not-a-host.yml")
+
+    with pytest.raises(HostNotFound, match=r"Host 'laptop' not found in .*Available hosts: alpha, test$"):
+        load_host(repo, "laptop")
+
+
+def test_load_host_without_hosts(repo):
+    """
+    Test that a repo without `hosts/` reports that it has no hosts.
+    """
+    shutil.rmtree(repo / "hosts")
+
+    with pytest.raises(HostNotFound, match="Available hosts: none"):
+        load_host(repo, VALID_HOST)
+
+
+@pytest.mark.parametrize("host", ["..", "../hosts/test", "test/../test", ".", ""])
+def test_load_host_rejects_paths(repo, host):
+    """
+    Test that the host must be the name of a directory under `hosts/`, never a path that leads elsewhere.
+    """
+    with pytest.raises(HostNotFound):
+        load_host(repo, host)
+
+
+@pytest.mark.parametrize("name", ["install.yml", "system.yml"])
+def test_load_host_missing_file(live_system, repo, name):
+    """
+    Test that a host without one of its files raises `ConfigFileNotFound`, naming the file.
+    """
+    path = repo / "hosts" / VALID_HOST / name
+    path.unlink()
+
+    with pytest.raises(ConfigFileNotFound, match=f"The file '{path}' does not exist"):
+        load_host(repo, VALID_HOST)
+
+
+def test_example_repo_is_valid():
+    """
+    Test that the example repo shipped for users passes schema validation, so it can't drift from the models.
+    """
+    load_host(EXAMPLE_REPO, "example", schema_only=True)

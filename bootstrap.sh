@@ -147,6 +147,13 @@ sync_pacman_dbs() {
     ex pacman -Sy --noconfirm >/dev/null
 }
 
+install_git() {
+    # The ISO doesn't ship git, and `keystone install` only installs config
+    # committed to a git repo.
+    echo "info: Installing git..."
+    ex pacman -S --needed --noconfirm git >/dev/null
+}
+
 fetch_source() {
     # Check if `KEYSTONE_SOURCE` is passed to the script to skip downloading remote repo
     if [[ -d "${KEYSTONE_SOURCE}" ]]; then
@@ -197,6 +204,7 @@ main() {
     # Expand tmpfs, fetch project and install it
     expand_tmpfs
     sync_pacman_dbs
+    install_git
     cd "${TMP_DIR}" || exit "${ERR_COMMAND_FAILED}"
     fetch_source
     install_keystone
@@ -205,10 +213,11 @@ main() {
 
 success: keystone is installed. Available commands:
 
-  keystone validate [--config-file <file>]    Check a config file without installing
-  keystone install [--config-file <file>]     Run the installation
+  keystone validate --host <host> <repo>    Check a host's config without installing
+  keystone install --host <host> <repo>     Install a host from its committed config
 
-Both read ./config.yml unless --config-file is given.
+<repo> is a local git repo with a keystone.yml at its root and one directory per
+host under hosts/. See examples/keystone-config in the keystone source.
 
 You can run any command with the --help flag for more information.
 

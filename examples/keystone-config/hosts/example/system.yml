@@ -1,37 +1,13 @@
-# keystone - config.yml
+# keystone - hosts/<host>/system.yml
+#
+# System config: everything `keystone apply` converges on every run (network, users, locale, SSH, packages).
+# Edit it, commit, and apply.
 #
 # Required:
-#   - disks.disk
-#   - disks.partitions.boot
-#   - disks.partitions.root
 #   - system.user.name
 #   - system.user.password
 #
 # Everything else is optional and falls back to the default shown.
-
-disks:
-  disk: /dev/vda  # Required - must be a valid disk
-
-  layout: standard  # Optional - Choose one of: standard | lvm - Default: standard
-
-  # Partition sizes format: integer + unit, e.g. "40 GiB", "512 MiB". MiB or GiB only.
-  # One partition may use "100%FREE" instead of a size to claim all remaining space.
-  partitions:
-    boot: 512 MiB  # Required - min 512 MiB
-    swap: 8 GiB  # Optional - Default: null (no swap) - Min. 512 MiB
-    root: 40 GiB  # Required - min 10 GiB
-    var: null  # Optional - Default: null (no separate /var) - Min 2 GiB
-    home: 100%FREE  # Optional - Default: null (no separate /home) - Min 1 GiB
-
-  encryption:  # Optional - omit if don't want encryption
-    enabled: false  # Optional - Default: false
-    passphrase_env_var: KEYSTONE_LUKS_PASSPHRASE  # Optional - Default: KEYSTONE_LUKS_PASSPHRASE - Read from this env var, never stored here
-
-  lvm_config:  # Optional - Only used if disks.layout = lvm
-    vg_name: vg0  # Optional - Default: vg0
-    lv_root_name: lv_root  # Optional - Default: lv_root
-    lv_home_name: lv_home  # Optional - Default: lv_home
-    lv_var_name: lv_var  # Optional - Default: lv_var
 
 network:
   hostname: keystone  # Optional - Default: keystone - Single label, no dots (the domain goes in `domain`)
@@ -48,7 +24,7 @@ system:
     name: example-user  # Required - Lowercase start, alphanumeric/underscore/hyphen, max 32 chars
     password: "$6$examplesalt$REPLACE_WITH_REAL_HASH..."  # Required - SHA-512 hash, e.g. `mkpasswd -m sha-512`
     root_password: null  # Optional - Leave empty to disable root login (recommended)
-    shell: bash  # Optional - Default: bash
+    shell: bash  # Optional - Default: bash - Choose one of: bash | zsh | fish
   time_region: Europe/Madrid  # Optional - Default: Europe/Madrid - Must exist in /usr/share/zoneinfo
   locale: en_US.UTF-8  # Optional - Default: en_US.UTF-8
   keymap: us  # Optional - Default: us
@@ -73,4 +49,3 @@ packages:
 
 extras:
   dotfiles_repo: null  # Optional - Default: null - https:// URL only
-  post_install_script: null  # Optional - Default: null - URL or path, runs at the end of install

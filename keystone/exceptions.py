@@ -64,6 +64,24 @@ class InvalidYAMLConfigFile(KeystoneException):
     exit_code = 12
 
 
+class InvalidRepo(KeystoneException):
+    """Raised when the given path is not a usable config repo: not a directory, no manifest, or not a git repo."""
+
+    exit_code = 13
+
+
+class HostNotFound(KeystoneException):
+    """Raised when the requested host has no directory under `hosts/` in the config repo."""
+
+    exit_code = 14
+
+
+class UncommittedChanges(KeystoneException):
+    """Raised when the config repo has changes that are not committed: only committed config is installed."""
+
+    exit_code = 15
+
+
 class InstallationFailed(KeystoneException):
     """Raised when Ansible returns a non-successful status."""
 
