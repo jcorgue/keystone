@@ -93,6 +93,9 @@ A change is done when:
 - Anything destructive (partitioning, removals) goes through an explicit plan-and-confirm
   gate.
 - Secrets never land in the repo, on a command line, or in logs.
+- Comments, docstrings and tests describe what the code does now. When behaviour changes or is removed, delete
+  what referred to it instead of noting that it's gone: until the first release there is no old behaviour anyone
+  knows, and history lives in the commits. Explaining why the current design is as it is stays.
 
 ## Commits
 
