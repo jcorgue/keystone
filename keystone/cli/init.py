@@ -62,12 +62,22 @@ def _check_with(adapter: TypeAdapter[str]) -> Callable[[str], str]:
 PathArgument = Annotated[Path, typer.Argument(help="Directory to create the repo in. Must not exist, or be empty.")]
 """Annotated alias used for the `[path]` argument."""
 
+_check_hostname = _check_with(TypeAdapter(Hostname))
+
+
+def _check_host(value: str | None) -> str | None:
+    """
+    Check `--host` like a hostname, when given: without it the host is named after the hostname answer.
+    """
+    return None if value is None else _check_hostname(value)
+
+
 NewHostOption = Annotated[
-    str,
+    str | None,
     typer.Option(
         "--host",
-        help="Host to create: its directory under hosts/, and the default hostname.",
-        callback=_check_with(TypeAdapter(Hostname)),
+        help="Host to create: its directory under hosts/, and the default hostname. Defaults to the hostname answer.",
+        callback=_check_host,
     ),
 ]
 """Annotated alias used for the `--host` option of `init`: a name for a new host, checked like a hostname."""
@@ -131,14 +141,15 @@ def _video_mode() -> DriversModeEnum:
     return DriversModeEnum.AUTO
 
 
-def _ask(host: str, console: Console) -> RepoAnswers:
+def _ask(host: str | None, console: Console) -> RepoAnswers:
     """
-    Ask what can't be detected and detect the rest. Each answer is checked as it is given.
+    Ask what can't be detected and detect the rest. Each answer is checked as it is given. Without a `host`, the host
+    is named after the hostname.
     """
     user = typer.prompt("User name", value_proc=_check_with(TypeAdapter(Username)))
     # The plaintext only lives here: it is hashed at once and never stored, logged or passed to another process
     password_hash = hash_password(typer.prompt("Password", hide_input=True, confirmation_prompt=True))
-    hostname = typer.prompt("Hostname", default=host, value_proc=_check_with(TypeAdapter(Hostname)))
+    hostname = typer.prompt("Hostname", default=host, value_proc=_check_hostname)
     disk = _ask_disk(console)
     time_region = typer.prompt(
         "Timezone",
@@ -151,7 +162,7 @@ def _ask(host: str, console: Console) -> RepoAnswers:
         value_proc=_check_exists(keymap_exists, "Keymap"),
     )
     return RepoAnswers(
-        host=host,
+        host=host or hostname,
         disk=disk,
         hostname=hostname,
         user=user,
@@ -181,7 +192,7 @@ def _print_disk_plan(install: InstallSpec, console: Console) -> None:
 
 @app.command()
 @handle_exceptions
-def init(ctx: typer.Context, host: NewHostOption, path: PathArgument = _DEFAULT_PATH) -> None:
+def init(ctx: typer.Context, host: NewHostOption = None, path: PathArgument = _DEFAULT_PATH) -> None:
     """
     Generate a config repo with one host, ready to install.
 
@@ -195,6 +206,7 @@ def init(ctx: typer.Context, host: NewHostOption, path: PathArgument = _DEFAULT_
     answers = _ask(host, console)
     create_repo(path, answers)
 
+    host = answers.host
     host_dir = Path(HOSTS_DIR, host)
     install, _ = load_host_config(path, host, schema_only=True)
     print_success(f"Config repo for host {bold_underline(host)} created in {bold_underline(str(path))}", console)
