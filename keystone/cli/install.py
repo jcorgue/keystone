@@ -14,7 +14,7 @@ from typing import Annotated
 
 import typer
 
-from keystone.contract import HOSTS_DIR, MANIFEST_FILE, MachineConfig, load_host
+from keystone.contract import HOSTS_DIR, MANIFEST_FILE, MachineConfig, load_host_config
 from keystone.exceptions import (
     InstallationFailed,
     MutuallyExclusiveOpts,
@@ -105,7 +105,7 @@ def install(
     # The specs hold everything the install needs, so a temporary clone is only needed while loading them
     with checkout(repo, ref) as path:
         # Validation errors come first: they are what the user has to fix before committing
-        install_spec, system_spec = load_host(path, host)
+        install_spec, system_spec = load_host_config(path, host)
 
         # A clone is one commit by construction; a local working tree must match its last commit
         if ref is None and not is_remote(repo):

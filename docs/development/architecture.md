@@ -64,7 +64,7 @@ of the former single `config.yml`, so the roles read the same variables.
 
 ### Repo loading
 
-`load_host(repo, host)` is the only entry point the commands use. It loads and checks the manifest first, so a
+`load_host_config(repo, host)` is the only entry point the commands use. It loads and checks the manifest first, so a
 repo written for another keystone fails on its requirements, not on a confusing schema error. Then it loads the
 host's two specs. The host must be one of the directories listed under `hosts/`, never a path joined blindly, so
 `--host ../x` can't escape the repo.
@@ -85,14 +85,14 @@ The documented repo format lives only in [keystone/templates/](../../keystone/te
   before `install`.
 - The password is hashed in-process with passlib (SHA-512 crypt); the plaintext never reaches a file, a command
   line or another process.
-- The repo is built in a temporary directory next to `path`, loaded back with `load_host(schema_only=True)` (a
+- The repo is built in a temporary directory next to `path`, loaded back with `load_host_config(schema_only=True)` (a
   template can't drift from the models), committed by keystone on `main` (`repo.init_repo`: no user identity,
   signing or hooks) and only then renamed to `path`. A failure or Ctrl+C leaves nothing behind; a `path` with
   content is refused before any question.
 - On the live ISO the repo is also validated against the machine; a mismatch (a disk too small for the template)
   is a warning, since the repo can be edited and committed before `install`.
 
-`repo.checkout(source, ref)` decides which directory `load_host` reads. `install` and `validate` take the same
+`repo.checkout(source, ref)` decides which directory `load_host_config` reads. `install` and `validate` take the same
 `<repo>` and `--ref`:
 
 | `<repo>` | Without `--ref` | With `--ref <branch\|tag\|commit>` |
@@ -149,7 +149,7 @@ Every check that depends on the running machine — including environment variab
 
 A config repo declares two requirements in its manifest, `<repo>/keystone.yml` (ADR-0002, ADR-0006), and keystone
 refuses a repo that doesn't meet them. `RepoManifest` validates the format and `check_manifest` the requirements,
-keystone version first. `load_host` checks the manifest before reading any host file.
+keystone version first. `load_host_config` checks the manifest before reading any host file.
 
 ```yaml
 schema_version: 1        # format the repo is written in
@@ -309,7 +309,7 @@ What keystone cannot provide, and the planned mitigation where one exists:
 ## CLI
 
 - Commands are wrapped in `@handle_exceptions`, which renders `KeystoneException` and Pydantic `ValidationError`
-  as Rich panels and exits with the matching code. `load_host` validates every file of the host in one pass and
+  as Rich panels and exits with the matching code. `load_host_config` validates every file of the host in one pass and
   raises `InvalidConfig` with each file's errors; the panel groups them under the file's repo-relative path. Exceptions never decide how the program ends, so a future UI
   can consume the same exceptions.
 - Unexpected exceptions are keystone bugs: print the full traceback (`console.print_exception()`, never with

@@ -1096,7 +1096,7 @@ def _list_hosts(repo: Path) -> list[str]:
     return sorted(path.name for path in hosts_dir.iterdir() if path.is_dir())
 
 
-def load_host(repo: Path, host: str, schema_only: bool = False) -> tuple[InstallSpec, SystemSpec]:
+def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[InstallSpec, SystemSpec]:
     """
     Load and validate the config of one host from a local config repo (ADR-0002).
 

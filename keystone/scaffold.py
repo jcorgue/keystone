@@ -23,7 +23,7 @@ from keystone.contract import (
     MANIFEST_FILE,
     SYSTEM_FILE,
     DriversModeEnum,
-    load_host,
+    load_host_config,
 )
 from keystone.repo import init_repo
 
@@ -128,6 +128,6 @@ def create_repo(path: Path, answers: RepoAnswers) -> None:
         for relative, content in render_repo(answers).items():
             (staging / relative).parent.mkdir(parents=True, exist_ok=True)
             (staging / relative).write_text(content)
-        load_host(staging, answers.host, schema_only=True)
+        load_host_config(staging, answers.host, schema_only=True)
         init_repo(staging, _COMMIT_MESSAGE)
         staging.rename(path)  # Replaces `path` only if it is an empty directory

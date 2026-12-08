@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from keystone import repo
-from keystone.contract import load_host
+from keystone.contract import load_host_config
 from keystone.exceptions import InvalidRepo, InvalidYAMLConfigFile, RefNotFound
 from tests.conftest import ConfigOrigin
 from tests.fixtures import VALID_HOST
@@ -120,7 +120,7 @@ def test_checkout_errors_name_source(config_origin: ConfigOrigin):
     source = str(config_origin.path)
 
     with pytest.raises(InvalidYAMLConfigFile) as exc_info, repo.checkout(source + "/", "main") as path:
-        load_host(path, VALID_HOST)
+        load_host_config(path, VALID_HOST)
 
     assert f"File '{source}@main/hosts/{VALID_HOST}/install.yml' is not valid YAML" in exc_info.value.msg
     assert str(path) not in str(exc_info.value)
