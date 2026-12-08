@@ -13,6 +13,7 @@ from tests.fixtures import (
     GIB,
     IW_DEV_OUTPUT,
     LOCALE_GEN,
+    LSBLK_DISKS_OUTPUT,
     LSBLK_OUTPUT,
     LSBLK_SIZES_OUTPUT,
     LSPCI_OUTPUT,
@@ -240,6 +241,32 @@ def test_disk_usable_space_unknown_or_sizeless_device(fake_run, lsblk_sizes_outp
     assert probe.disk_usable_space(device, False, False) == 0
 
 
+def test_list_disks_only_targets(fake_run):
+    """
+    Test that only installable disks are listed, in lsblk order: no loop, optical, zram or media-less device, and
+    never the USB stick the ISO booted from.
+    """
+    calls = fake_run(stdout=LSBLK_DISKS_OUTPUT.read_text())
+
+    assert probe.list_disks() == [
+        probe.Disk(path="/dev/vda", size=64 * GIB, model=None),
+        probe.Disk(path="/dev/nvme0n1", size=512110190592, model="Samsung SSD 980"),
+    ]
+    assert calls[0]["cmd"][:4] == ["lsblk", "--json", "--list", "--bytes"]
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [FileNotFoundError("lsblk"), subprocess.CalledProcessError(1, "lsblk")],
+)
+def test_list_disks_tool_failure(fake_run, exc):
+    """
+    Test that `list_disks` reports no disks when lsblk is missing or fails.
+    """
+    fake_run(exc=exc)
+    assert probe.list_disks() == []
+
+
 @pytest.mark.parametrize(
     "exc",
     [FileNotFoundError("lsblk"), subprocess.CalledProcessError(1, "lsblk")],
@@ -307,6 +334,64 @@ def test_timezone_exists(zoneinfo_root, region, expected):
     Test that `timezone_exists` accepts only existing zone files.
     """
     assert probe.timezone_exists(region) is expected
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_current_timezone(monkeypatch, tmp_path, zoneinfo_root, relative):
+    """
+    Test that the timezone is read from the `/etc/localtime` symlink, absolute or relative (`../usr/...`).
+    """
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    zone = zoneinfo_root / "Europe" / "Madrid"
+    (etc / "localtime").symlink_to(Path("..", zone.relative_to(tmp_path)) if relative else zone)
+    monkeypatch.setattr(probe, "_LOCALTIME", etc / "localtime")
+
+    assert probe.current_timezone() == "Europe/Madrid"
+
+
+@pytest.mark.parametrize("kind", ["missing", "file", "elsewhere"])
+def test_current_timezone_unknown(monkeypatch, tmp_path, kind):
+    """
+    Test that no timezone is reported when `/etc/localtime` is missing, a plain file or a symlink outside zoneinfo.
+    """
+    localtime = tmp_path / "localtime"
+    if kind == "file":
+        localtime.write_text("TZif")
+    elif kind == "elsewhere":
+        localtime.symlink_to("/opt/zones/Europe/Madrid")
+    monkeypatch.setattr(probe, "_LOCALTIME", localtime)
+
+    assert probe.current_timezone() is None
+
+
+@pytest.mark.parametrize(
+    "content, expected",
+    [
+        ("KEYMAP=es\n", "es"),
+        ('FONT=ter-132n\nKEYMAP="de-latin1"\n', "de-latin1"),
+        ("KEYMAP = us \n", "us"),
+        ("FONT=ter-132n\n", None),
+        ("KEYMAP=\n", None),
+    ],
+)
+def test_current_keymap(monkeypatch, tmp_path, content, expected):
+    """
+    Test that the keymap is the `KEYMAP` value of vconsole.conf, unquoted, or None when it's not set.
+    """
+    vconsole = tmp_path / "vconsole.conf"
+    vconsole.write_text(content)
+    monkeypatch.setattr(probe, "_VCONSOLE_CONF", vconsole)
+
+    assert probe.current_keymap() == expected
+
+
+def test_current_keymap_without_vconsole(monkeypatch, tmp_path):
+    """
+    Test that no keymap is reported without vconsole.conf, as on the live ISO.
+    """
+    monkeypatch.setattr(probe, "_VCONSOLE_CONF", tmp_path / "missing")
+    assert probe.current_keymap() is None
 
 
 @pytest.mark.parametrize("keymap, expected", [("us", True), ("es", True), ("u", False), ("dvorak", False)])

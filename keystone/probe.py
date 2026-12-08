@@ -1,5 +1,5 @@
 """
-Live-system probing functions used for semantic config validation.
+Live-system probing functions used for semantic config validation and to prefill `keystone init`.
 """
 
 # TODO: Improve the way of getting the disk available size since `lsblk` doesn't care about used/free space
@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 _FIRST_PARTITION_START_RESERVED = 1 * (1024**2)  # 1 MiB - the first start partition offset
@@ -20,7 +21,11 @@ _LUKS2_CONTAINER_RESERVED = 16 * (1024**2)  # 16 MiB - LUKS container size
 _RESERVED_BYTES = _FIRST_PARTITION_START_RESERVED + _GPT_END_BYTES_RESERVED
 
 _ZONEINFO_ROOT = Path("/usr/share/zoneinfo")
+_LOCALTIME = Path("/etc/localtime")
+_VCONSOLE_CONF = Path("/etc/vconsole.conf")
 _LOCALE_GEN = Path("/etc/locale.gen")
+_ISO_BOOT_MOUNT = "/run/archiso/bootmnt"
+"""Where the live ISO mounts the medium it booted from: that disk is never a target."""
 _EFI_CHECK_FILE = Path("/sys/firmware/efi/fw_platform_size")
 _ARCHISO_ROOT = Path("/run/archiso/airootfs")
 _PACMAN_SYNC_DIR = Path("/var/lib/pacman/sync")
@@ -108,6 +113,45 @@ def disk_exists(device: str) -> bool:
     return device in paths
 
 
+@dataclass(frozen=True)
+class Disk:
+    """A whole disk keystone could install to."""
+
+    path: str
+    size: int
+    """Size in bytes."""
+    model: str | None
+
+
+def list_disks() -> list[Disk]:
+    """
+    List the disks keystone could install to, in `lsblk` order.
+
+    Leaves out what is never a target: partitions, loop and optical devices, zram, disks without media (size 0, e.g.
+    an empty card reader) and the medium the live ISO booted from.
+
+    Returns:
+        list[Disk]: The candidate disks; empty when there are none or lsblk fails.
+    """
+    try:
+        result = subprocess.run(
+            ["lsblk", "--json", "--list", "--bytes", "--output", "NAME,PKNAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return []
+
+    devices = json.loads(result.stdout).get("blockdevices", [])
+    iso_media = {dev["pkname"] or dev["name"] for dev in devices if _ISO_BOOT_MOUNT in (dev.get("mountpoints") or [])}
+    return [
+        Disk(path=dev["path"], size=dev["size"], model=dev.get("model"))
+        for dev in devices
+        if dev["type"] == "disk" and dev["size"] and not dev["name"].startswith("zram") and dev["name"] not in iso_media
+    ]
+
+
 def disk_usable_space(device: str, is_encrypted: bool, is_lvm: bool) -> int:
     """
     Space safely available for user partitions, accounting for all reserves:
@@ -173,6 +217,45 @@ def timezone_exists(time_region: str) -> bool:
         bool: True if the corresponding zoneinfo file exists, False otherwise.
     """
     return (_ZONEINFO_ROOT / time_region).is_file()
+
+
+def current_timezone() -> str | None:
+    """
+    Return the timezone this machine is set to, from the `/etc/localtime` symlink.
+
+    Returns:
+        str | None: The Region/City identifier, e.g. "Europe/Madrid", or None when `/etc/localtime` is not a symlink
+        into `/usr/share/zoneinfo`.
+    """
+    try:
+        target = _LOCALTIME.readlink()
+    except OSError:
+        return None
+
+    # The symlink may be relative (`../usr/share/zoneinfo/...`): resolve it against /etc without following further
+    zone = Path(os.path.normpath(_LOCALTIME.parent / target))
+    return str(zone.relative_to(_ZONEINFO_ROOT)) if zone.is_relative_to(_ZONEINFO_ROOT) else None
+
+
+def current_keymap() -> str | None:
+    """
+    Return the console keymap this machine is set to, from `/etc/vconsole.conf`.
+
+    On the live ISO a keymap loaded with `loadkeys` leaves no trace there, so it can't be detected.
+
+    Returns:
+        str | None: The `KEYMAP` value, e.g. "es", or None when the file or the key is missing.
+    """
+    try:
+        lines = _VCONSOLE_CONF.read_text().splitlines()
+    except OSError:
+        return None
+
+    for line in lines:
+        key, _, value = line.partition("=")
+        if key.strip() == "KEYMAP" and (keymap := value.strip().strip("\"'")):
+            return keymap
+    return None
 
 
 def keymap_exists(keymap: str) -> bool:

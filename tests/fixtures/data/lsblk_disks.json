@@ -1,0 +1,13 @@
+{
+   "blockdevices": [
+      {"name": "loop0", "pkname": null, "path": "/dev/loop0", "size": 838860800, "model": null, "type": "loop", "mountpoints": ["/run/archiso/airootfs"]},
+      {"name": "sda", "pkname": null, "path": "/dev/sda", "size": 16008609792, "model": "USB Flash Drive", "type": "disk", "mountpoints": [null]},
+      {"name": "sda1", "pkname": "sda", "path": "/dev/sda1", "size": 1237319680, "model": null, "type": "part", "mountpoints": ["/run/archiso/bootmnt"]},
+      {"name": "sdb", "pkname": null, "path": "/dev/sdb", "size": 0, "model": "Multiple Reader", "type": "disk", "mountpoints": [null]},
+      {"name": "sr0", "pkname": null, "path": "/dev/sr0", "size": 1073741312, "model": "QEMU DVD-ROM", "type": "rom", "mountpoints": [null]},
+      {"name": "zram0", "pkname": null, "path": "/dev/zram0", "size": 4294967296, "model": null, "type": "disk", "mountpoints": ["[SWAP]"]},
+      {"name": "vda", "pkname": null, "path": "/dev/vda", "size": 68719476736, "model": null, "type": "disk", "mountpoints": [null]},
+      {"name": "vda1", "pkname": "vda", "path": "/dev/vda1", "size": 536870912, "model": null, "type": "part", "mountpoints": [null]},
+      {"name": "nvme0n1", "pkname": null, "path": "/dev/nvme0n1", "size": 512110190592, "model": "Samsung SSD 980", "type": "disk", "mountpoints": [null]}
+   ]
+}
