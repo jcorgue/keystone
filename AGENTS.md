@@ -84,7 +84,7 @@ A change is done when:
 - Don't over-modularize. The project should feel like one connected machine. A module for one function used in
   one place is worse than a helper next to its caller.
 - Handle cases, don't silence them. An explicit, legible failure beats a `# type: ignore` or a swallowed error.
-- Anything destructive (partitioning, removals, `post_install_script`) goes through an explicit plan-and-confirm
+- Anything destructive (partitioning, removals) goes through an explicit plan-and-confirm
   gate.
 - Secrets never land in the repo, on a command line, or in logs.
 

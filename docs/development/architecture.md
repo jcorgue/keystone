@@ -42,10 +42,23 @@ Dependencies run one way: `cli → plan → contract → probe`. `probe` imports
 Defined entirely by the Pydantic models in `contract.py`. Anything that writes a config (a future `keystone init`)
 and anything that reads it use the same models, so they can't drift.
 
-**(target)** Split into two root models matching the repo layout (ADR-0002, ADR-0003):
+One root model per repo file (ADR-0002, ADR-0003):
 
-- `InstallSpec` — `hosts/<host>/install.yml`: disk, layout, partitions, encryption, boot.
-- `SystemSpec` — `hosts/<host>/system.yml`: users, locale, network, packages, services, dotfiles, SSH.
+| Model | File | Holds |
+|-------|------|-------|
+| `RepoManifest` | `keystone.yml` | Schema version and keystone requirement (see [Versioning](#versioning)) |
+| `InstallSpec` | `hosts/<host>/install.yml` | `disks`: disk, layout, partitions, LVM names, encryption |
+| `SystemSpec` | `hosts/<host>/system.yml` | `network`, `system` (user, locale, time region, keymap), `security`, `packages`, `extras` |
+
+A setting belongs in `install.yml` when keystone can't converge it on a running system, not because it is
+destructive: `apply` refuses to run when `install.yml` differs from the snapshot taken at install time (ADR-0003),
+so the only way to change it is a reinstall. Destructive steps in `system.yml` (removals) go through `apply`'s
+plan-and-confirm gate instead.
+
+Every model inherits from `_StrictModel` (`extra="forbid"`): an unknown key fails validation at its location
+instead of being ignored, which catches typos and keys placed in the wrong file. `load_spec_file(path, model)`
+reads any of the three files. `Plan` takes an `InstallSpec` and a `SystemSpec`; both keep the top-level sections
+of the former single `config.yml`, so the roles read the same variables.
 
 ### Conventions
 
@@ -67,8 +80,8 @@ and anything that reads it use the same models, so they can't drift.
 The pass is selected by Pydantic's validation context, which propagates into nested models:
 
 ```python
-Config.model_validate(data)  # full: schema + live-system checks
-Config.model_validate(data, context={"schema_only": True})  # schema only: CI, no real hardware
+SystemSpec.model_validate(data)  # full: schema + live-system checks
+SystemSpec.model_validate(data, context={"schema_only": True})  # schema only: CI, no real hardware
 ```
 
 No context means **full** validation. Semantic checks live on the model that owns the data and call `probe.py`.
@@ -160,8 +173,7 @@ Proposed shape:
 compare install snapshot → compute diff against the last generation's `managed` set → show plan → confirm → run →
 append generation.
 
-Any destructive step (partitioning, removals, `post_install_script`) goes through an explicit
-plan-and-confirm gate.
+Any destructive step (partitioning, removals) goes through an explicit plan-and-confirm gate.
 
 ---
 
