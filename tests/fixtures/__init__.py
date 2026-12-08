@@ -10,6 +10,7 @@ from .constants import (
     GIB,
     IW_DEV_OUTPUT,
     LOCALE_GEN,
+    LSBLK_DISKS_OUTPUT,
     LSBLK_OUTPUT,
     LSBLK_SIZES_OUTPUT,
     LSPCI_OUTPUT,
