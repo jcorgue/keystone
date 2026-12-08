@@ -7,7 +7,7 @@ Two lifecycles (see [ADR-0001](docs/adr/0001-two-lifecycles.md)):
 
 | Command | Runs on | What it does |
 |---------|---------|--------------|
-| `keystone init --host <h> [path]` | Arch live ISO or anywhere | Generate a committed config repo from the templates, asking only what can't be detected |
+| `keystone init [--host <h>] [path]` | Arch live ISO or anywhere | Generate a committed config repo from the templates, asking only what can't be detected |
 | `keystone install --host <h> <repo>` | Arch live ISO, once | Partition disks, pacstrap, apply the system config in a chroot, record state |
 | `keystone apply` | The installed system, repeatedly | Sync the repo mirror, refuse install-time changes, show a plan, converge the system |
 | `keystone validate <repo>` | Anywhere | Schema (+ live-system) validation, no changes |
