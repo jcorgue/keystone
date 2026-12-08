@@ -27,13 +27,14 @@ config repo ──► contract (validate) ──► plan (compute) ──► run
 |--------|----------------|
 | `contract.py` | Pydantic models for the config, `Annotated` field types, schema + semantic validation |
 | `probe.py` | Read-only live-system queries (disks, locale, timezone, keymap, GPUs, pacman, environment variables). The only module that reads the environment. Never imports the models |
+| `repo.py` | Where the config repo comes from: local working tree or a temporary clone at a ref, and the committed-config check. The only module that runs git (it passes the environment through to git, but reads nothing from it) |
 | `plan.py` | Turns a validated config into the concrete variables Ansible needs (partition table, mounts, LVM, LUKS, hooks, packages) |
 | `runner.py` | The **only** module that touches `ansible-runner` |
 | `exceptions.py` | Exceptions carrying structured data and an `exit_code`; they never terminate the process |
 | `cli/` | Typer app, one module per subcommand; renders exceptions; owns process exit |
 
-Dependencies run one way: `cli → plan → contract → probe`. `probe` imports nothing from keystone except
-`exceptions`.
+Dependencies run one way: `cli → plan → contract → probe`, plus `cli → repo`. `probe` and `repo` import nothing
+from keystone except `exceptions`.
 
 ---
 
@@ -68,13 +69,31 @@ host's two specs. The host must be one of the directories listed under `hosts/`,
 `--host ../x` can't escape the repo. [examples/keystone-config](../../examples/keystone-config) is a documented
 example repo; CI validates it with `--schema-only`.
 
-Only local paths are accepted for now; cloning `https://` URLs comes later. `validate` reads the working tree as it
-is, so a change can be checked before committing it. `install` also requires the repo to be a git working tree
-with no uncommitted changes under `keystone.yml` and `hosts/`, ignored and untracked files included: what gets
-installed is exactly one commit, the one copied to the target (ADR-0009). Other files in the repo (README,
-`.gitignore`) don't matter. The check runs `git status` through `probe.git_uncommitted_paths`. git refuses a repo
-owned by another user (e.g. a 9p mount in the sandbox VM) with "dubious ownership"; keystone shows git's message
-and doesn't bypass it: add the path to `safe.directory` if the repo is trusted.
+`repo.checkout(source, ref)` decides which directory `load_host` reads. `install` and `validate` take the same
+`<repo>` and `--ref`:
+
+| `<repo>` | Without `--ref` | With `--ref <branch\|tag\|commit>` |
+|----------|-----------------|------------------------------------|
+| Local path | The working tree, as it is | A temporary clone at that ref |
+| `https://` URL | A temporary clone at the default branch | A temporary clone at that ref |
+
+- **Refs.** Branches, tags (the way to pin a version of the config: `--ref v1.0.1`) and commits, full or
+  abbreviated. A fresh clone resolves `<ref>` first (tags, commits, the default branch), then `origin/<ref>` (the
+  other branches); a tag wins over a branch with the same name, as in git. The clone lives in a temporary directory
+  and is removed as soon as the specs are loaded: the `Plan` carries everything the run needs.
+- **URLs.** `https://` only, like `dotfiles_repo`: SSH would need keys on the ISO. A URL with credentials
+  (`https://user:token@…`) is rejected, because they would end up on git's command line and in logs, and the error
+  never repeats it. git runs with `GIT_TERMINAL_PROMPT=0`, so a private repo fails instead of waiting for a
+  password. Private repos are not supported yet (ADR-0008, Later).
+- **Committed config.** A clone is one commit by construction. A local working tree is not, so `install` without
+  `--ref` also requires a git working tree with no uncommitted changes under `keystone.yml` and `hosts/`, ignored
+  and untracked files included (ADR-0002, ADR-0009). Other files in the repo (README, `.gitignore`) don't matter.
+  `validate` doesn't check it, so a change can be validated before committing it.
+- **`safe.directory`.** git refuses a repo owned by another user (e.g. a 9p mount in the sandbox VM) with "dubious
+  ownership": a repo's own `.git/config` can run commands. keystone shows git's message and doesn't bypass it: add
+  the path to `safe.directory` if the repo is trusted.
+
+Every git call lives in `repo.py`; `probe.py` stays read-only queries of the live system.
 
 ### Conventions
 
