@@ -14,7 +14,6 @@ from ._shared import HostOption, RefOption, RepoArgument, bold_underline, handle
 app = typer.Typer(rich_markup_mode="rich")
 
 
-# TODO(#32): Make `--host` optional and validate every host of the repo when it's omitted
 @app.command()
 @handle_exceptions
 def validate(

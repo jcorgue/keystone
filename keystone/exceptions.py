@@ -2,6 +2,7 @@
 Custom exception classes used across the project.
 """
 
+from pydantic import ValidationError
 
 # TODO: Dinamically calculate the `ERROR_KEYBOARD_INTERRUPTED` by calculating the exit signal + 127
 
@@ -62,6 +63,23 @@ class InvalidYAMLConfigFile(KeystoneException):
     """Raised when the config file provided does not support YAML parsing."""
 
     exit_code = 12
+
+
+class InvalidConfig(KeystoneException):
+    """
+    Raised when config files don't validate against their models.
+
+    Carries the `ValidationError` of every file that failed, keyed by its path relative to the repo, so the CLI can
+    group the problems per file.
+    """
+
+    exit_code = ERROR_VALIDATION_ERROR
+
+    def __init__(self, errors: dict[str, ValidationError]) -> None:
+        self.errors = errors
+        count = sum(error.error_count() for error in errors.values())
+        plural = "error" if count == 1 else "errors"
+        super().__init__(f"{count} validation {plural} in {', '.join(errors)}")
 
 
 class InvalidRepo(KeystoneException):

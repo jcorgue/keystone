@@ -31,6 +31,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -41,6 +42,7 @@ from .exceptions import (
     ConfigFileNotFound,
     HostNotFound,
     IncompatibleKeystoneVersion,
+    InvalidConfig,
     InvalidRepo,
     InvalidYAMLConfigFile,
     UnreadableConfigFile,
@@ -1064,6 +1066,9 @@ def load_host(repo: Path, host: str, schema_only: bool = False) -> tuple[Install
     meaningfully. The host must be one of the directories under `hosts/`, which also keeps `host` from pointing
     outside the repo (e.g. `../..`).
 
+    Both host files are validated even if the first one fails, so a single run reports every problem. A file that
+    can't be read or parsed still stops at once: there is nothing to validate in it.
+
     Args:
         repo (Path): Root of the config repo.
         host (str): Name of a directory under `hosts/`.
@@ -1076,7 +1081,8 @@ def load_host(repo: Path, host: str, schema_only: bool = False) -> tuple[Install
         InvalidRepo: If `repo` is not a directory or has no `keystone.yml` at its root.
         IncompatibleKeystoneVersion, UnsupportedSchemaVersion: If this keystone can't use the repo.
         HostNotFound: If `host` is not a directory under `hosts/`.
-        ConfigFileNotFound, UnreadableConfigFile, InvalidYAMLConfigFile, ValidationError: See `load_spec_file`.
+        ConfigFileNotFound, UnreadableConfigFile, InvalidYAMLConfigFile: See `load_spec_file`.
+        InvalidConfig: If the manifest, or either host file, doesn't validate. Carries the errors of each file.
     """
     if not repo.is_dir():
         raise InvalidRepo(f"'{repo}' is not a directory")
@@ -1085,14 +1091,29 @@ def load_host(repo: Path, host: str, schema_only: bool = False) -> tuple[Install
     if not manifest_file.is_file():
         raise InvalidRepo(f"'{repo}' is not a keystone config repo: there is no {MANIFEST_FILE} at its root")
 
-    check_manifest(load_spec_file(manifest_file, RepoManifest))
+    errors: dict[str, ValidationError] = {}
+
+    def _load[M: BaseModel](relative: str, model: type[M]) -> M | None:
+        """Validate one file of the repo, recording its errors instead of raising them."""
+        try:
+            return load_spec_file(repo / relative, model, schema_only)
+        except ValidationError as e:
+            errors[relative] = e
+            return None
+
+    manifest = _load(MANIFEST_FILE, RepoManifest)
+    if manifest is None:
+        raise InvalidConfig(errors)
+    check_manifest(manifest)
 
     hosts = _list_hosts(repo)
     if host not in hosts:
         available = ", ".join(hosts) if hosts else "none"
         raise HostNotFound(f"Host '{host}' not found in '{repo / HOSTS_DIR}'. Available hosts: {available}")
 
-    host_dir = repo / HOSTS_DIR / host
-    install = load_spec_file(host_dir / INSTALL_FILE, InstallSpec, schema_only)
-    system = load_spec_file(host_dir / SYSTEM_FILE, SystemSpec, schema_only)
+    host_dir = f"{HOSTS_DIR}/{host}"
+    install = _load(f"{host_dir}/{INSTALL_FILE}", InstallSpec)
+    system = _load(f"{host_dir}/{SYSTEM_FILE}", SystemSpec)
+    if install is None or system is None:
+        raise InvalidConfig(errors)
     return install, system
