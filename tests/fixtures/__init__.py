@@ -2,7 +2,7 @@
 Fixtures used in the tests: constants, config builders and files with test data.
 """
 
-from .configs import full_config_data, minimal_config_data
+from .configs import full_install_data, full_system_data, minimal_install_data, minimal_system_data
 from .constants import (
     DISK,
     DISK_USABLE_BYTES,
@@ -19,7 +19,8 @@ from .constants import (
     PASSWORD_HASH,
     ROOT_PASSWORD_HASH,
     SSH_KEY,
-    VALID_CONFIG_FILE,
+    VALID_INSTALL_FILE,
+    VALID_SYSTEM_FILE,
     WIFI_ENV_VAR,
     WIFI_IFACE,
     WIFI_PASSPHRASE,

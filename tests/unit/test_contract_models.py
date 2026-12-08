@@ -2,6 +2,8 @@
 Suite of tests for the config models in `contract` and their validators.
 """
 
+from collections.abc import Callable
+
 import pytest
 from pydantic import ValidationError
 
@@ -54,22 +56,40 @@ def _error_locations(exc_info: pytest.ExceptionInfo[ValidationError]) -> list[tu
     return [error["loc"] for error in exc_info.value.errors()]
 
 
+def _spec_fixtures(request: pytest.FixtureRequest, kind: str, data: str = "data") -> tuple[Callable, dict]:
+    """
+    Return the factory and raw data of one host file: `kind` is "install" or "system", `data` is "data" (minimal)
+    or "full".
+    """
+    data_fixture = f"{kind}_data" if data == "data" else f"full_{kind}"
+    return request.getfixturevalue(f"make_{kind}"), request.getfixturevalue(data_fixture)
+
+
 # ----------------------
 # Tests - Config defaults
 # ----------------------
 
 
-def test_minimal_config_defaults(make_config, minimal_data):
+def test_minimal_install_defaults(make_install, install_data):
     """
-    Test that every optional key falls back to its documented default, with the optional sections left out.
+    Test that every optional key of `install.yml` falls back to its documented default.
     """
-    assert {"network", "security", "packages", "extras"}.isdisjoint(minimal_data)
-    config = make_config(minimal_data)
+    install = make_install(install_data)
 
-    assert config.disks.layout == PartitionLayoutEnum.STANDARD
-    assert config.disks.encryption.enabled is False
-    assert config.disks.encryption.passphrase_env_var == LUKS_ENV_VAR
-    assert config.disks.lvm_config == LVMConfig()
+    assert install.disks.layout == PartitionLayoutEnum.STANDARD
+    assert install.disks.encryption.enabled is False
+    assert install.disks.encryption.passphrase_env_var == LUKS_ENV_VAR
+    assert install.disks.lvm_config == LVMConfig()
+
+
+def test_minimal_system_defaults(make_system, system_data):
+    """
+    Test that every optional key of `system.yml` falls back to its documented default, with the optional sections
+    left out.
+    """
+    assert {"network", "security", "packages", "extras"}.isdisjoint(system_data)
+    config = make_system(system_data)
+
     assert config.network.hostname == "keystone"
     assert config.network.domain is None
     assert config.network.default_if_names is False
@@ -90,73 +110,103 @@ def test_minimal_config_defaults(make_config, minimal_data):
     assert config.packages.install_paru is True
     assert config.packages.extra == []
     assert config.extras.dotfiles_repo is None
-    assert config.extras.post_install_script is None
 
 
-@pytest.mark.parametrize("section", ["disks", "system"])
-def test_config_required_sections(make_config, minimal_data, section):
+@pytest.mark.parametrize("kind, section", [("install", "disks"), ("system", "system")])
+def test_config_required_sections(request, kind, section):
     """
-    Test that the disks and system sections are required: they hold the only keys without a default.
+    Test that `disks` (install.yml) and `system` (system.yml) are required: they hold the only keys without a default.
     """
-    del minimal_data[section]
+    make, data = _spec_fixtures(request, kind)
+    del data[section]
 
     with pytest.raises(ValidationError) as exc_info:
-        make_config(minimal_data, schema_only=True)
+        make(data, schema_only=True)
 
     assert (section,) in _error_locations(exc_info)
 
 
 @pytest.mark.parametrize(
-    "path",
+    "kind, path",
     [
-        ("disks", "disk"),
-        ("disks", "partitions"),
-        ("disks", "partitions", "boot"),
-        ("disks", "partitions", "root"),
-        ("system", "user"),
-        ("system", "user", "name"),
-        ("system", "user", "password"),
+        ("install", ("disks", "disk")),
+        ("install", ("disks", "partitions")),
+        ("install", ("disks", "partitions", "boot")),
+        ("install", ("disks", "partitions", "root")),
+        ("system", ("system", "user")),
+        ("system", ("system", "user", "name")),
+        ("system", ("system", "user", "password")),
     ],
 )
-def test_config_required_keys(make_config, minimal_data, path):
+def test_config_required_keys(request, kind, path):
     """
     Test that each required key is reported at its own location when missing.
     """
-    parent = minimal_data
+    make, data = _spec_fixtures(request, kind)
+    parent = data
     for key in path[:-1]:
         parent = parent[key]
     del parent[path[-1]]
 
     with pytest.raises(ValidationError) as exc_info:
-        make_config(minimal_data, schema_only=True)
+        make(data, schema_only=True)
 
     assert path in _error_locations(exc_info)
 
 
 @pytest.mark.parametrize(
-    "path",
+    "kind, path",
     [
-        ("security",),
-        ("packages",),
-        ("extras",),
-        ("disks", "layout"),
-        ("packages", "desktop_env"),
-        ("packages", "video_drivers", "mode"),
-        ("packages", "extra"),
-        ("security", "ssh", "permit_root_login"),
-        ("system", "user", "shell"),
+        ("install", ("disks", "layout")),
+        ("system", ("security",)),
+        ("system", ("packages",)),
+        ("system", ("extras",)),
+        ("system", ("packages", "desktop_env")),
+        ("system", ("packages", "video_drivers", "mode")),
+        ("system", ("packages", "extra")),
+        ("system", ("security", "ssh", "permit_root_login")),
+        ("system", ("system", "user", "shell")),
     ],
 )
-def test_config_null_values_fall_back_to_defaults(make_config, full_data, path):
+def test_config_null_values_fall_back_to_defaults(request, kind, path):
     """
     Test that keys left empty in the YAML (None) behave like omitted keys where a default exists.
     """
-    parent = full_data
+    make, data = _spec_fixtures(request, kind, "full")
+    parent = data
     for key in path[:-1]:
         parent = parent[key]
     parent[path[-1]] = None if len(path) > 1 else {}
 
-    make_config(full_data, schema_only=True)
+    make(data, schema_only=True)
+
+
+@pytest.mark.parametrize(
+    "kind, path",
+    [
+        ("install", ("dekstop_env",)),  # Typo at top level
+        ("install", ("disks", "encryption", "enabeld")),  # Typo nested
+        ("install", ("network",)),  # Belongs in system.yml
+        ("system", ("packages", "extar")),
+        ("system", ("system", "user", "passwd")),
+        ("system", ("disks",)),  # Belongs in install.yml
+        ("system", ("extras", "post_install_script")),  # Removed key
+    ],
+)
+def test_unknown_keys_rejected(request, kind, path):
+    """
+    Test that an unknown key fails at its location instead of being silently ignored.
+    """
+    make, data = _spec_fixtures(request, kind, "full")
+    parent = data
+    for key in path[:-1]:
+        parent = parent[key]
+    parent[path[-1]] = {}
+
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted") as exc_info:
+        make(data, schema_only=True)
+
+    assert _error_locations(exc_info) == [path]
 
 
 # ----------------------
@@ -164,41 +214,45 @@ def test_config_null_values_fall_back_to_defaults(make_config, full_data, path):
 # ----------------------
 
 
-def test_schema_only_skips_every_live_check(broken_system, make_config, full_data):
+def test_schema_only_skips_every_live_check(broken_system, make_install, make_system, full_install, full_system):
     """
     Test that schema-only validation passes on a machine where every live check fails, without secrets set.
     """
-    make_config(full_data, schema_only=True)
+    make_install(full_install, schema_only=True)
+    make_system(full_system, schema_only=True)
 
     for probe in ("disk_exists", "locale_exists", "detect_gpus", "packages_not_found", "wifi_interface"):
         getattr(broken_system, probe).assert_not_called()
 
 
-def test_full_validation_reports_every_failing_section(broken_system, make_config, full_data):
+@pytest.mark.parametrize(
+    "kind, locations",
+    [
+        # No secrets are set, so `disks.encryption` fails first and the disk check on `disks` itself never runs
+        ("install", {("disks", "encryption")}),
+        ("system", {("network", "wifi"), ("system",), ("packages", "video_drivers"), ("packages", "extra")}),
+    ],
+)
+def test_full_validation_reports_every_failing_section(broken_system, request, kind, locations):
     """
     Test that full validation on a broken machine reports a problem in every section that checks the live system.
     """
+    make, data = _spec_fixtures(request, kind, "full")
+
     with pytest.raises(ValidationError) as exc_info:
-        make_config(full_data)
+        make(data)
 
-    # No secrets are set, so `disks.encryption` fails first and the disk check on `disks` itself never runs
-    assert set(_error_locations(exc_info)) == {
-        ("disks", "encryption"),
-        ("network", "wifi"),
-        ("system",),
-        ("packages", "video_drivers"),
-        ("packages", "extra"),
-    }
+    assert set(_error_locations(exc_info)) == locations
 
 
-def test_schema_only_still_checks_schema(make_config, minimal_data):
+def test_schema_only_still_checks_schema(make_system, system_data):
     """
     Test that schema-only validation still rejects malformed values.
     """
-    minimal_data["system"]["user"]["password"] = "plaintext"
+    system_data["system"]["user"]["password"] = "plaintext"
 
     with pytest.raises(ValidationError, match="mkpasswd"):
-        make_config(minimal_data, schema_only=True)
+        make_system(system_data, schema_only=True)
 
 
 # ----------------------
@@ -206,65 +260,65 @@ def test_schema_only_still_checks_schema(make_config, minimal_data):
 # ----------------------
 
 
-def test_encryption_requires_passphrase_env_var(make_config, minimal_data):
+def test_encryption_requires_passphrase_env_var(make_install, install_data):
     """
     Test that enabling encryption without the passphrase variable fails, naming the variable.
     """
-    minimal_data["disks"]["encryption"] = {"enabled": True}
+    install_data["disks"]["encryption"] = {"enabled": True}
 
     with pytest.raises(ValidationError, match=f"'{LUKS_ENV_VAR}' to enable encryption"):
-        make_config(minimal_data)
+        make_install(install_data)
 
 
-def test_encryption_with_passphrase_env_var(live_system, make_config, minimal_data):
+def test_encryption_with_passphrase_env_var(live_system, make_install, install_data):
     """
     Test that encryption passes once the passphrase variable is set.
     """
     live_system.env[LUKS_ENV_VAR] = LUKS_PASSPHRASE
-    minimal_data["disks"]["encryption"] = {"enabled": True}
+    install_data["disks"]["encryption"] = {"enabled": True}
 
-    assert make_config(minimal_data).disks.encryption.enabled is True
+    assert make_install(install_data).disks.encryption.enabled is True
 
 
-def test_encryption_custom_env_var(live_system, make_config, minimal_data):
+def test_encryption_custom_env_var(live_system, make_install, install_data):
     """
     Test that a custom `passphrase_env_var` is the one checked.
     """
     live_system.env[LUKS_ENV_VAR] = LUKS_PASSPHRASE  # The default variable doesn't count
-    minimal_data["disks"]["encryption"] = {"enabled": True, "passphrase_env_var": "MY_LUKS"}
+    install_data["disks"]["encryption"] = {"enabled": True, "passphrase_env_var": "MY_LUKS"}
 
     with pytest.raises(ValidationError, match="'MY_LUKS' to enable encryption"):
-        make_config(minimal_data)
+        make_install(install_data)
 
     live_system.env["MY_LUKS"] = LUKS_PASSPHRASE
-    make_config(minimal_data)
+    make_install(install_data)
 
 
-def test_encryption_empty_env_var_counts_as_unset(live_system, make_config, minimal_data):
+def test_encryption_empty_env_var_counts_as_unset(live_system, make_install, install_data):
     """
     Test that an empty passphrase variable is rejected like an unset one.
     """
     live_system.env[LUKS_ENV_VAR] = ""
-    minimal_data["disks"]["encryption"] = {"enabled": True}
+    install_data["disks"]["encryption"] = {"enabled": True}
 
     with pytest.raises(ValidationError, match=LUKS_ENV_VAR):
-        make_config(minimal_data)
+        make_install(install_data)
 
 
-def test_encryption_schema_only_skips_env_var(make_config, minimal_data):
+def test_encryption_schema_only_skips_env_var(make_install, install_data):
     """
     Test that schema-only validation doesn't need the passphrase variable.
     """
-    minimal_data["disks"]["encryption"] = {"enabled": True}
-    make_config(minimal_data, schema_only=True)
+    install_data["disks"]["encryption"] = {"enabled": True}
+    make_install(install_data, schema_only=True)
 
 
-def test_encryption_disabled_ignores_env_var(make_config, minimal_data):
+def test_encryption_disabled_ignores_env_var(make_install, install_data):
     """
     Test that disabled encryption never asks for the passphrase variable.
     """
-    minimal_data["disks"]["encryption"] = {"enabled": False}
-    make_config(minimal_data)
+    install_data["disks"]["encryption"] = {"enabled": False}
+    make_install(install_data)
 
 
 # ----------------------
@@ -299,14 +353,14 @@ def test_lvm_config_get_lv_name_unknown_partition(partition):
 
 
 @pytest.mark.parametrize("field", ["vg_name", "lv_root_name", "lv_home_name", "lv_var_name"])
-def test_lvm_config_rejects_invalid_names(make_config, minimal_data, field):
+def test_lvm_config_rejects_invalid_names(make_install, install_data, field):
     """
     Test that every LVM name is checked against lvm(8) rules.
     """
-    minimal_data["disks"]["lvm_config"] = {field: "snapshot"}
+    install_data["disks"]["lvm_config"] = {field: "snapshot"}
 
     with pytest.raises(ValidationError) as exc_info:
-        make_config(minimal_data, schema_only=True)
+        make_install(install_data, schema_only=True)
 
     assert ("disks", "lvm_config", field) in _error_locations(exc_info)
 
@@ -316,76 +370,76 @@ def test_lvm_config_rejects_invalid_names(make_config, minimal_data, field):
 # ----------------------
 
 
-def test_disk_not_found(live_system, make_config, minimal_data):
+def test_disk_not_found(live_system, make_install, install_data):
     """
     Test that a disk missing on this machine fails, naming it.
     """
     live_system.disk_exists.return_value = False
 
     with pytest.raises(ValidationError, match=f"Disk '{DISK}' was not found"):
-        make_config(minimal_data)
+        make_install(install_data)
     live_system.disk_usable_space.assert_not_called()
 
 
 @pytest.mark.parametrize("layout, encrypted", [("standard", False), ("standard", True), ("lvm", False), ("lvm", True)])
-def test_disk_space_depends_on_layout(secrets_env, make_config, minimal_data, layout, encrypted):
+def test_disk_space_depends_on_layout(secrets_env, make_install, install_data, layout, encrypted):
     """
     Test that the usable space is asked for with the layout and encryption of the config.
     """
-    minimal_data["disks"].update({"layout": layout, "encryption": {"enabled": encrypted}})
-    make_config(minimal_data)
+    install_data["disks"].update({"layout": layout, "encryption": {"enabled": encrypted}})
+    make_install(install_data)
 
     secrets_env.disk_usable_space.assert_called_once_with(DISK, is_encrypted=encrypted, is_lvm=layout == "lvm")
 
 
-def test_disk_exact_fit(live_system, make_config, minimal_data):
+def test_disk_exact_fit(live_system, make_install, install_data):
     """
     Test that partitions filling the disk exactly are accepted.
     """
     live_system.disk_usable_space.return_value = 512 * MIB + 40 * GIB
-    make_config(minimal_data)
+    make_install(install_data)
 
 
-def test_disk_requested_exceeds_available(live_system, make_config, minimal_data):
+def test_disk_requested_exceeds_available(live_system, make_install, install_data):
     """
     Test that partitions larger than the disk fail, with both totals in the message.
     """
     live_system.disk_usable_space.return_value = 40 * GIB
 
     with pytest.raises(ValidationError, match=f"Requested partitions total 41472 MiB but '{DISK}' only has 40 GiB"):
-        make_config(minimal_data)
+        make_install(install_data)
 
 
-def test_disk_counts_every_fixed_partition(live_system, make_config, minimal_data):
+def test_disk_counts_every_fixed_partition(live_system, make_install, install_data):
     """
     Test that swap, var and home count towards the requested total.
     """
     live_system.disk_usable_space.return_value = 60 * GIB
-    minimal_data["disks"]["partitions"].update({"boot": "1 GiB", "swap": "4 GiB", "var": "5 GiB", "home": "11 GiB"})
+    install_data["disks"]["partitions"].update({"boot": "1 GiB", "swap": "4 GiB", "var": "5 GiB", "home": "11 GiB"})
 
     with pytest.raises(ValidationError, match="Requested partitions total 61 GiB"):
-        make_config(minimal_data)
+        make_install(install_data)
 
 
 @pytest.mark.parametrize("partition", ["swap", "root", "var", "home"])
-def test_disk_rest_of_disk_partition(live_system, make_config, minimal_data, partition):
+def test_disk_rest_of_disk_partition(live_system, make_install, install_data, partition):
     """
     Test that any partition can take the rest of the disk, which is excluded from the requested total.
     """
-    minimal_data["disks"]["partitions"][partition] = "100%FREE"
+    install_data["disks"]["partitions"][partition] = "100%FREE"
     if partition != "root":
-        minimal_data["disks"]["partitions"]["root"] = "40 GiB"
-    make_config(minimal_data)
+        install_data["disks"]["partitions"]["root"] = "40 GiB"
+    make_install(install_data)
 
 
-def test_disk_rest_of_disk_only_once(make_config, minimal_data):
+def test_disk_rest_of_disk_only_once(make_install, install_data):
     """
     Test that two partitions can't both take the rest of the disk.
     """
-    minimal_data["disks"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
+    install_data["disks"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
 
     with pytest.raises(ValidationError, match="Only one partition can use the value '100%FREE'"):
-        make_config(minimal_data)
+        make_install(install_data)
 
 
 @pytest.mark.parametrize(
@@ -398,42 +452,42 @@ def test_disk_rest_of_disk_only_once(make_config, minimal_data):
         ("home", 1 * GIB, "1 GiB"),
     ],
 )
-def test_disk_rest_of_disk_minimum(live_system, make_config, minimal_data, partition, minimum, minimum_text):
+def test_disk_rest_of_disk_minimum(live_system, make_install, install_data, partition, minimum, minimum_text):
     """
     Test that the remaining space must clear the minimum of the partition taking it, and exactly the minimum passes.
     """
     partitions = {"boot": "512 MiB", "root": "40 GiB"}
     partitions[partition] = "100%FREE"
-    minimal_data["disks"]["partitions"] = partitions
+    install_data["disks"]["partitions"] = partitions
     fixed = sum(512 * MIB if name == "boot" else 40 * GIB for name in partitions if name != partition)
 
     live_system.disk_usable_space.return_value = fixed + minimum
-    make_config(minimal_data)
+    make_install(install_data)
 
     live_system.disk_usable_space.return_value = fixed + minimum - MIB
     with pytest.raises(ValidationError, match=f"Minimum size for partition '{partition}' is {minimum_text}"):
-        make_config(minimal_data)
+        make_install(install_data)
 
 
-def test_disk_schema_only_skips_disk_checks(live_system, make_config, minimal_data):
+def test_disk_schema_only_skips_disk_checks(live_system, make_install, install_data):
     """
     Test that schema-only validation doesn't look at the disk, even with two "100%FREE" partitions.
     """
-    minimal_data["disks"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
-    make_config(minimal_data, schema_only=True)
+    install_data["disks"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
+    make_install(install_data, schema_only=True)
 
     live_system.disk_exists.assert_not_called()
     live_system.disk_usable_space.assert_not_called()
 
 
-def test_disk_rejects_unknown_layout(make_config, minimal_data):
+def test_disk_rejects_unknown_layout(make_install, install_data):
     """
     Test that only the standard and LVM layouts exist.
     """
-    minimal_data["disks"]["layout"] = "btrfs"
+    install_data["disks"]["layout"] = "btrfs"
 
     with pytest.raises(ValidationError):
-        make_config(minimal_data, schema_only=True)
+        make_install(install_data, schema_only=True)
 
 
 # ----------------------
@@ -442,25 +496,25 @@ def test_disk_rejects_unknown_layout(make_config, minimal_data):
 
 
 @pytest.fixture
-def wifi_data(minimal_data):
+def wifi_data(system_data):
     """
     Minimal config with Wi-Fi enabled.
     """
-    minimal_data.setdefault("network", {})["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
-    return minimal_data
+    system_data.setdefault("network", {})["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
+    return system_data
 
 
-def test_wifi_valid(live_system, make_config, wifi_data):
+def test_wifi_valid(live_system, make_system, wifi_data):
     """
     Test that Wi-Fi passes with an SSID, the passphrase variable and a wireless interface.
     """
     live_system.env[WIFI_ENV_VAR] = WIFI_PASSPHRASE
-    assert make_config(wifi_data).network.wifi.ssid == WIFI_SSID
+    assert make_system(wifi_data).network.wifi.ssid == WIFI_SSID
 
 
 @pytest.mark.parametrize("schema_only", [False, True])
 @pytest.mark.parametrize("ssid", [None, ""])
-def test_wifi_requires_ssid(live_system, make_config, wifi_data, schema_only, ssid):
+def test_wifi_requires_ssid(live_system, make_system, wifi_data, schema_only, ssid):
     """
     Test that enabled Wi-Fi requires an SSID, in schema-only validation too.
     """
@@ -468,27 +522,27 @@ def test_wifi_requires_ssid(live_system, make_config, wifi_data, schema_only, ss
     wifi_data["network"]["wifi"]["ssid"] = ssid
 
     with pytest.raises(ValidationError):
-        make_config(wifi_data, schema_only=schema_only)
+        make_system(wifi_data, schema_only=schema_only)
 
 
-def test_wifi_requires_passphrase_env_var(make_config, wifi_data):
+def test_wifi_requires_passphrase_env_var(make_system, wifi_data):
     """
     Test that enabled Wi-Fi without the passphrase variable fails, naming the variable.
     """
     with pytest.raises(ValidationError, match=f"'{WIFI_ENV_VAR}' to enable WiFi"):
-        make_config(wifi_data)
+        make_system(wifi_data)
 
 
-def test_wifi_custom_env_var(live_system, make_config, wifi_data):
+def test_wifi_custom_env_var(live_system, make_system, wifi_data):
     """
     Test that a custom `passphrase_env_var` is the one checked.
     """
     wifi_data["network"]["wifi"]["passphrase_env_var"] = "MY_PSK"
     live_system.env["MY_PSK"] = WIFI_PASSPHRASE
-    make_config(wifi_data)
+    make_system(wifi_data)
 
 
-def test_wifi_requires_interface(live_system, make_config, wifi_data):
+def test_wifi_requires_interface(live_system, make_system, wifi_data):
     """
     Test that enabled Wi-Fi fails on a machine without a wireless interface.
     """
@@ -496,25 +550,25 @@ def test_wifi_requires_interface(live_system, make_config, wifi_data):
     live_system.wifi_interface.return_value = None
 
     with pytest.raises(ValidationError, match="no wireless interface was detected"):
-        make_config(wifi_data)
+        make_system(wifi_data)
 
 
-def test_wifi_schema_only_skips_live_checks(live_system, make_config, wifi_data):
+def test_wifi_schema_only_skips_live_checks(live_system, make_system, wifi_data):
     """
     Test that schema-only validation needs neither the passphrase variable nor an interface.
     """
     live_system.wifi_interface.return_value = None
-    make_config(wifi_data, schema_only=True)
+    make_system(wifi_data, schema_only=True)
     live_system.wifi_interface.assert_not_called()
 
 
-def test_wifi_disabled_skips_every_check(live_system, make_config, minimal_data):
+def test_wifi_disabled_skips_every_check(live_system, make_system, system_data):
     """
     Test that disabled Wi-Fi needs no SSID, variable or interface.
     """
     live_system.wifi_interface.return_value = None
-    minimal_data.setdefault("network", {})["wifi"] = {"enabled": False}
-    make_config(minimal_data)
+    system_data.setdefault("network", {})["wifi"] = {"enabled": False}
+    make_system(system_data)
 
 
 # ----------------------
@@ -523,14 +577,14 @@ def test_wifi_disabled_skips_every_check(live_system, make_config, minimal_data)
 
 
 @pytest.mark.parametrize("field, value", [("hostname", "-bad"), ("domain", "bad domain")])
-def test_network_rejects_invalid_names(make_config, minimal_data, field, value):
+def test_network_rejects_invalid_names(make_system, system_data, field, value):
     """
     Test that the hostname and domain are validated.
     """
-    minimal_data.setdefault("network", {})[field] = value
+    system_data.setdefault("network", {})[field] = value
 
     with pytest.raises(ValidationError) as exc_info:
-        make_config(minimal_data, schema_only=True)
+        make_system(system_data, schema_only=True)
 
     assert ("network", field) in _error_locations(exc_info)
 
@@ -540,14 +594,14 @@ def test_network_rejects_invalid_names(make_config, minimal_data, field, value):
 # ----------------------
 
 
-def test_user_root_password_must_be_a_hash(make_config, minimal_data):
+def test_user_root_password_must_be_a_hash(make_system, system_data):
     """
     Test that the root password follows the same hash rule as the user's.
     """
-    minimal_data["system"]["user"]["root_password"] = "toor"
+    system_data["system"]["user"]["root_password"] = "toor"
 
     with pytest.raises(ValidationError) as exc_info:
-        make_config(minimal_data, schema_only=True)
+        make_system(system_data, schema_only=True)
 
     assert ("system", "user", "root_password") in _error_locations(exc_info)
 
@@ -560,34 +614,34 @@ def test_user_root_password_must_be_a_hash(make_config, minimal_data):
         ("keymap_exists", "keymap", "Keymap 'us' is not available"),
     ],
 )
-def test_system_semantic_checks(live_system, make_config, minimal_data, probe, field, message):
+def test_system_semantic_checks(live_system, make_system, system_data, probe, field, message):
     """
     Test that the locale, time region and keymap must exist on this machine.
     """
     getattr(live_system, probe).return_value = False
 
     with pytest.raises(ValidationError, match=message):
-        make_config(minimal_data)
+        make_system(system_data)
 
 
-def test_system_semantic_checks_use_configured_values(live_system, make_config, minimal_data):
+def test_system_semantic_checks_use_configured_values(live_system, make_system, system_data):
     """
     Test that the configured locale, time region and keymap are the ones checked.
     """
-    minimal_data["system"].update({"locale": "es_ES.UTF-8", "time_region": "America/Bogota", "keymap": "es"})
-    make_config(minimal_data)
+    system_data["system"].update({"locale": "es_ES.UTF-8", "time_region": "America/Bogota", "keymap": "es"})
+    make_system(system_data)
 
     live_system.locale_exists.assert_called_once_with("es_ES.UTF-8")
     live_system.timezone_exists.assert_called_once_with("America/Bogota")
     live_system.keymap_exists.assert_called_once_with("es")
 
 
-def test_system_schema_only_skips_semantic_checks(broken_system, make_config, minimal_data):
+def test_system_schema_only_skips_semantic_checks(broken_system, make_system, system_data):
     """
     Test that schema-only validation doesn't check the locale, time region or keymap.
     """
     broken_system.disk_exists.return_value = True
-    make_config(minimal_data, schema_only=True)
+    make_system(system_data, schema_only=True)
     broken_system.locale_exists.assert_not_called()
 
 
@@ -597,38 +651,38 @@ def test_system_schema_only_skips_semantic_checks(broken_system, make_config, mi
 
 
 @pytest.mark.parametrize("schema_only", [False, True])
-def test_ssh_enabled_requires_key(make_config, minimal_data, schema_only):
+def test_ssh_enabled_requires_key(make_system, system_data, schema_only):
     """
     Test that SSH can't be enabled without a key to authorize, in schema-only validation too.
     """
-    minimal_data["security"] = {"ssh": {"enabled": True}}
+    system_data["security"] = {"ssh": {"enabled": True}}
 
     with pytest.raises(ValidationError, match="no ssh_key was provided"):
-        make_config(minimal_data, schema_only=schema_only)
+        make_system(system_data, schema_only=schema_only)
 
 
-def test_ssh_disabled_without_key(make_config, minimal_data):
+def test_ssh_disabled_without_key(make_system, system_data):
     """
     Test that disabled SSH needs no key.
     """
-    minimal_data["security"] = {"ssh": {"enabled": False}}
-    make_config(minimal_data)
+    system_data["security"] = {"ssh": {"enabled": False}}
+    make_system(system_data)
 
 
 @pytest.mark.parametrize(
     "port, valid", [(1, True), (22, True), (65535, True), (0, False), (65536, False), (-22, False)]
 )
-def test_ssh_port_range(make_config, minimal_data, port, valid):
+def test_ssh_port_range(make_system, system_data, port, valid):
     """
     Test that the SSH port must be between 1 and 65535.
     """
-    minimal_data["security"] = {"ssh": {"enabled": True, "ssh_key": SSH_KEY, "ssh_port": port}}
+    system_data["security"] = {"ssh": {"enabled": True, "ssh_key": SSH_KEY, "ssh_port": port}}
 
     if valid:
-        assert make_config(minimal_data).security.ssh.ssh_port == port
+        assert make_system(system_data).security.ssh.ssh_port == port
     else:
         with pytest.raises(ValidationError):
-            make_config(minimal_data)
+            make_system(system_data)
 
 
 @pytest.mark.parametrize(
@@ -642,12 +696,12 @@ def test_ssh_port_range(make_config, minimal_data, port, valid):
         ("prohibit-password", SSHPermitRootLoginEnum.PROHIBIT_PASSWORD),
     ],
 )
-def test_ssh_permit_root_login_coercion(make_config, minimal_data, value, expected):
+def test_ssh_permit_root_login_coercion(make_system, system_data, value, expected):
     """
     Test that YAML booleans (`yes`/`no` parse as booleans) map to sshd's `yes`/`no`, and None to the default.
     """
-    minimal_data["security"] = {"ssh": {"permit_root_login": value}}
-    assert make_config(minimal_data).security.ssh.permit_root_login == expected
+    system_data["security"] = {"ssh": {"permit_root_login": value}}
+    assert make_system(system_data).security.ssh.permit_root_login == expected
 
 
 # ----------------------
@@ -657,54 +711,54 @@ def test_ssh_permit_root_login_coercion(make_config, minimal_data, value, expect
 
 @pytest.mark.parametrize("schema_only", [False, True])
 @pytest.mark.parametrize("packages", [None, []])
-def test_drivers_manual_requires_packages(make_config, minimal_data, schema_only, packages):
+def test_drivers_manual_requires_packages(make_system, system_data, schema_only, packages):
     """
     Test that manual mode needs a non-empty package list, in schema-only validation too.
     """
-    minimal_data["packages"] = {"video_drivers": {"mode": "manual", "packages": packages}}
+    system_data["packages"] = {"video_drivers": {"mode": "manual", "packages": packages}}
 
     with pytest.raises(ValidationError, match="no packages were provided"):
-        make_config(minimal_data, schema_only=schema_only)
+        make_system(system_data, schema_only=schema_only)
 
 
-def test_drivers_manual_packages_checked(live_system, make_config, minimal_data):
+def test_drivers_manual_packages_checked(live_system, make_system, system_data):
     """
     Test that manual driver packages are checked against the repositories.
     """
-    minimal_data["packages"] = {"video_drivers": {"mode": "manual", "packages": ["nvidia-open", "nvidia-utils"]}}
-    make_config(minimal_data)
+    system_data["packages"] = {"video_drivers": {"mode": "manual", "packages": ["nvidia-open", "nvidia-utils"]}}
+    make_system(system_data)
     live_system.packages_not_found.assert_called_once_with(["nvidia-open", "nvidia-utils"])
 
 
-def test_drivers_manual_packages_missing(live_system, make_config, minimal_data):
+def test_drivers_manual_packages_missing(live_system, make_system, system_data):
     """
     Test that an unknown manual driver package fails under `packages.video_drivers`.
     """
     live_system.packages_not_found.return_value = ["nvidia-typo"]
-    minimal_data["packages"] = {"video_drivers": {"mode": "manual", "packages": ["nvidia-typo"]}}
+    system_data["packages"] = {"video_drivers": {"mode": "manual", "packages": ["nvidia-typo"]}}
 
     with pytest.raises(ValidationError, match="nvidia-typo") as exc_info:
-        make_config(minimal_data)
+        make_system(system_data)
 
     assert ("packages", "video_drivers") in _error_locations(exc_info)
 
 
 @pytest.mark.parametrize("mode", ["none", "auto"])
-def test_drivers_packages_ignored_outside_manual(live_system, make_config, minimal_data, mode):
+def test_drivers_packages_ignored_outside_manual(live_system, make_system, system_data, mode):
     """
     Test that the package list isn't checked when the mode ignores it.
     """
-    minimal_data["packages"] = {"video_drivers": {"mode": mode, "packages": ["nvidia-typo"]}}
-    make_config(minimal_data)
+    system_data["packages"] = {"video_drivers": {"mode": mode, "packages": ["nvidia-typo"]}}
+    make_system(system_data)
     live_system.packages_not_found.assert_not_called()
 
 
-def test_drivers_manual_schema_only_skips_package_check(live_system, make_config, minimal_data):
+def test_drivers_manual_schema_only_skips_package_check(live_system, make_system, system_data):
     """
     Test that schema-only validation doesn't query pacman for manual drivers.
     """
-    minimal_data["packages"] = {"video_drivers": {"mode": "manual", "packages": ["mesa"]}}
-    make_config(minimal_data, schema_only=True)
+    system_data["packages"] = {"video_drivers": {"mode": "manual", "packages": ["mesa"]}}
+    make_system(system_data, schema_only=True)
     live_system.packages_not_found.assert_not_called()
 
 
@@ -718,55 +772,55 @@ def test_drivers_manual_schema_only_skips_package_check(live_system, make_config
         [("nvidia", "")],  # Chip unknown: can't tell it's legacy
     ],
 )
-def test_drivers_auto_supported_gpus(live_system, make_config, minimal_data, gpus):
+def test_drivers_auto_supported_gpus(live_system, make_system, system_data, gpus):
     """
     Test that auto mode accepts any detected GPU that isn't a legacy NVIDIA.
     """
     live_system.detect_gpus.return_value = gpus
-    minimal_data["packages"] = {"video_drivers": {"mode": "auto"}}
-    make_config(minimal_data)
+    system_data["packages"] = {"video_drivers": {"mode": "auto"}}
+    make_system(system_data)
 
 
-def test_drivers_auto_no_gpu(live_system, make_config, minimal_data):
+def test_drivers_auto_no_gpu(live_system, make_system, system_data):
     """
     Test that auto mode fails when no GPU is detected, pointing to the manual and none modes.
     """
     live_system.detect_gpus.return_value = []
-    minimal_data["packages"] = {"video_drivers": {"mode": "auto"}}
+    system_data["packages"] = {"video_drivers": {"mode": "auto"}}
 
     with pytest.raises(ValidationError, match="No GPU detected"):
-        make_config(minimal_data)
+        make_system(system_data)
 
 
 @pytest.mark.parametrize("chip", ["GP104", "GM204", "GK110", "GV100", "GF100", "GT200"])
-def test_drivers_auto_legacy_nvidia(live_system, make_config, minimal_data, chip):
+def test_drivers_auto_legacy_nvidia(live_system, make_system, system_data, chip):
     """
     Test that auto mode refuses legacy NVIDIA GPUs, naming the chip.
     """
     live_system.detect_gpus.return_value = [("nvidia", chip)]
-    minimal_data["packages"] = {"video_drivers": {"mode": "auto"}}
+    system_data["packages"] = {"video_drivers": {"mode": "auto"}}
 
     with pytest.raises(ValidationError, match=f"Legacy NVIDIA GPU detected \\({chip}\\)"):
-        make_config(minimal_data)
+        make_system(system_data)
 
 
 @pytest.mark.parametrize("mode", ["none", "manual"])
-def test_drivers_detection_only_in_auto(live_system, make_config, minimal_data, mode):
+def test_drivers_detection_only_in_auto(live_system, make_system, system_data, mode):
     """
     Test that GPUs are only detected in auto mode.
     """
-    minimal_data["packages"] = {"video_drivers": {"mode": mode, "packages": ["mesa"]}}
-    make_config(minimal_data)
+    system_data["packages"] = {"video_drivers": {"mode": mode, "packages": ["mesa"]}}
+    make_system(system_data)
     live_system.detect_gpus.assert_not_called()
 
 
-def test_drivers_auto_schema_only_skips_detection(live_system, make_config, minimal_data):
+def test_drivers_auto_schema_only_skips_detection(live_system, make_system, system_data):
     """
     Test that schema-only validation doesn't detect GPUs.
     """
     live_system.detect_gpus.return_value = []
-    minimal_data["packages"] = {"video_drivers": {"mode": "auto"}}
-    make_config(minimal_data, schema_only=True)
+    system_data["packages"] = {"video_drivers": {"mode": "auto"}}
+    make_system(system_data, schema_only=True)
     live_system.detect_gpus.assert_not_called()
 
 
@@ -775,67 +829,67 @@ def test_drivers_auto_schema_only_skips_detection(live_system, make_config, mini
 # ----------------------
 
 
-def test_extra_packages_checked(live_system, make_config, minimal_data):
+def test_extra_packages_checked(live_system, make_system, system_data):
     """
     Test that extra packages are checked against the repositories, all at once.
     """
-    minimal_data["packages"] = {"extra": ["neovim", "base-devel"]}
-    make_config(minimal_data)
+    system_data["packages"] = {"extra": ["neovim", "base-devel"]}
+    make_system(system_data)
     live_system.packages_not_found.assert_called_once_with(["neovim", "base-devel"])
 
 
-def test_extra_packages_missing(live_system, make_config, minimal_data):
+def test_extra_packages_missing(live_system, make_system, system_data):
     """
     Test that an unknown extra package fails under `packages.extra`, naming it.
     """
     live_system.packages_not_found.return_value = ["neovm"]
-    minimal_data["packages"] = {"extra": ["neovm"]}
+    system_data["packages"] = {"extra": ["neovm"]}
 
     with pytest.raises(ValidationError, match="Not found in the official repositories: neovm") as exc_info:
-        make_config(minimal_data)
+        make_system(system_data)
 
     assert ("packages", "extra") in _error_locations(exc_info)
 
 
-def test_extra_packages_without_sync_dbs(live_system, make_config, minimal_data):
+def test_extra_packages_without_sync_dbs(live_system, make_system, system_data):
     """
     Test that extra packages can't be checked without the sync databases.
     """
     live_system.pacman_sync_dbs_present.return_value = False
-    minimal_data["packages"] = {"extra": ["neovim"]}
+    system_data["packages"] = {"extra": ["neovim"]}
 
     with pytest.raises(ValidationError, match="pacman sync databases are missing"):
-        make_config(minimal_data)
+        make_system(system_data)
 
 
 @pytest.mark.parametrize("extra", [None, []])
-def test_extra_packages_empty_skips_pacman(live_system, make_config, minimal_data, extra):
+def test_extra_packages_empty_skips_pacman(live_system, make_system, system_data, extra):
     """
     Test that an empty extra list doesn't query pacman, so no sync databases are needed.
     """
     live_system.pacman_sync_dbs_present.return_value = False
-    minimal_data["packages"] = {"extra": extra}
-    make_config(minimal_data)
+    system_data["packages"] = {"extra": extra}
+    make_system(system_data)
     live_system.packages_not_found.assert_not_called()
 
 
-def test_extra_packages_schema_only_skips_pacman(live_system, make_config, minimal_data):
+def test_extra_packages_schema_only_skips_pacman(live_system, make_system, system_data):
     """
     Test that schema-only validation doesn't query pacman for extra packages.
     """
-    minimal_data["packages"] = {"extra": ["neovim"]}
-    make_config(minimal_data, schema_only=True)
+    system_data["packages"] = {"extra": ["neovim"]}
+    make_system(system_data, schema_only=True)
     live_system.packages_not_found.assert_not_called()
 
 
-def test_extra_packages_bad_name_not_sent_to_pacman(live_system, make_config, minimal_data):
+def test_extra_packages_bad_name_not_sent_to_pacman(live_system, make_system, system_data):
     """
     Test that a malformed name fails the schema without ever reaching pacman.
     """
-    minimal_data["packages"] = {"extra": ["neovim", "Bad Name"]}
+    system_data["packages"] = {"extra": ["neovim", "Bad Name"]}
 
     with pytest.raises(ValidationError):
-        make_config(minimal_data)
+        make_system(system_data)
     live_system.packages_not_found.assert_not_called()
 
 
@@ -844,11 +898,11 @@ def test_extra_packages_bad_name_not_sent_to_pacman(live_system, make_config, mi
 # ----------------------
 
 
-def test_extras_dotfiles_repo_must_be_https(make_config, minimal_data):
+def test_extras_dotfiles_repo_must_be_https(make_system, system_data):
     """
     Test that the dotfiles repository must be an https URL.
     """
-    minimal_data["extras"] = {"dotfiles_repo": "git@github.com:user/dotfiles.git"}
+    system_data["extras"] = {"dotfiles_repo": "git@github.com:user/dotfiles.git"}
 
     with pytest.raises(ValidationError, match="must be an https:// URL"):
-        make_config(minimal_data, schema_only=True)
+        make_system(system_data, schema_only=True)

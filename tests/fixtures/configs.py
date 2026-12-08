@@ -1,5 +1,6 @@
 """
-Builders for raw config data, as `yaml.safe_load` would return it.
+Builders for raw config data, as `yaml.safe_load` would return it: one pair per host file (`install.yml`,
+`system.yml`).
 
 Each call returns a fresh dict, so tests can mutate it freely.
 """
@@ -9,22 +10,28 @@ from typing import Any
 from .constants import DISK, PASSWORD_HASH, ROOT_PASSWORD_HASH, SSH_KEY, WIFI_SSID
 
 
-def minimal_config_data() -> dict[str, Any]:
+def minimal_install_data() -> dict[str, Any]:
     """
-    Smallest valid config: only the required keys, everything else falls back to its default.
+    Smallest valid `install.yml`: only the required keys, everything else falls back to its default.
     """
     return {
         "disks": {
             "disk": DISK,
             "partitions": {"boot": "512 MiB", "root": "40 GiB"},
         },
-        "system": {"user": {"name": "tester", "password": PASSWORD_HASH}},
     }
 
 
-def full_config_data() -> dict[str, Any]:
+def minimal_system_data() -> dict[str, Any]:
     """
-    Config that sets every key, enabling every optional feature.
+    Smallest valid `system.yml`: only the required keys, everything else falls back to its default.
+    """
+    return {"system": {"user": {"name": "tester", "password": PASSWORD_HASH}}}
+
+
+def full_install_data() -> dict[str, Any]:
+    """
+    `install.yml` that sets every key, enabling every optional feature.
     """
     return {
         "disks": {
@@ -45,6 +52,14 @@ def full_config_data() -> dict[str, Any]:
                 "lv_var_name": "var",
             },
         },
+    }
+
+
+def full_system_data() -> dict[str, Any]:
+    """
+    `system.yml` that sets every key, enabling every optional feature.
+    """
+    return {
         "network": {
             "hostname": "box",
             "domain": "example.com",
@@ -68,6 +83,5 @@ def full_config_data() -> dict[str, Any]:
         },
         "extras": {
             "dotfiles_repo": "https://github.com/example/dotfiles",
-            "post_install_script": "https://example.com/post.sh",
         },
     }

@@ -1,5 +1,5 @@
 """
-Install Arch Linux from a configuration file.
+Install Arch Linux from the configuration files.
 """
 
 # TODO: Improve error message when installation fails
@@ -13,7 +13,7 @@ from typing import Annotated
 
 import typer
 
-from keystone.contract import load_config_file
+from keystone.contract import InstallSpec, SystemSpec, load_spec_file
 from keystone.exceptions import (
     InstallationFailed,
     MutuallyExclusiveOpts,
@@ -23,7 +23,13 @@ from keystone.plan import Plan
 from keystone.probe import disk_setup_done, is_archiso
 from keystone.runner import run_install
 
-from ._shared import DEFAULT_CONFIG_FILE, ConfigFileOption, handle_exceptions
+from ._shared import (
+    DEFAULT_INSTALL_FILE,
+    DEFAULT_SYSTEM_FILE,
+    InstallFileOption,
+    SystemFileOption,
+    handle_exceptions,
+)
 
 
 class _Role(StrEnum):
@@ -54,7 +60,8 @@ def _roles_before(role: _Role) -> list[_Role]:
 @handle_exceptions
 def install(
     ctx: typer.Context,
-    config_file: ConfigFileOption = DEFAULT_CONFIG_FILE,
+    install_file: InstallFileOption = DEFAULT_INSTALL_FILE,
+    system_file: SystemFileOption = DEFAULT_SYSTEM_FILE,
     no_confirm: Annotated[bool, typer.Option("--no-confirm", help="Avoid prompting for any confirmation.")] = False,
     quiet: Annotated[bool, typer.Option("--quiet", help="Don't print Ansible installation progress.")] = False,
     force_wipe: Annotated[
@@ -70,7 +77,7 @@ def install(
     ] = None,
 ) -> None:
     """
-    Install Arch Linux from a configuration file.
+    Install Arch Linux from the configuration files.
     """
     # Reject invalid option combinations before anything else, including the confirmation prompt
     if from_role and skip_roles:
@@ -79,14 +86,15 @@ def install(
     if not is_archiso():
         raise NotArchISOEnvironment("You must run the script from an official Arch Linux live ISO.")
 
-    config = load_config_file(config_file)
+    install_spec = load_spec_file(install_file, InstallSpec)
+    system_spec = load_spec_file(system_file, SystemSpec)
 
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
     will_wipe = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
 
     # Ask user for confirmation before touching anything. Only warn about data loss when the disk will be wiped.
     if not no_confirm:
-        disk = config.disks.disk
+        disk = install_spec.disks.disk
         if will_wipe:
             prompt = f"WARNING! All the data in '{disk}' will be erased. Are you sure you want to proceed?"
         elif _Role.SETUP_DISKS in skipped:
@@ -98,7 +106,7 @@ def install(
             )
         typer.confirm(prompt, abort=True)
 
-    plan = Plan(config)
+    plan = Plan(install_spec, system_spec)
     runner = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, force_wipe=force_wipe)
 
     if runner.status != "successful":

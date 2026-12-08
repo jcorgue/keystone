@@ -5,7 +5,8 @@ Suite of tests for the shared test fixtures: the mocked live system and the conf
 import pytest
 
 from keystone import contract, plan, probe
-from keystone.contract import Config
+from keystone.contract import InstallSpec, SystemSpec
+from tests.fixtures import minimal_install_data
 
 # ----------------------
 # Tests
@@ -57,26 +58,26 @@ def test_live_system_env_var_treats_empty_as_unset(live_system, value, expected)
     assert contract.env_var("MISSING_VAR") is None
 
 
-def test_minimal_config_is_valid(make_config, minimal_data):
+def test_minimal_config_is_valid(make_install, make_system, install_data, system_data):
     """
-    Test that the minimal config builder produces a config that passes full validation.
+    Test that the minimal config builders produce files that pass full validation.
     """
-    assert isinstance(make_config(minimal_data), Config)
+    assert isinstance(make_install(install_data), InstallSpec)
+    assert isinstance(make_system(system_data), SystemSpec)
 
 
-def test_full_config_is_valid(secrets_env, make_config, full_data):
+def test_full_config_is_valid(secrets_env, make_install, make_system, full_install, full_system):
     """
-    Test that the full config builder passes full validation once its secrets are set.
+    Test that the full config builders pass full validation once their secrets are set.
     """
-    assert isinstance(make_config(full_data), Config)
+    assert isinstance(make_install(full_install), InstallSpec)
+    assert isinstance(make_system(full_system), SystemSpec)
 
 
-def test_config_builders_return_fresh_data(minimal_data):
+def test_config_builders_return_fresh_data(install_data):
     """
     Test that mutating the data of one test can't leak into another.
     """
-    from tests.fixtures import minimal_config_data
+    install_data["disks"]["disk"] = "/dev/other"
 
-    minimal_data["disks"]["disk"] = "/dev/other"
-
-    assert minimal_config_data()["disks"]["disk"] != "/dev/other"
+    assert minimal_install_data()["disks"]["disk"] != "/dev/other"

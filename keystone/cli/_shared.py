@@ -20,18 +20,26 @@ from keystone.exceptions import (
     KeystoneException,
 )
 
-DEFAULT_CONFIG_FILE = Path("config.yml")
+# TODO(#31): Replace `--install-file`/`--system-file` with `<repo> --host <host>`
+DEFAULT_INSTALL_FILE = Path("install.yml")
+DEFAULT_SYSTEM_FILE = Path("system.yml")
 
 _ISSUES_URL = "https://github.com/jvicg/keystone/issues"
 
 _PanelType = Literal["info", "error", "warning", "result", "success"]
 """String literals representing valid panel types for rich panels."""
 
-ConfigFileOption = Annotated[
+InstallFileOption = Annotated[
     Path,
-    typer.Option(help="Path to the configuration file.", exists=True, dir_okay=False, readable=True),
+    typer.Option(help="Path to the install-time config (install.yml).", exists=True, dir_okay=False, readable=True),
 ]
-"""Annotated alias used for `--config-file` option."""
+"""Annotated alias used for `--install-file` option."""
+
+SystemFileOption = Annotated[
+    Path,
+    typer.Option(help="Path to the system config (system.yml).", exists=True, dir_okay=False, readable=True),
+]
+"""Annotated alias used for `--system-file` option."""
 
 # ----------------------
 # Helper functions
@@ -76,7 +84,7 @@ def print_validation_errors(err: ValidationError, console: Console) -> None:
     Render a Pydantic ValidationError as a readable list of field-level problems.
 
     Args:
-        err (ValidationError): The exception raised by `contract.Config.model_validate`.
+        err (ValidationError): The exception raised by a contract model's `model_validate`.
         console (Console): Rich Console used to print the errors.
     """
     count = err.error_count()
