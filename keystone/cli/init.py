@@ -19,7 +19,6 @@ from keystone.contract import (
     SYSTEM_FILE,
     DriversModeEnum,
     Hostname,
-    InstallSpec,
     SystemConfig,
     Username,
     VideoDrivers,
@@ -176,23 +175,6 @@ def _ask(host: str | None, console: Console) -> RepoAnswers:
     )
 
 
-def _print_disk_plan(install: InstallSpec, console: Console) -> None:
-    """
-    Show how the disk will be partitioned.
-    """
-    disks = install.disks
-    encryption = "encrypted" if disks.encryption.enabled else "not encrypted"
-    console.print(f"\nDisk plan for [b]{disks.disk}[/] ({disks.layout.value}, {encryption}):")
-    table = Table()
-    for column in ("Partition", "Size", "Mount point"):
-        table.add_column(column)
-    mount_points = {"boot": "/boot", "swap": "[SWAP]", "root": "/", "var": "/var", "home": "/home"}
-    for name, size in disks.partitions.model_dump().items():
-        if size is not None:
-            table.add_row(name, size, mount_points[name])
-    console.print(table)
-
-
 @app.command()
 @handle_exceptions
 def init(ctx: typer.Context, host: NewHostOption = None, path: PathArgument = _DEFAULT_PATH) -> None:
@@ -211,9 +193,7 @@ def init(ctx: typer.Context, host: NewHostOption = None, path: PathArgument = _D
 
     host = answers.host
     host_dir = Path(HOSTS_DIR, host)
-    install, _ = load_host_config(path, host, schema_only=True)
     print_success(f"Config repo for host {bold_underline(host)} created in {bold_underline(str(path))}", console)
-    _print_disk_plan(install, console)
 
     # On the live ISO the repo describes this machine, so check it against it: a warning, since it can be edited
     if is_archiso():
