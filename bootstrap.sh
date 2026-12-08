@@ -148,8 +148,9 @@ sync_pacman_dbs() {
 }
 
 install_git() {
-    # The ISO doesn't ship git, and `keystone install` only installs config
-    # committed to a git repo.
+    # The ISO doesn't ship git, and keystone needs it: `keystone init` commits
+    # the repo it creates, and `keystone install` only installs committed
+    # config, cloning a local repo as the user's working copy.
     echo "info: Installing git..."
     ex pacman -S --needed --noconfirm git >/dev/null
 }
