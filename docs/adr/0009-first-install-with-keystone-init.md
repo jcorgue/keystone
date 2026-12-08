@@ -37,14 +37,18 @@ keystone install --host laptop ./keystone-config     # a local path, or an https
   manages, it generates a template to edit: the starting point for a new host, or for a repo prepared before
   booting the ISO. The detected values describe the machine it runs on, so for another target they are defaults to
   review. `init` only writes files: it never touches disks, and nothing is installed until `install`.
-- When `install` is given a local path, it copies the repo, with its history, to the target as the user's working
-  copy: `~/keystone-config` by default, or the path given with `install --working-copy <path>`, owned by the user.
-  `/etc/keystone/machine.yml` points to the working copy, and the mirror in `/var/lib/keystone/repo` is cloned from
-  it (ADR-0008). Configuration is always applied from the mirror, never from the working copy.
+- When `install` is given a local path, it clones the repo, with its full history and all its branches, to the
+  target as the user's working copy: `/home/<user>/keystone-config` by default, or the absolute path given with
+  `install --clone-to <path>`, owned by the user. `/etc/keystone/machine.yml` points to the working copy; the
+  first `sync` clones the mirror in `/var/lib/keystone/repo` from it (ADR-0008). Configuration is always applied
+  from the mirror, never from the working copy.
+- The working copy keeps its `origin` remote, pointing to the repo's path on the ISO, which doesn't exist after
+  reboot. Removing it would drop the branches never checked out (`origin/*`), and keystone never uses the working
+  copy's remotes. To publish, the user runs `git remote set-url origin <url>` (not `git remote add`).
 - A local repo must be a git working tree with `keystone.yml` and `hosts/` committed; `install`
   refuses uncommitted changes. The installed system then matches exactly one commit, the one the working copy and
   the mirror start from. `keystone init` commits the skeleton it generates.
-- Later, the user adds a remote, pushes, and may point `machine.yml` to the URL. The working copy is the user's: it
+- Later, the user sets the remote's URL, pushes, and may point `machine.yml` to the URL. The working copy is the user's: it
   can be moved, as long as `machine.yml` follows it. Other machines and reinstalls install from the URL, as
   ADR-0002 describes; with a URL, `install` creates no working copy.
 
