@@ -92,7 +92,7 @@ def install(
     ] = None,
     skip_roles: Annotated[
         list[_Role] | None,
-        typer.Option("--skip-role", help="Skip specific roles. Can be repeated."),
+        typer.Option("--skip-role", help="Skip specific roles. Can be used multiple times."),
     ] = None,
 ) -> None:
     """
