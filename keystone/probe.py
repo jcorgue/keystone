@@ -26,6 +26,9 @@ _VCONSOLE_CONF = Path("/etc/vconsole.conf")
 _LOCALE_GEN = Path("/etc/locale.gen")
 _ISO_BOOT_MOUNT = "/run/archiso/bootmnt"
 """Where the live ISO mounts the medium it booted from: that disk is never a target."""
+
+_NON_TARGET_DISK_PREFIXES = ("zram", "fd")
+"""Names of devices lsblk lists as disks that are never a target: zram swap and floppy drives."""
 _EFI_CHECK_FILE = Path("/sys/firmware/efi/fw_platform_size")
 _ARCHISO_ROOT = Path("/run/archiso/airootfs")
 _PACMAN_SYNC_DIR = Path("/var/lib/pacman/sync")
@@ -127,8 +130,9 @@ def list_disks() -> list[Disk]:
     """
     List the disks keystone could install to, in `lsblk` order.
 
-    Leaves out what is never a target: partitions, loop and optical devices, zram, disks without media (size 0, e.g.
-    an empty card reader) and the medium the live ISO booted from.
+    Leaves out what is never a target: partitions, loop and optical devices, zram, floppy drives (lsblk reports them
+    as disks, e.g. QEMU's `fd0`), disks without media (size 0, e.g. an empty card reader) and the medium the live ISO
+    booted from.
 
     Returns:
         list[Disk]: The candidate disks; empty when there are none or lsblk fails.
@@ -148,7 +152,10 @@ def list_disks() -> list[Disk]:
     return [
         Disk(path=dev["path"], size=dev["size"], model=dev.get("model"))
         for dev in devices
-        if dev["type"] == "disk" and dev["size"] and not dev["name"].startswith("zram") and dev["name"] not in iso_media
+        if dev["type"] == "disk"
+        and dev["size"]
+        and not dev["name"].startswith(_NON_TARGET_DISK_PREFIXES)
+        and dev["name"] not in iso_media
     ]
 
 
