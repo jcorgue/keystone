@@ -13,7 +13,7 @@ from string import Template
 
 import yaml
 from packaging.version import Version
-from passlib.hash import sha512_crypt
+from passlib.handlers.sha2_crypt import sha512_crypt
 
 from keystone.__version__ import __version__
 from keystone.contract import (
