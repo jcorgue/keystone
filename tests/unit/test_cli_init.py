@@ -311,6 +311,18 @@ def test_init_next_steps(init_env, init, tmp_path):
     assert f"keystone install --host laptop {tmp_path / 'config'}" in result.output
 
 
+def test_init_next_steps_path_is_not_markup(init_env, init, tmp_path):
+    """
+    Test that a path with brackets is shown as given, not taken for rich markup.
+    """
+    path = tmp_path / "[b]config"
+
+    result = init(path=path)
+
+    assert result.exit_code == 0, result.output
+    assert f"keystone install --host laptop {path}" in result.output
+
+
 def test_init_on_iso_checks_this_machine(init_env, init, tmp_path):
     """
     Test that on the ISO the repo is checked against this machine, and a mismatch (a disk too small for the
