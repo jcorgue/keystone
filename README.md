@@ -2,20 +2,25 @@
 
 [Full report](https://htmlpreview.github.io/?https://github.com/jvicg/keystone/blob/python-coverage-comment-action-data/htmlcov/index.html)
 
-| Name                         |    Stmts |     Miss |   Branch |   BrPart |    Cover |   Missing |
-|----------------------------- | -------: | -------: | -------: | -------: | -------: | --------: |
-| keystone/\_\_init\_\_.py     |        0 |        0 |        0 |        0 |     100% |           |
-| keystone/\_\_version\_\_.py  |        2 |        0 |        0 |        0 |     100% |           |
-| keystone/cli/\_\_init\_\_.py |       23 |        0 |        4 |        0 |     100% |           |
-| keystone/cli/\_shared.py     |       64 |        0 |        6 |        0 |     100% |           |
-| keystone/cli/install.py      |       41 |        0 |       12 |        0 |     100% |           |
-| keystone/cli/validate.py     |       12 |        0 |        0 |        0 |     100% |           |
-| keystone/contract.py         |      342 |        0 |       82 |        0 |     100% |           |
-| keystone/exceptions.py       |       25 |        0 |        0 |        0 |     100% |           |
-| keystone/plan.py             |      235 |        0 |       60 |        0 |     100% |           |
-| keystone/probe.py            |      114 |        0 |       20 |        0 |     100% |           |
-| keystone/runner.py           |       22 |        0 |        2 |        0 |     100% |           |
-| **TOTAL**                    |  **880** |    **0** |  **186** |    **0** | **100%** |           |
+| Name                               |    Stmts |     Miss |   Branch |   BrPart |    Cover |   Missing |
+|----------------------------------- | -------: | -------: | -------: | -------: | -------: | --------: |
+| keystone/\_\_init\_\_.py           |        0 |        0 |        0 |        0 |     100% |           |
+| keystone/\_\_version\_\_.py        |        2 |        0 |        0 |        0 |     100% |           |
+| keystone/cli/\_\_init\_\_.py       |        0 |        0 |        0 |        0 |     100% |           |
+| keystone/cli/\_shared.py           |       81 |        0 |        8 |        0 |     100% |           |
+| keystone/cli/init.py               |       83 |        0 |       12 |        0 |     100% |           |
+| keystone/cli/install.py            |       68 |        0 |       22 |        0 |     100% |           |
+| keystone/cli/main.py               |       26 |        0 |        4 |        0 |     100% |           |
+| keystone/cli/validate.py           |       15 |        0 |        0 |        0 |     100% |           |
+| keystone/contract.py               |      422 |        0 |      100 |        0 |     100% |           |
+| keystone/exceptions.py             |       49 |        0 |        0 |        0 |     100% |           |
+| keystone/plan.py                   |      242 |        0 |       62 |        0 |     100% |           |
+| keystone/probe.py                  |      149 |        0 |       24 |        0 |     100% |           |
+| keystone/repo.py                   |       74 |        0 |       30 |        0 |     100% |           |
+| keystone/runner.py                 |       22 |        0 |        2 |        0 |     100% |           |
+| keystone/scaffold.py               |       39 |        0 |        2 |        0 |     100% |           |
+| keystone/templates/\_\_init\_\_.py |        0 |        0 |        0 |        0 |     100% |           |
+| **TOTAL**                          | **1272** |    **0** |  **266** |    **0** | **100%** |           |
 
 
 ## Setup coverage badge
