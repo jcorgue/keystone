@@ -112,7 +112,7 @@ def test_load_missing_file(tmp_path):
     """
     path = tmp_path / "missing.yml"
 
-    with pytest.raises(ConfigFileNotFound, match=f"The file '{path}' does not exist"):
+    with pytest.raises(ConfigFileNotFound, match=f"'{path}' does not exist"):
         load_spec_file(path, InstallSpec)
 
 
@@ -282,12 +282,13 @@ def test_load_host_config_rejects_paths(repo, host):
 @pytest.mark.parametrize("name", ["install.yml", "system.yml"])
 def test_load_host_config_missing_file(live_system, repo, name):
     """
-    Test that a host without one of its files raises `ConfigFileNotFound`, naming the file.
+    Test that a host without one of its files raises `ConfigFileNotFound` as a repo layout error, naming the file.
     """
-    path = repo / "hosts" / VALID_HOST / name
-    path.unlink()
+    (repo / "hosts" / VALID_HOST / name).unlink()
 
-    with pytest.raises(ConfigFileNotFound, match=f"The file '{path}' does not exist"):
+    with pytest.raises(
+        ConfigFileNotFound, match=f"doesn't have the layout of a config repo: hosts/{VALID_HOST}/{name} is missing"
+    ):
         load_host_config(repo, VALID_HOST)
 
 

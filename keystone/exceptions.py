@@ -48,7 +48,7 @@ class KeystoneException(_BaseException):
 
 
 class ConfigFileNotFound(KeystoneException):
-    """Raised when the config file provided by user does not exist."""
+    """Raised when a config file is missing: in a config repo, a host without one of its files."""
 
     exit_code = 10
 

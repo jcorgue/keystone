@@ -1069,7 +1069,7 @@ def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only:
         data = yaml.safe_load(raw)
 
     except FileNotFoundError as e:
-        raise ConfigFileNotFound(f"The file '{config_file}' does not exist.") from e
+        raise ConfigFileNotFound(f"'{config_file}' does not exist") from e
 
     except OSError as e:
         raise UnreadableConfigFile(f"Could not read '{config_file}': {e}") from e
@@ -1119,7 +1119,8 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
         InvalidRepo: If `repo` is not a directory or has no `keystone.yml` at its root.
         IncompatibleKeystoneVersion, UnsupportedSchemaVersion: If this keystone can't use the repo.
         HostNotFound: If `host` is not a directory under `hosts/`.
-        ConfigFileNotFound, UnreadableConfigFile, InvalidYAMLConfigFile: See `load_spec_file`.
+        ConfigFileNotFound: If the host lacks one of its files: the repo doesn't have the expected layout.
+        UnreadableConfigFile, InvalidYAMLConfigFile: See `load_spec_file`.
         InvalidConfig: If the manifest, or either host file, doesn't validate. Carries the errors of each file.
     """
     if not repo.is_dir():
@@ -1131,12 +1132,18 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
 
     errors: dict[str, ValidationError] = {}
 
-    def _load[M: BaseModel](relative: str, model: type[M]) -> M | None:
+    def _load[M: BaseModel](file: str, model: type[M]) -> M | None:
         """Validate one file of the repo, recording its errors instead of raising them."""
         try:
-            return load_spec_file(repo / relative, model, schema_only)
+            return load_spec_file(repo / file, model, schema_only)
+        except ConfigFileNotFound as e:
+            # Within a repo a missing file is a layout problem, not a wrong path given by the user
+            raise ConfigFileNotFound(
+                f"'{repo}' doesn't have the layout of a config repo: {file} is missing. A config repo needs "
+                f"{MANIFEST_FILE}, and {HOSTS_DIR}/<host>/{INSTALL_FILE} and {SYSTEM_FILE} for each host"
+            ) from e
         except ValidationError as e:
-            errors[relative] = e
+            errors[file] = e
             return None
 
     manifest = _load(MANIFEST_FILE, RepoManifest)
