@@ -307,8 +307,9 @@ def test_init_next_steps(init_env, init, tmp_path):
     result = init()
 
     assert "Disk plan" not in result.output
-    assert "install only uses committed config" in result.output
-    assert "KEYSTONE_LUKS_PASSPHRASE" in result.output
+    assert "Configure the partition plan in hosts/laptop/install.yml" in result.output
+    assert "`install` only uses committed config" in result.output
+    assert "`KEYSTONE_LUKS_PASSPHRASE`" in result.output
     assert f"keystone install --host laptop {tmp_path / 'config'}" in result.output
 
 
