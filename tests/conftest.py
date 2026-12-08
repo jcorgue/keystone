@@ -3,8 +3,11 @@ Fixtures used in multiple test modules.
 """
 
 import os
+import shutil
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -15,6 +18,8 @@ from tests.fixtures import (
     DISK_USABLE_BYTES,
     LUKS_ENV_VAR,
     LUKS_PASSPHRASE,
+    VALID_HOST,
+    VALID_REPO,
     WIFI_ENV_VAR,
     WIFI_IFACE,
     WIFI_PASSPHRASE,
@@ -23,6 +28,9 @@ from tests.fixtures import (
     minimal_install_data,
     minimal_system_data,
 )
+
+# Captured before any test patches it: `no_subprocess` replaces `subprocess.run` on the module itself
+_REAL_SUBPROCESS_RUN = subprocess.run
 
 # Disable rich formatting to prevent ANSI escape codes from breaking string assertions
 os.environ["NO_COLOR"] = "1"
@@ -48,6 +56,74 @@ def no_subprocess(monkeypatch):
         raise AssertionError(f"Unexpected real subprocess call in a unit test: {args!r}")
 
     monkeypatch.setattr("keystone.probe.subprocess.run", _fail)
+
+
+# ----------------------
+# Git fixtures
+# ----------------------
+
+
+@dataclass
+class ConfigOrigin:
+    """
+    A git config repo to clone from, with a known history (see `config_origin`).
+    """
+
+    path: Path
+    v1: str
+    """Full SHA of the first commit, tagged `v1`."""
+
+
+@pytest.fixture
+def real_git(monkeypatch) -> Callable[..., str]:
+    """
+    Allow real git, isolated from the developer's config, and return a helper that runs it in a directory.
+
+    `no_subprocess` patches `subprocess.run` on the module itself, so this reopens it for the whole test: only use
+    it in tests that mock the live-system probes. Git runs on files under `tmp_path`, never on system state.
+    """
+    monkeypatch.setattr(subprocess, "run", _REAL_SUBPROCESS_RUN)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "keystone tests")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "tests@keystone.invalid")
+
+    def _git(cwd: Path, *args: str) -> str:
+        result = _REAL_SUBPROCESS_RUN(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True)
+        return result.stdout.strip()
+
+    return _git
+
+
+@pytest.fixture
+def config_origin(real_git, tmp_path) -> ConfigOrigin:
+    """
+    A copy of the valid test repo under git, whose `marker` file names the ref it was read from.
+
+    History: the first commit is valid and tagged `v1`; branch `dev` adds a commit on top of it; `main`, the default
+    branch, then breaks `install.yml`, so only `v1` and `dev` validate.
+    """
+    path = tmp_path / "origin"
+    shutil.copytree(VALID_REPO, path)
+    real_git(path, "init", "--quiet", "--initial-branch=main")
+
+    def _commit(marker: str) -> None:
+        (path / "marker").write_text(marker)
+        real_git(path, "add", "--all")
+        real_git(path, "commit", "--quiet", "--message", marker)
+
+    _commit("v1")
+    real_git(path, "tag", "v1")
+    v1 = real_git(path, "rev-parse", "HEAD")
+
+    real_git(path, "switch", "--quiet", "--create", "dev")
+    _commit("dev")
+
+    real_git(path, "switch", "--quiet", "main")
+    (path / "hosts" / VALID_HOST / "install.yml").write_text("disks: [unclosed\n")
+    _commit("main")
+    return ConfigOrigin(path, v1)
 
 
 @dataclass

@@ -4,7 +4,6 @@ Functions and logic shared across the CLI module.
 
 from collections.abc import Callable
 from functools import wraps
-from pathlib import Path
 from typing import Annotated, Literal
 
 import click
@@ -25,10 +24,20 @@ _ISSUES_URL = "https://github.com/jvicg/keystone/issues"
 _PanelType = Literal["info", "error", "warning", "result", "success"]
 """String literals representing valid panel types for rich panels."""
 
-# TODO(#31): Accept https:// URLs and clone them. The repo is not checked by Typer (`exists=True`) because a URL
-#            won't be a path: `contract.load_host` reports a missing repo instead.
-RepoArgument = Annotated[Path, typer.Argument(help="Path to the config repo.", show_default=False)]
+# A `str`, not a `Path`: `Path` would collapse the `//` of a URL. Typer doesn't check that it exists either:
+# `repo.checkout` and `contract.load_host` report a missing or unusable repo.
+RepoArgument = Annotated[str, typer.Argument(help="Path or https:// URL of the config repo.", show_default=False)]
 """Annotated alias used for the `<repo>` argument."""
+
+RefOption = Annotated[
+    str | None,
+    typer.Option(
+        "--ref",
+        help="Branch, tag or commit to use. Default: the working tree of a local repo, the default branch of a URL.",
+        show_default=False,
+    ),
+]
+"""Annotated alias used for the `--ref` option."""
 
 HostOption = Annotated[str, typer.Option("--host", help="Host to use: a directory under hosts/ in the repo.")]
 """Annotated alias used for the `--host` option."""

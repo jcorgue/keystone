@@ -65,7 +65,10 @@ class InvalidYAMLConfigFile(KeystoneException):
 
 
 class InvalidRepo(KeystoneException):
-    """Raised when the given path is not a usable config repo: not a directory, no manifest, or not a git repo."""
+    """
+    Raised when the config repo can't be used: not a directory, no manifest, not a git repo, an unsupported URL, a
+    failed clone, or git missing.
+    """
 
     exit_code = 13
 
@@ -80,6 +83,12 @@ class UncommittedChanges(KeystoneException):
     """Raised when the config repo has changes that are not committed: only committed config is installed."""
 
     exit_code = 15
+
+
+class RefNotFound(KeystoneException):
+    """Raised when `--ref` names no branch, tag or commit of the config repo."""
+
+    exit_code = 16
 
 
 class InstallationFailed(KeystoneException):
