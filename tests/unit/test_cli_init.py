@@ -108,6 +108,20 @@ def test_init_default_path(init_env, real_git, monkeypatch, tmp_path):
     assert (tmp_path / "keystone-config" / "keystone.yml").is_file()
 
 
+def test_init_without_host(init_env, tmp_path):
+    """
+    Test that without `--host` the hostname has no default, and the host is named after the hostname answer.
+    """
+    path = tmp_path / "config"
+    # An empty hostname is asked again, as there is no default to fall back to
+    result = CliRunner().invoke(app, ["init", str(path)], input="alice\ns3cret\ns3cret\n\nworkstation\n1\n\n\n")
+
+    assert result.exit_code == 0, result.output
+    _, system = load_host_config(path, "workstation", schema_only=True)
+    assert system.network.hostname == "workstation"
+    assert "keystone install --host workstation" in result.output
+
+
 def test_init_answers(init_env, init, tmp_path):
     """
     Test that every answer given overrides its default, and the chosen disk is the one numbered.
