@@ -29,7 +29,7 @@ Homepage = "https://github.com/jvicg/keystone"
 Repository = "https://github.com/jvicg/keystone"
 
 [project.scripts]
-keystone = "keystone.cli:app"
+keystone = "keystone.cli.main:app"
 
 # Only what PEP 621 can't express stays under [tool.poetry]
 [tool.poetry]

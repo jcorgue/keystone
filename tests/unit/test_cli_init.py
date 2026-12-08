@@ -11,7 +11,7 @@ import pytest
 from click.testing import Result
 from typer.testing import CliRunner
 
-from keystone.cli import app
+from keystone.cli.main import app
 from keystone.contract import InstallSpec, SystemSpec, load_host, load_spec_file
 from keystone.probe import Disk
 from tests.fixtures import GIB

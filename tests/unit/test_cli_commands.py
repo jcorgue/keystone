@@ -16,7 +16,7 @@ from click.testing import Result
 from typer.testing import CliRunner
 
 from keystone.__version__ import __version__
-from keystone.cli import _version_callback, app
+from keystone.cli.main import _version_callback, app
 from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
 from keystone.exceptions import ConfigFileNotFound, InvalidRepo, RefNotFound
 from tests.fixtures import DISK, VALID_HOST, VALID_REPO
