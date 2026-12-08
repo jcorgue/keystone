@@ -243,8 +243,8 @@ def test_disk_usable_space_unknown_or_sizeless_device(fake_run, lsblk_sizes_outp
 
 def test_list_disks_only_targets(fake_run):
     """
-    Test that only installable disks are listed, in lsblk order: no loop, optical, zram or media-less device, and
-    never the USB stick the ISO booted from.
+    Test that only installable disks are listed, in lsblk order: no loop, optical, zram, floppy or media-less device,
+    and never the USB stick the ISO booted from.
     """
     calls = fake_run(stdout=LSBLK_DISKS_OUTPUT.read_text())
 
