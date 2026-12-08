@@ -205,15 +205,20 @@ Today `base_system` still runs ISO-side with `system_root`-prefixed paths; movin
 `/var/lib/keystone/state.json` holds what keystone did. Which repo, ref and host the machine follows lives in
 `/etc/keystone/machine.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/`: a fixed path,
 written by root, readable by everyone (ADR-0008). Configuration is always applied from the mirror. The repo it
-clones may be a URL or a local working copy: after a first install with `keystone init` it is `~/keystone-config`
-(ADR-0009).
+clones may be a URL or a local working copy: after an install from a local repo it is `/home/<user>/keystone-config`
+(ADR-0009). `install` doesn't seed the mirror: the first `sync` clones it.
 
 `machine.yml` is written today (`MachineConfig` in `contract.py`). Python renders it and passes it to Ansible
 as `keystone.machine_file`; the `base_system` role only copies it into place (root, `0644`). The fields record
 what `install` was given:
 
-- `repo`: the `<repo>` argument exactly as given, a URL or a local path. It will point to the working copy once
-  `keystone init` exists.
+- `repo`: a URL exactly as given. A local repo is on the live ISO and gone after reboot, so `install` clones it
+  to the target as the user's working copy, `/home/<user>/keystone-config` or `--clone-to`, and `repo` points
+  there. Python passes `keystone.working_copy` (source as an absolute path, dest = `repo`, version = `ref`) only
+  for a local repo; `base_system` clones it ISO-side with `ansible.builtin.git` (the chroot can't see the ISO),
+  after the user exists, then sets the user as owner from inside the chroot. The clone keeps the full history and
+  all branches. Its `origin` still points to the ISO path: removing it would drop the branches never checked out,
+  and keystone never uses the working copy's remotes.
 - `ref`: `--ref` as given. Without it, the branch that HEAD of the checkout was on (the default branch of a URL,
   the current branch of a local working tree), or its full commit if HEAD was detached.
 - `host`: `--host`.
