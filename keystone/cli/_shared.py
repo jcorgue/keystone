@@ -67,6 +67,13 @@ def _print_panel(msg: str, panel_type: _PanelType, console: Console) -> None:
     console.print(Panel.fit(msg, title=title, border_style=border_style, title_align="left"))
 
 
+def print_info(msg: str, console: Console) -> None:
+    """
+    Print info in pretty format using `rich.Panel`.
+    """
+    _print_panel(msg, panel_type="info", console=console)
+
+
 def print_success(msg: str, console: Console) -> None:
     """
     Print info in pretty format using `rich.Panel`.

@@ -10,6 +10,7 @@ import click
 import typer
 from pydantic import TypeAdapter, ValidationError
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from keystone.contract import (
@@ -36,7 +37,7 @@ from keystone.probe import (
 )
 from keystone.scaffold import RepoAnswers, create_repo, hash_password
 
-from ._shared import bold_underline, handle_exceptions, print_invalid_config, print_success
+from ._shared import bold_underline, handle_exceptions, print_info, print_invalid_config, print_success
 
 app = typer.Typer(rich_markup_mode="rich")
 
@@ -219,13 +220,17 @@ def init(ctx: typer.Context, host: NewHostOption = None, path: PathArgument = _D
         except InvalidConfig as e:
             print_invalid_config(e, console, panel_type="warning")
 
-    console.print(
-        f"\nNext steps, in {path}:\n"
-        f"  - Review {host_dir / INSTALL_FILE} (disk and partitions) and {host_dir / SYSTEM_FILE}.\n"
-        "    Encryption and Wi-Fi are off: to turn them on, set `enabled: true` and export KEYSTONE_LUKS_PASSPHRASE\n"
-        "    or KEYSTONE_WIFI_PSK before installing.\n"
-        f"  - Commit every change (git -C {path} commit -am '...'): install only uses committed config.\n"
-        f"  - Install: keystone install --host {host} {path}",
-        highlight=False,
-        markup=False,
+    # The path is the user's: escaped, so a `[` in it is not taken for markup. Lines fit an 80-column console
+    shown_path = escape(str(path))
+    print_info(
+        f"[b]Next steps[/], in {shown_path}:\n"
+        f"  1. Review {host_dir / INSTALL_FILE} (disk and partitions)\n"
+        f"     and {host_dir / SYSTEM_FILE}.\n"
+        "     Encryption and Wi-Fi are off. To turn them on, set `enabled: true`\n"
+        "     and export KEYSTONE_LUKS_PASSPHRASE or KEYSTONE_WIFI_PSK.\n"
+        "  2. Commit every change: install only uses committed config.\n"
+        f"     git -C {shown_path} commit -am '...'\n"
+        "  3. Install:\n"
+        f"     keystone install --host {host} {shown_path}",
+        console,
     )
