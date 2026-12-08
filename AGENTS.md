@@ -15,7 +15,7 @@ keystone is **one Python package**. The Ansible content in `keystone/ansible/` i
 Python code. Python decides *what* to do (validate, plan, diff); Ansible does it.
 
 **Status:** in transition from a one-shot installer to the install/apply model. Some code still reflects the old
-design (a single `config.yml`, system roles that only run inside the ISO's chroot). Check the [GitHub Project](https://github.com/users/jvicg/projects/7) (issues grouped by
+design (system roles that only run inside the ISO's chroot, no `apply` yet). Check the [GitHub Project](https://github.com/users/jvicg/projects/7) (issues grouped by
 milestone) before assuming a feature exists or building on legacy code.
 
 ## Where to look
@@ -41,19 +41,24 @@ poetry run pre-commit install               # git hooks: lint, format, tests, co
 poetry run ruff check --fix . && poetry run ruff format .
 poetry run pytest                           # unit tests, fails under 90% coverage (no real hardware)
 poetry run ansible-lint keystone/ansible
-poetry run keystone validate --config-file <file> # CLI from the dev venv
+poetry run keystone validate --schema-only --host example examples/keystone-config  # CLI from the dev venv
 
 ./sandbox.sh --from cd --uefi               # boot the test VM from the ISO (also --bios, --reset-disk)
 ```
 
 ```bash
 # Inside the VM: mount this checkout (shared read-only by sandbox.sh over 9p) so bootstrap.sh installs
-# your working tree instead of downloading main. config.yml is git-ignored: create it from config.yml.example.
+# your working tree instead of downloading main. Then copy the example repo, adapt hosts/example to the VM
+# and commit it: install only accepts committed config.
 export KEYSTONE_SOURCE=/media/keystone \
     && mkdir -p "$KEYSTONE_SOURCE" \
     && mount -t 9p -o trans=virtio,version=9p2000.L,ro keystone "$KEYSTONE_SOURCE" \
     && "$KEYSTONE_SOURCE/bootstrap.sh" \
-    && cp "$KEYSTONE_SOURCE/config.yml" .
+    && cp -r "$KEYSTONE_SOURCE/examples/keystone-config" ~/keystone-config \
+    && git -C ~/keystone-config init -q
+# Edit ~/keystone-config/hosts/example/*.yml, then:
+git -C ~/keystone-config add . && git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -qm Config
+keystone install --host example ~/keystone-config
 ```
 
 ## Definition of done
