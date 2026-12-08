@@ -37,6 +37,8 @@ os.environ["NO_COLOR"] = "1"
 os.environ["TERM"] = "dumb"
 # Wide enough that rich never wraps a message inside a panel
 os.environ["COLUMNS"] = "250"
+# Typer forces a terminal under GITHUB_ACTIONS; with TERM=dumb rich then fixes the width at 80 and ignores COLUMNS
+os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
 
 # ----------------------
 # Live-system fixtures
