@@ -11,6 +11,7 @@ _mkinitcpio_path: '{{ system_root }}/etc/mkinitcpio.conf'
 _sudoers_path: '{{ system_root }}/etc/sudoers'
 _timezone_file_path: '{{ system_root }}/usr/share/zoneinfo/{{ keystone.system.time_region }}'
 _etc_hosts_path: '{{ system_root }}/etc/hosts'
+_machine_file_path: '{{ system_root }}{{ keystone.machine_file.path }}'
 
 _base_system_packages:
   - base

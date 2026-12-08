@@ -129,6 +129,25 @@ def checkout(source: str, ref: str | None = None) -> Iterator[Path]:
             raise
 
 
+def head_ref(repo: Path) -> str:
+    """
+    Return what HEAD of the git working tree at `repo` points to: its branch, or the full commit when detached.
+
+    Detached means a tag or a commit was checked out: there is no branch, so the commit is the exact point read.
+
+    Raises:
+        InvalidRepo: If git can't read HEAD, e.g. `repo` is not a git repository.
+    """
+    branch = _git("-C", str(repo), "symbolic-ref", "--quiet", "--short", "HEAD")
+    if branch.returncode == 0:
+        return branch.stdout.strip()
+
+    commit = _git("-C", str(repo), "rev-parse", "--verify", "HEAD^{commit}")
+    if commit.returncode == 0:
+        return commit.stdout.strip()
+    raise InvalidRepo(f"git can't read the HEAD of '{repo}': {commit.stderr.strip()}")
+
+
 def uncommitted_paths(repo: Path, pathspecs: list[str]) -> list[str]:
     """
     Return the files under `pathspecs` that differ from the last commit of the git repository at `repo`.

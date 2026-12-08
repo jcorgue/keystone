@@ -9,7 +9,7 @@ import pytest
 
 from keystone import plan as plan_module
 from keystone.plan import Plan
-from tests.fixtures import DISK, GIB, MIB, NVME_DISK
+from tests.fixtures import DISK, GIB, MACHINE_CONFIG, MIB, NVME_DISK
 
 # ----------------------
 # Fixtures
@@ -42,7 +42,7 @@ def make_plan(secrets_env, make_install, make_system, system_data):
                 "lvm_config": lvm_config or {},
             },
         }
-        return Plan(make_install(install_data), make_system(system_data))
+        return Plan(make_install(install_data), make_system(system_data), MACHINE_CONFIG)
 
     return _make
 

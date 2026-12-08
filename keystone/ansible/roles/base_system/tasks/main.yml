@@ -12,6 +12,7 @@
     - ansible.builtin.import_tasks: locale_gen.yml
     - ansible.builtin.import_tasks: configure_network.yml
     - ansible.builtin.import_tasks: mkinitcpio.yml
+    - ansible.builtin.import_tasks: machine_file.yml
 
 - name: Create main user and set 'wheel' as super-users group
   block:

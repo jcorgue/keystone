@@ -1,0 +1,17 @@
+---
+# keystone renders the file (MachineConfig.render); this only puts it in place
+- name: Ensure the keystone config directory exists
+  ansible.builtin.file:
+    path: '{{ _machine_file_path | dirname }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Ensure the machine file records the repo, ref and host
+  ansible.builtin.copy:
+    content: '{{ keystone.machine_file.content }}'
+    dest: '{{ _machine_file_path }}'
+    owner: root
+    group: root
+    mode: '0644'

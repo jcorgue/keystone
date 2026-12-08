@@ -14,7 +14,7 @@ from typing import Annotated
 
 import typer
 
-from keystone.contract import HOSTS_DIR, MANIFEST_FILE, load_host
+from keystone.contract import HOSTS_DIR, MANIFEST_FILE, MachineConfig, load_host
 from keystone.exceptions import (
     InstallationFailed,
     MutuallyExclusiveOpts,
@@ -23,7 +23,7 @@ from keystone.exceptions import (
 )
 from keystone.plan import Plan
 from keystone.probe import disk_setup_done, is_archiso
-from keystone.repo import checkout, is_remote, uncommitted_paths
+from keystone.repo import checkout, head_ref, is_remote, uncommitted_paths
 from keystone.runner import run_install
 
 from ._shared import HostOption, RefOption, RepoArgument, handle_exceptions
@@ -111,6 +111,9 @@ def install(
         if ref is None and not is_remote(repo):
             _require_committed_repo(path)
 
+        # What the installed system follows (ADR-0008): the repo as given, and without `--ref` the point HEAD is at
+        machine = MachineConfig(repo=repo, ref=ref if ref is not None else head_ref(path), host=host)
+
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
     will_wipe = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
 
@@ -128,7 +131,7 @@ def install(
             )
         typer.confirm(prompt, abort=True)
 
-    plan = Plan(install_spec, system_spec)
+    plan = Plan(install_spec, system_spec, machine)
     runner = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, force_wipe=force_wipe)
 
     if runner.status != "successful":
