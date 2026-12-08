@@ -1,4 +1,4 @@
-# Valid system.yml of the test repo, used by load_spec_file, load_host and CLI tests
+# Valid system.yml of the test repo, used by load_spec_file, load_host_config and CLI tests
 network:
   hostname: keystone
 
