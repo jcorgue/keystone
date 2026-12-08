@@ -16,6 +16,7 @@ from keystone.exceptions import (
     ERROR_KEYBOARD_INTERRUPTED,
     ERROR_UNEXPECTED,
     ERROR_VALIDATION_ERROR,
+    InvalidConfig,
     KeystoneException,
 )
 
@@ -80,6 +81,25 @@ def print_error(msg: str, console: Console) -> None:
     _print_panel(msg, panel_type="error", console=console)
 
 
+def _format_validation_errors(err: ValidationError) -> str:
+    """
+    Return the field-level problems of a Pydantic ValidationError, one location and message per problem.
+    """
+    lines = ""
+    for error in err.errors():
+        location = ".".join(str(part) for part in error["loc"]) or "<root>"
+        current_msg = error["msg"].removeprefix("Value error, ")
+        lines += f"\n  [bold]{location}[/]\n    {current_msg}"
+    return lines
+
+
+def _validation_errors_title(count: int) -> str:
+    """
+    Return the first line of a validation error panel, e.g. "2 validation errors".
+    """
+    return f"{count} validation {'error' if count == 1 else 'errors'}"
+
+
 def print_validation_errors(err: ValidationError, console: Console) -> None:
     """
     Render a Pydantic ValidationError as a readable list of field-level problems.
@@ -88,14 +108,21 @@ def print_validation_errors(err: ValidationError, console: Console) -> None:
         err (ValidationError): The exception raised by a contract model's `model_validate`.
         console (Console): Rich Console used to print the errors.
     """
-    count = err.error_count()
-    plural = "error" if count == 1 else "errors"
-    msg = f"{count} validation {plural}"
+    print_error(_validation_errors_title(err.error_count()) + _format_validation_errors(err), console=console)
 
-    for error in err.errors():
-        location = ".".join(str(part) for part in error["loc"]) or "<root>"
-        current_msg = error["msg"].removeprefix("Value error, ")
-        msg += f"\n  [bold]{location}[/]\n    {current_msg}"
+
+def print_invalid_config(err: InvalidConfig, console: Console) -> None:
+    """
+    Render the validation errors of several config files, grouped under each file's path.
+
+    Args:
+        err (InvalidConfig): The exception raised by `contract.load_host`.
+        console (Console): Rich Console used to print the errors.
+    """
+    count = sum(error.error_count() for error in err.errors.values())
+    msg = _validation_errors_title(count)
+    for file, error in err.errors.items():
+        msg += f"\n{bold_underline(file)}" + _format_validation_errors(error)
 
     print_error(msg, console=console)
 
@@ -141,6 +168,10 @@ def handle_exceptions[**P](func: Callable[P, None]) -> Callable[P, None]:
 
         try:
             func(*args, **kwargs)
+
+        except InvalidConfig as e:
+            print_invalid_config(e, console=console)
+            raise typer.Exit(e.exit_code) from None
 
         except KeystoneException as e:
             print_error(e.msg, console=console)

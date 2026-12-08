@@ -189,6 +189,23 @@ def test_validate_unparseable_file(live_system, runner, tmp_path):
     assert "is not valid YAML" in result.stderr
 
 
+def test_validate_reports_every_file(live_system, runner, tmp_path):
+    """
+    Test that errors in both host files are reported in one run, each under its file.
+    """
+    repo = tmp_path / "repo"
+    shutil.copytree(VALID_REPO, repo)
+    for name in ("install.yml", "system.yml"):
+        path = repo / "hosts" / VALID_HOST / name
+        path.write_text(path.read_text() + f"bogus_{name.removesuffix('.yml')}: 1\n")
+    result = _validate(runner, repo=repo)
+
+    assert result.exit_code == 30
+    assert "2 validation errors" in result.stderr
+    assert result.stderr.index(f"hosts/{VALID_HOST}/install.yml") < result.stderr.index("bogus_install")
+    assert result.stderr.index(f"hosts/{VALID_HOST}/system.yml") < result.stderr.index("bogus_system")
+
+
 def test_validate_not_a_repo(live_system, runner, tmp_path):
     """
     Test that a directory without a manifest exits with the invalid repo code.

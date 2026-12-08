@@ -14,6 +14,7 @@ from keystone.exceptions import (
     ConfigFileNotFound,
     HostNotFound,
     IncompatibleKeystoneVersion,
+    InvalidConfig,
     InvalidRepo,
     InvalidYAMLConfigFile,
     UnreadableConfigFile,
@@ -288,6 +289,64 @@ def test_load_host_missing_file(live_system, repo, name):
 
     with pytest.raises(ConfigFileNotFound, match=f"The file '{path}' does not exist"):
         load_host(repo, VALID_HOST)
+
+
+def _append(path: Path, text: str) -> None:
+    """
+    Append `text` to a file of the test repo.
+    """
+    path.write_text(path.read_text() + text)
+
+
+@pytest.mark.parametrize("name", ["install.yml", "system.yml"])
+def test_load_host_invalid_file(live_system, repo, name):
+    """
+    Test that a host file that doesn't validate raises `InvalidConfig`, with its errors under its repo-relative path.
+    """
+    _append(repo / "hosts" / VALID_HOST / name, "bogus: 1\n")
+
+    with pytest.raises(InvalidConfig) as exc_info:
+        load_host(repo, VALID_HOST)
+
+    relative = f"hosts/{VALID_HOST}/{name}"
+    assert list(exc_info.value.errors) == [relative]
+    assert exc_info.value.errors[relative].errors()[0]["loc"] == ("bogus",)
+    assert exc_info.value.exit_code == 30
+
+
+def test_load_host_reports_both_files(live_system, repo):
+    """
+    Test that both host files are validated in one pass: errors in `install.yml` don't hide those in `system.yml`.
+    """
+    host_dir = repo / "hosts" / VALID_HOST
+    _append(host_dir / "install.yml", "bogus_install: 1\n")
+    _append(host_dir / "system.yml", "bogus_system: 1\nother: 2\n")
+
+    with pytest.raises(InvalidConfig, match=r"3 validation errors in hosts/test/install\.yml, hosts/test/system\.yml"):
+        load_host(repo, VALID_HOST)
+
+
+def test_load_host_unparseable_file_stops(live_system, repo):
+    """
+    Test that a file that can't be parsed stops at once, even when the other file has validation errors.
+    """
+    host_dir = repo / "hosts" / VALID_HOST
+    (host_dir / "install.yml").write_text("disks: [unclosed\n")
+    _append(host_dir / "system.yml", "bogus: 1\n")
+
+    with pytest.raises(InvalidYAMLConfigFile):
+        load_host(repo, VALID_HOST)
+
+
+def test_load_host_invalid_manifest(repo):
+    """
+    Test that an invalid manifest raises `InvalidConfig` under `keystone.yml`, before reading any host.
+    """
+    _append(repo / "keystone.yml", "bogus: 1\n")
+
+    with pytest.raises(InvalidConfig) as exc_info:
+        load_host(repo, "laptop")  # An unknown host: the manifest fails first
+    assert list(exc_info.value.errors) == ["keystone.yml"]
 
 
 def test_example_repo_is_valid():

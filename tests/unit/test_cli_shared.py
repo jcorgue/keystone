@@ -12,8 +12,21 @@ from rich.console import Console
 from typer.testing import CliRunner
 
 from keystone.cli import _shared
-from keystone.cli._shared import bold_underline, handle_exceptions, print_error, print_success, print_validation_errors
-from keystone.exceptions import ConfigFileNotFound, InstallationFailed, KeystoneException, MutuallyExclusiveOpts
+from keystone.cli._shared import (
+    bold_underline,
+    handle_exceptions,
+    print_error,
+    print_invalid_config,
+    print_success,
+    print_validation_errors,
+)
+from keystone.exceptions import (
+    ConfigFileNotFound,
+    InstallationFailed,
+    InvalidConfig,
+    KeystoneException,
+    MutuallyExclusiveOpts,
+)
 
 # ----------------------
 # Fixtures
@@ -210,6 +223,25 @@ def test_print_validation_errors_root_location(console):
     assert "root problem" in output
 
 
+def test_print_invalid_config_groups_per_file(console):
+    """
+    Test that the errors of several files are counted together and listed under each file, in order.
+    """
+    err = InvalidConfig(
+        {
+            "hosts/a/install.yml": _validation_error({"name": "a b", "port": 22}),
+            "hosts/a/system.yml": _validation_error({"name": "ok", "port": "x"}),
+        }
+    )
+    print_invalid_config(err, console=console)
+    lines = [line.strip("│ ") for line in console.export_text().splitlines()]
+
+    assert "2 validation errors" in lines
+    install, system = lines.index("hosts/a/install.yml"), lines.index("hosts/a/system.yml")
+    assert lines[install + 1 : system] == ["name", "must not contain spaces"]
+    assert lines[system + 1] == "port"
+
+
 # ----------------------
 # Tests - _resolve_console
 # ----------------------
@@ -292,6 +324,19 @@ def test_handle_exceptions_validation_error(runner, raising_app):
 
     assert result.exit_code == 30
     assert "must not contain spaces" in result.stderr
+
+
+def test_handle_exceptions_invalid_config(runner, raising_app):
+    """
+    Test that invalid config files print their problems grouped per file, not the one-line summary, and exit with 30.
+    """
+    err = InvalidConfig({"hosts/a/system.yml": _validation_error({"name": "a b", "port": 1})})
+    result = runner.invoke(raising_app(err), [])
+
+    assert result.exit_code == 30
+    assert "hosts/a/system.yml" in result.stderr
+    assert "must not contain spaces" in result.stderr
+    assert "InvalidConfig:" not in result.stderr
 
 
 def test_handle_exceptions_keyboard_interrupt(runner, raising_app):
