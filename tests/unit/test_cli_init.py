@@ -11,6 +11,7 @@ import pytest
 from click.testing import Result
 from typer.testing import CliRunner
 
+from keystone.__version__ import __version__
 from keystone.cli.main import app
 from keystone.contract import InstallSpec, SystemSpec, load_host_config, load_spec_file
 from keystone.probe import Disk
@@ -87,6 +88,7 @@ def test_init_creates_repo(init_env, init, real_git, tmp_path):
     path = tmp_path / "config"
     load_host_config(path, "laptop", schema_only=True)
     assert real_git(path, "log", "--format=%an|%s") == "keystone|Initial commit"
+    assert real_git(path, "log", "--format=%b") == f"Generated automatically by `keystone init` v{__version__}."
 
     install, system = _specs(path)
     assert install.disks.disk == "/dev/vda"

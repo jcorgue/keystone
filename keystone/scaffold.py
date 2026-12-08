@@ -27,7 +27,7 @@ from keystone.contract import (
 )
 from keystone.repo import init_repo
 
-_COMMIT_MESSAGE = f"Initial commit\n\nGenerated automatically by `keystone init` {__version__}."
+_COMMIT_MESSAGE = f"Initial commit\n\nGenerated automatically by `keystone init` v{__version__}."
 
 
 @dataclass(frozen=True)
