@@ -267,17 +267,21 @@ def _format_bytes(size_bytes: int) -> str:
     """
     Format a byte count into a human-readable MiB/GiB string for messages.
 
+    From 1 GiB up, GiB with at most two decimals; below, whole MiB. Both are truncated, never rounded up, so an
+    available size is never overstated.
+
     Args:
         size_bytes (int): Integer with a bytes size.
 
     Returns:
-        str: A string like "512 MiB" or "40 GiB".
+        str: A string like "512 MiB", "40 GiB" or "48.5 GiB".
     """
     gib = _UNIT_MULTIPLIERS_MAP["GIB"]
     mib = _UNIT_MULTIPLIERS_MAP["MIB"]
 
-    if size_bytes >= gib and size_bytes % gib == 0:
-        return f"{size_bytes // gib} GiB"
+    if size_bytes >= gib:
+        hundredths = size_bytes * 100 // gib
+        return f"{hundredths // 100}.{hundredths % 100:02d}".rstrip("0").rstrip(".") + " GiB"
 
     return f"{size_bytes // mib} MiB"
 
