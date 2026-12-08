@@ -566,8 +566,8 @@ def test_install_prompt_reused_disk(install, install_env):
     install_env.disk_setup_done.return_value = True
     result = install()
 
-    assert f"'{DISK}' was already set up in this session and will be reused" in result.output
-    assert "use --force-wipe to start over" in result.output
+    assert f"'{DISK}' is already partitioned from an earlier run, so partitioning will be skipped" in result.output
+    assert "use --force-wipe for a full reinstall" in result.output
     assert "WARNING" not in result.output
 
 

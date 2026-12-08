@@ -167,8 +167,8 @@ def install(
             prompt = f"Disk setup is skipped, '{disk}' will be used as it is. Continue?"
         else:
             prompt = (
-                f"'{disk}' was already set up in this session and will be reused (use --force-wipe to start over). "
-                "Continue?"
+                f"'{disk}' is already partitioned from an earlier run, so partitioning will be skipped "
+                "(use --force-wipe for a full reinstall). Continue?"
             )
         typer.confirm(prompt, abort=True)
 
