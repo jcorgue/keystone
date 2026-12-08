@@ -3,6 +3,8 @@ Suite of tests for the CLI commands: the root app, `validate` and `install`.
 """
 
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -16,7 +18,7 @@ from typer.testing import CliRunner
 from keystone.__version__ import __version__
 from keystone.cli import _version_callback, app
 from keystone.contract import CONFIG_SCHEMA_VERSION
-from keystone.exceptions import ConfigFileNotFound
+from keystone.exceptions import ConfigFileNotFound, InvalidRepo, RefNotFound
 from tests.fixtures import DISK, VALID_HOST, VALID_REPO
 
 # ----------------------
@@ -35,17 +37,24 @@ def runner() -> CliRunner:
 @pytest.fixture
 def install_env(monkeypatch, make_install, make_system, install_data, system_data):
     """
-    Mock everything `install` touches: the ISO and sentinel checks, repo loading, the git check, the plan and the
-    Ansible run.
+    Mock everything `install` touches: the ISO and sentinel checks, the repo checkout, repo loading, the git check,
+    the plan and the Ansible run.
 
-    Defaults describe a first run on the ISO, from a clean repo, that succeeds. Tests tweak the returned namespace.
+    Defaults describe a first run on the ISO, from a clean repo, that succeeds. The checkout yields the repo it is
+    given, as a path. Tests tweak the returned namespace.
     """
+
+    @contextmanager
+    def _checkout(source: str, ref: str | None = None) -> Iterator[Path]:
+        yield Path(source)
+
     env = SimpleNamespace(
         is_archiso=MagicMock(return_value=True),
         disk_setup_done=MagicMock(return_value=False),
+        checkout=MagicMock(side_effect=_checkout),
         install_spec=make_install(install_data),
         system_spec=make_system(system_data),
-        git_uncommitted_paths=MagicMock(return_value=[]),
+        uncommitted_paths=MagicMock(return_value=[]),
         plan=MagicMock(),
         run_install=MagicMock(return_value=SimpleNamespace(status="successful", rc=0)),
     )
@@ -54,8 +63,9 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
 
     monkeypatch.setattr("keystone.cli.install.is_archiso", env.is_archiso)
     monkeypatch.setattr("keystone.cli.install.disk_setup_done", env.disk_setup_done)
+    monkeypatch.setattr("keystone.cli.install.checkout", env.checkout)
     monkeypatch.setattr("keystone.cli.install.load_host", env.load_host)
-    monkeypatch.setattr("keystone.cli.install.git_uncommitted_paths", env.git_uncommitted_paths)
+    monkeypatch.setattr("keystone.cli.install.uncommitted_paths", env.uncommitted_paths)
     monkeypatch.setattr("keystone.cli.install.Plan", env.Plan)
     monkeypatch.setattr("keystone.cli.install.run_install", env.run_install)
     return env
@@ -64,11 +74,12 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
 @pytest.fixture
 def install(runner, install_env):
     """
-    Invoke `keystone install` on the test repo and host with the given arguments and confirmation input.
+    Invoke `keystone install` on the test host of a repo (the test repo by default) with the given arguments and
+    confirmation input.
     """
 
-    def _install(*args: str, confirm: str | None = "y\n"):
-        return runner.invoke(app, ["install", str(VALID_REPO), "--host", VALID_HOST, *args], input=confirm)
+    def _install(*args: str, repo: str = str(VALID_REPO), confirm: str | None = "y\n"):
+        return runner.invoke(app, ["install", repo, "--host", VALID_HOST, *args], input=confirm)
 
     return _install
 
@@ -198,6 +209,39 @@ def test_validate_unknown_host(live_system, runner):
     assert "Host 'laptop' not found" in result.stderr
 
 
+def test_validate_working_tree(live_system, runner, config_origin):
+    """
+    Test that a local repo without `--ref` is validated as it is: its working tree, uncommitted changes included.
+    """
+    (config_origin.path / "hosts" / VALID_HOST / "install.yml").write_text(
+        (VALID_REPO / "hosts" / VALID_HOST / "install.yml").read_text()
+    )
+    result = _validate(runner, repo=config_origin.path)
+
+    assert result.exit_code == 0
+
+
+@pytest.mark.parametrize("ref", ["v1", "dev"])
+def test_validate_ref(live_system, runner, config_origin, ref):
+    """
+    Test that `--ref` validates that ref, not the working tree, and says which ref it validated.
+    """
+    result = _validate(runner, "--ref", ref, repo=config_origin.path)
+
+    assert result.exit_code == 0
+    assert f"in {config_origin.path} at {ref} is valid" in result.output
+
+
+def test_validate_ref_not_found(live_system, runner, config_origin):
+    """
+    Test that an unknown ref exits with its own code.
+    """
+    result = _validate(runner, "--ref", "v9", repo=config_origin.path)
+
+    assert result.exit_code == 16
+    assert "Ref 'v9' not found" in result.stderr
+
+
 # ----------------------
 # Tests - install: preconditions
 # ----------------------
@@ -227,14 +271,14 @@ def test_install_checks_only_config_paths(install, install_env):
     Test that only the manifest and the hosts are required to be committed: other files in the repo don't matter.
     """
     install()
-    install_env.git_uncommitted_paths.assert_called_once_with(VALID_REPO, ["keystone.yml", "hosts"])
+    install_env.uncommitted_paths.assert_called_once_with(VALID_REPO, ["keystone.yml", "hosts"])
 
 
 def test_install_uncommitted_changes(install, install_env):
     """
     Test that uncommitted config stops the install before the prompt, listing the paths to commit.
     """
-    install_env.git_uncommitted_paths.return_value = ["hosts/test/system.yml", "hosts/test/notes.txt"]
+    install_env.uncommitted_paths.return_value = ["hosts/test/system.yml", "hosts/test/notes.txt"]
     result = install(confirm=None)
 
     assert result.exit_code == 15
@@ -245,13 +289,55 @@ def test_install_uncommitted_changes(install, install_env):
 
 def test_install_repo_not_git(install, install_env):
     """
-    Test that a repo that isn't a git repository is rejected as invalid, with the reason.
+    Test that a local repo that isn't a git repository is rejected as invalid, with the reason.
     """
-    install_env.git_uncommitted_paths.side_effect = RuntimeError("not the root of a git repository")
+    install_env.uncommitted_paths.side_effect = InvalidRepo("'/x' is not the root of a git repository")
     result = install(confirm=None)
 
     assert result.exit_code == 13
-    assert "can't be checked: not the root of a git repository" in result.stderr
+    assert "'/x' is not the root of a git repository" in result.stderr
+    install_env.run_install.assert_not_called()
+
+
+def test_install_local_working_tree(install, install_env):
+    """
+    Test that a local repo without `--ref` is read from its working tree.
+    """
+    install()
+    install_env.checkout.assert_called_once_with(str(VALID_REPO), None)
+
+
+@pytest.mark.parametrize(
+    "repo, args, ref",
+    [
+        (str(VALID_REPO), ["--ref", "v1.0.1"], "v1.0.1"),
+        ("https://example.com/config.git", [], None),
+        ("https://example.com/config.git", ["--ref", "main"], "main"),
+    ],
+)
+def test_install_clone_skips_commit_check(install, install_env, repo, args, ref):
+    """
+    Test that a ref or a URL is installed from a clone, which is one commit by construction: the uncommitted
+    changes of a working tree don't matter.
+    """
+    install_env.uncommitted_paths.return_value = ["hosts/test/system.yml"]
+    result = install(*args, repo=repo)
+
+    assert result.exit_code == 0
+    install_env.checkout.assert_called_once_with(repo, ref)
+    install_env.uncommitted_paths.assert_not_called()
+
+
+def test_install_ref_not_found(install, install_env):
+    """
+    Test that an unknown ref stops the install before the prompt.
+    """
+    install_env.checkout.side_effect = RefNotFound("Ref 'v9' not found")
+    result = install("--ref", "v9", confirm=None)
+
+    assert result.exit_code == 16
+    assert "Ref 'v9' not found" in result.stderr
+    install_env.load_host.assert_not_called()
     install_env.run_install.assert_not_called()
 
 
@@ -290,7 +376,7 @@ def test_install_invalid_config(install, install_env):
 
     assert result.exit_code == 10
     assert "Are you sure" not in result.output
-    install_env.git_uncommitted_paths.assert_not_called()
+    install_env.uncommitted_paths.assert_not_called()
     install_env.run_install.assert_not_called()
 
 

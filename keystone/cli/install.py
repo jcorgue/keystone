@@ -17,16 +17,16 @@ import typer
 from keystone.contract import HOSTS_DIR, MANIFEST_FILE, load_host
 from keystone.exceptions import (
     InstallationFailed,
-    InvalidRepo,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
     UncommittedChanges,
 )
 from keystone.plan import Plan
-from keystone.probe import disk_setup_done, git_uncommitted_paths, is_archiso
+from keystone.probe import disk_setup_done, is_archiso
+from keystone.repo import checkout, is_remote, uncommitted_paths
 from keystone.runner import run_install
 
-from ._shared import HostOption, RepoArgument, handle_exceptions
+from ._shared import HostOption, RefOption, RepoArgument, handle_exceptions
 
 
 class _Role(StrEnum):
@@ -64,11 +64,7 @@ def _require_committed_repo(repo: Path) -> None:
         InvalidRepo: If `repo` is not the root of a git repository, or git can't read it.
         UncommittedChanges: If `keystone.yml` or anything under `hosts/` is not committed.
     """
-    try:
-        uncommitted = git_uncommitted_paths(repo, [MANIFEST_FILE, HOSTS_DIR])
-    except RuntimeError as e:
-        raise InvalidRepo(f"Install only accepts config committed to git, and '{repo}' can't be checked: {e}") from e
-
+    uncommitted = uncommitted_paths(repo, [MANIFEST_FILE, HOSTS_DIR])
     if uncommitted:
         raise UncommittedChanges(
             f"Commit (or discard) these changes in '{repo}' before installing: {', '.join(uncommitted)}"
@@ -81,6 +77,7 @@ def install(
     ctx: typer.Context,
     repo: RepoArgument,
     host: HostOption,
+    ref: RefOption = None,
     no_confirm: Annotated[bool, typer.Option("--no-confirm", help="Avoid prompting for any confirmation.")] = False,
     quiet: Annotated[bool, typer.Option("--quiet", help="Don't print Ansible installation progress.")] = False,
     force_wipe: Annotated[
@@ -105,9 +102,14 @@ def install(
     if not is_archiso():
         raise NotArchISOEnvironment("You must run the script from an official Arch Linux live ISO.")
 
-    # Validation errors come first: they are what the user has to fix before committing
-    install_spec, system_spec = load_host(repo, host)
-    _require_committed_repo(repo)
+    # The specs hold everything the install needs, so a temporary clone is only needed while loading them
+    with checkout(repo, ref) as path:
+        # Validation errors come first: they are what the user has to fix before committing
+        install_spec, system_spec = load_host(path, host)
+
+        # A clone is one commit by construction; a local working tree must match its last commit
+        if ref is None and not is_remote(repo):
+            _require_committed_repo(path)
 
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
     will_wipe = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
