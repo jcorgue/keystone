@@ -26,7 +26,7 @@ from keystone.probe import disk_setup_done, is_archiso
 from keystone.repo import checkout, head_ref, is_remote, uncommitted_paths
 from keystone.runner import run_install
 
-from ._shared import HostOption, RefOption, RepoArgument, handle_exceptions
+from ._shared import REPO_DIR_NAME, HostOption, RefOption, RepoArgument, handle_exceptions
 
 
 class _Role(StrEnum):
@@ -43,7 +43,32 @@ class _Role(StrEnum):
 _ROLE_ORDER: list[_Role] = list(_Role)
 """List with all the roles in execution order."""
 
+_HOME_DIR = Path("/home")
+"""Parent of the user's home on the installed system, where a local repo is cloned by default."""
+
 app = typer.Typer(rich_markup_mode="rich")
+
+
+def _check_clone_to(value: Path | None) -> Path | None:
+    """
+    Accept only an absolute `--clone-to`: it names a path on the installed system, not one relative to the ISO.
+    """
+    if value is not None and not value.is_absolute():
+        raise typer.BadParameter(f"'{value}' must be an absolute path on the installed system")
+    return value
+
+
+CloneToOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--clone-to",
+        help="Where to clone a local repo on the installed system: the user's working copy, which machine.yml points "
+        "to. Not for a URL, which gets no working copy.",
+        show_default=f"{_HOME_DIR}/<user>/{REPO_DIR_NAME}",
+        callback=_check_clone_to,
+    ),
+]
+"""Annotated alias used for the `--clone-to` option of `install`."""
 
 
 def _roles_before(role: _Role) -> list[_Role]:
@@ -78,6 +103,7 @@ def install(
     repo: RepoArgument,
     host: HostOption,
     ref: RefOption = None,
+    clone_to: CloneToOption = None,
     no_confirm: Annotated[bool, typer.Option("--no-confirm", help="Avoid prompting for any confirmation.")] = False,
     quiet: Annotated[bool, typer.Option("--quiet", help="Don't print Ansible installation progress.")] = False,
     force_wipe: Annotated[
@@ -99,20 +125,35 @@ def install(
     if from_role and skip_roles:
         raise MutuallyExclusiveOpts("--from and --skip-role are mutually exclusive.")
 
+    remote = is_remote(repo)
+    if remote and clone_to is not None:
+        raise MutuallyExclusiveOpts("--clone-to is only for a local repo: a URL gets no working copy.")
+
     if not is_archiso():
         raise NotArchISOEnvironment("You must run the script from an official Arch Linux live ISO.")
 
-    # The specs hold everything the install needs, so a temporary clone is only needed while loading them
+    # The specs hold everything the install needs, so a temporary clone is only needed while loading them. The
+    # working copy is cloned later from the repo itself, which stays on the ISO for the whole install.
     with checkout(repo, ref) as path:
         # Validation errors come first: they are what the user has to fix before committing
         install_spec, system_spec = load_host_config(path, host)
 
         # A clone is one commit by construction; a local working tree must match its last commit
-        if ref is None and not is_remote(repo):
+        if ref is None and not remote:
             _require_committed_repo(path)
 
-        # What the installed system follows (ADR-0008): the repo as given, and without `--ref` the point HEAD is at
-        machine = MachineConfig(repo=repo, ref=ref if ref is not None else head_ref(path), host=host)
+        followed_ref = ref if ref is not None else head_ref(path)
+
+    # What the installed system follows (ADR-0008, ADR-0009): a URL as given; a local repo through the working copy
+    # cloned from it, since the repo on the ISO is gone after reboot. Without `--ref`, the point HEAD is at.
+    if remote:
+        machine = MachineConfig(repo=repo, ref=followed_ref, host=host)
+        clone_from = None
+    else:
+        working_copy = clone_to or _HOME_DIR / system_spec.system.user.name / REPO_DIR_NAME
+        machine = MachineConfig(repo=str(working_copy), ref=followed_ref, host=host)
+        # Absolute, as Ansible doesn't run from the directory the user gave a relative path from
+        clone_from = Path(repo).resolve()
 
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
     will_wipe = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
@@ -131,7 +172,7 @@ def install(
             )
         typer.confirm(prompt, abort=True)
 
-    plan = Plan(install_spec, system_spec, machine)
+    plan = Plan(install_spec, system_spec, machine, clone_from)
     runner = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, force_wipe=force_wipe)
 
     if runner.status != "successful":

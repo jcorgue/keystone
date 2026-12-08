@@ -1,0 +1,21 @@
+---
+# Install only (ADR-0009): the source is the local repo given to `install`, on the live ISO. The clone runs ISO-side
+# because the chroot can't see it, so it must stay there when #35 moves base_system into the chroot.
+# `origin` keeps pointing to the ISO path: removing it would drop the branches never checked out (`origin/*`), and
+# keystone never uses the working copy's remotes. An existing working copy is left as it is (`update: false`).
+- name: Ensure the user's working copy of the config repo exists
+  ansible.builtin.git:
+    repo: '{{ keystone.working_copy.source }}'
+    dest: '{{ _working_copy_path }}'
+    version: '{{ keystone.working_copy.version }}'
+    update: false
+
+# The user only exists on the installed system, so ownership is set from inside the chroot
+- name: Ensure the working copy belongs to the user
+  ansible.builtin.file:
+    path: '{{ keystone.working_copy.dest }}'
+    state: directory
+    owner: '{{ keystone.system.user.name }}'
+    group: '{{ keystone.system.user.name }}'
+    recurse: true
+  delegate_to: arch_chroot

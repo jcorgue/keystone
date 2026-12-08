@@ -7,6 +7,7 @@ This module exposes `Plan` object that will be consumed by Ansible through `runn
 # TODO: Avoid importing `convert_size_to_bytes` from `contract`. Maybe move those functions to `helpers` module
 
 from hashlib import pbkdf2_hmac
+from pathlib import Path
 from typing import Any, NotRequired, TypedDict, assert_never
 
 from .contract import (
@@ -242,15 +243,21 @@ class Plan:
 
     `machine` is what the installed system will follow (ADR-0008). It is passed through as the rendered contents of
     `/etc/keystone/machine.yml`, so the file format lives in one place, next to the model that reads it back.
+
+    `clone_from` is the local repo to clone as the user's working copy (ADR-0009): the clone goes to `machine.repo`,
+    at `machine.ref`, so it is always where `machine.yml` points. None for a URL, which gets no working copy.
     """
 
-    def __init__(self, install: InstallSpec, system: SystemSpec, machine: MachineConfig) -> None:
+    def __init__(
+        self, install: InstallSpec, system: SystemSpec, machine: MachineConfig, clone_from: Path | None = None
+    ) -> None:
         """
         Initialize calculations and build variables for Ansible runner.
         """
         self._install = install
         self._system = system
         self._machine = machine
+        self._clone_from = clone_from
 
         # Base disk-related flags and variables
         self._disk = self._install.disks.disk
@@ -571,6 +578,12 @@ class Plan:
         plan["is_boot_efi"] = self._is_boot_efi
         plan["lvm_enabled"] = self._is_lvm
         plan["machine_file"] = {"path": str(MACHINE_FILE), "content": self._machine.render()}
+        if self._clone_from is not None:
+            plan["working_copy"] = {
+                "source": str(self._clone_from),
+                "dest": self._machine.repo,
+                "version": self._machine.ref,
+            }
 
         # Dynamic calculations
         plan["mkinitcpio_hooks"] = self._build_mkinitcpio_hooks()
