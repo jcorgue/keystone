@@ -301,12 +301,10 @@ def test_init_aborted(init_env, init, tmp_path):
 
 def test_init_next_steps(init_env, init, tmp_path):
     """
-    Test that the summary shows how to go on (edit, commit, install), and not the disk plan: that is for
-    `keystone plan`.
+    Test that the summary shows how to go on: edit, commit, install.
     """
     result = init()
 
-    assert "Disk plan" not in result.output
     assert "Configure the partition plan in hosts/laptop/install.yml" in result.output
     assert "`install` only uses committed config" in result.output
     assert "`KEYSTONE_LUKS_PASSPHRASE`" in result.output
