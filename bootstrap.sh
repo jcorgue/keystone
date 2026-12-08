@@ -221,9 +221,6 @@ success: keystone is installed. Available commands:
 First install? Run 'keystone init': it asks a few questions and creates
 ./keystone-config, ready for 'keystone install --host <host> ./keystone-config'.
 
-<repo> is a local path or an https:// URL of a git repo with a keystone.yml at its
-root and one directory per host under hosts/. --ref picks a branch, tag or commit.
-
 You can run any command with the --help flag for more information.
 
 EOF
