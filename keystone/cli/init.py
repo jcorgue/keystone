@@ -126,7 +126,9 @@ def _ask_disk(console: Console) -> str:
         table.add_row(str(number), disk.path, f"{disk.size / _GIB:.1f} GiB", disk.model or "")
     console.print(table)
 
-    choice = typer.prompt("Disk to install to (ALL ITS DATA IS ERASED on install)", type=click.IntRange(1, len(disks)))
+    choice = typer.prompt(
+        "Number of the disk to install to (ALL ITS DATA IS ERASED on install)", type=click.IntRange(1, len(disks))
+    )
     return disks[choice - 1].path
 
 
@@ -147,7 +149,7 @@ def _ask(host: str | None, console: Console) -> RepoAnswers:
     Ask what can't be detected and detect the rest. Each answer is checked as it is given. Without a `host`, the host
     is named after the hostname.
     """
-    user = typer.prompt("User name", value_proc=_check_with(TypeAdapter(Username)))
+    user = typer.prompt("Main username (your login on this machine)", value_proc=_check_with(TypeAdapter(Username)))
     # The plaintext only lives here: it is hashed at once and never stored, logged or passed to another process
     password_hash = hash_password(typer.prompt("Password", hide_input=True, confirmation_prompt=True))
     hostname = typer.prompt("Hostname", default=host, value_proc=_check_hostname)

@@ -205,7 +205,7 @@ def test_init_always_confirms_the_disk(init_env, init):
     result = init()
 
     assert "/dev/vda" in result.output
-    assert "Disk to install to (ALL ITS DATA IS ERASED on install)" in result.output
+    assert "Number of the disk to install to (ALL ITS DATA IS ERASED on install)" in result.output
 
 
 def test_init_disk_table(init_env, init):
@@ -238,7 +238,7 @@ def test_init_refuses_content(init_env, init, tmp_path):
 
     assert result.exit_code == 17
     assert "already exists and is not an empty directory" in result.output
-    assert "User name" not in result.output
+    assert "Main username" not in result.output
     assert [p.name for p in path.iterdir()] == ["notes.txt"]
 
 
