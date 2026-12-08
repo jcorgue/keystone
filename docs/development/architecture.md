@@ -60,6 +60,22 @@ instead of being ignored, which catches typos and keys placed in the wrong file.
 reads any of the three files. `Plan` takes an `InstallSpec` and a `SystemSpec`; both keep the top-level sections
 of the former single `config.yml`, so the roles read the same variables.
 
+### Repo loading
+
+`load_host(repo, host)` is the only entry point the commands use. It loads and checks the manifest first, so a
+repo written for another keystone fails on its requirements, not on a confusing schema error. Then it loads the
+host's two specs. The host must be one of the directories listed under `hosts/`, never a path joined blindly, so
+`--host ../x` can't escape the repo. [examples/keystone-config](../../examples/keystone-config) is a documented
+example repo; CI validates it with `--schema-only`.
+
+Only local paths are accepted for now; cloning `https://` URLs comes later. `validate` reads the working tree as it
+is, so a change can be checked before committing it. `install` also requires the repo to be a git working tree
+with no uncommitted changes under `keystone.yml` and `hosts/`, ignored and untracked files included: what gets
+installed is exactly one commit, the one copied to the target (ADR-0009). Other files in the repo (README,
+`.gitignore`) don't matter. The check runs `git status` through `probe.git_uncommitted_paths`. git refuses a repo
+owned by another user (e.g. a 9p mount in the sandbox VM) with "dubious ownership"; keystone shows git's message
+and doesn't bypass it: add the path to `safe.directory` if the repo is trusted.
+
 ### Conventions
 
 - **Sizes** are `"<int> MiB|GiB"` (e.g. `"512 MiB"`). IEC binary units only — `MB`/`GB` are ambiguous between
@@ -91,7 +107,7 @@ Every check that depends on the running machine — including environment variab
 
 A config repo declares two requirements in its manifest, `<repo>/keystone.yml` (ADR-0002, ADR-0006), and keystone
 refuses a repo that doesn't meet them. `RepoManifest` validates the format and `check_manifest` the requirements,
-keystone version first; loading the manifest from a repo comes with the repo loader **(target, #31)**.
+keystone version first. `load_host` checks the manifest before reading any host file.
 
 ```yaml
 schema_version: 1        # format the repo is written in

@@ -37,6 +37,9 @@ keystone install --host laptop ./keystone-config     # a local path, or an https
   copy: `~/keystone-config` by default, or the path given with `install --working-copy <path>`, owned by the user.
   `/etc/keystone/machine.yml` points to the working copy, and the mirror in `/var/lib/keystone/repo` is cloned from
   it (ADR-0008). Configuration is always applied from the mirror, never from the working copy.
+- *(2026-12-08)* A local repo must be a git working tree with `keystone.yml` and `hosts/` committed; `install`
+  refuses uncommitted changes. The installed system then matches exactly one commit, the one the working copy and
+  the mirror start from. `keystone init` commits the skeleton it generates.
 - Later, the user adds a remote, pushes, and may point `machine.yml` to the URL. The working copy is the user's: it
   can be moved, as long as `machine.yml` follows it. Other machines and reinstalls install from the URL, as
   ADR-0002 describes; with a URL, `install` creates no working copy.
