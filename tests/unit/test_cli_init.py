@@ -301,13 +301,12 @@ def test_init_aborted(init_env, init, tmp_path):
 
 def test_init_next_steps(init_env, init, tmp_path):
     """
-    Test that the summary shows the disk plan and how to go on: edit, commit, install.
+    Test that the summary shows how to go on (edit, commit, install), and not the disk plan: that is for
+    `keystone plan`.
     """
     result = init()
 
-    assert "Disk plan for /dev/vda (lvm, not encrypted)" in result.output
-    for row in ("512 MiB", "8 GiB", "40 GiB", "100%FREE"):
-        assert row in result.output
+    assert "Disk plan" not in result.output
     assert "install only uses committed config" in result.output
     assert "KEYSTONE_LUKS_PASSPHRASE" in result.output
     assert f"keystone install --host laptop {tmp_path / 'config'}" in result.output
