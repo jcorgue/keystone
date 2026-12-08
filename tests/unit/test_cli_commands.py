@@ -21,6 +21,9 @@ from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
 from keystone.exceptions import ConfigFileNotFound, InvalidRepo, RefNotFound
 from tests.fixtures import DISK, VALID_HOST, VALID_REPO
 
+WORKING_COPY = "/home/tester/keystone-config"
+"""Where install clones a local repo by default: the home of the test repo's user."""
+
 # ----------------------
 # Fixtures
 # ----------------------
@@ -276,33 +279,81 @@ def test_install_success(install, install_env):
     install_env.Plan.assert_called_once_with(
         install_env.install_spec,
         install_env.system_spec,
-        MachineConfig(repo=str(VALID_REPO), ref="main", host=VALID_HOST),
+        MachineConfig(repo=WORKING_COPY, ref="main", host=VALID_HOST),
+        VALID_REPO,
     )
     install_env.run_install.assert_called_once_with(install_env.plan, quiet=False, skip_tags=None, force_wipe=False)
 
 
 @pytest.mark.parametrize(
-    "repo, args, ref",
+    "repo, args, ref, followed, clone_from",
     [
-        (str(VALID_REPO), [], "main"),
-        (str(VALID_REPO), ["--ref", "v1.0.1"], "v1.0.1"),
-        ("https://example.com/config.git", [], "main"),
-        ("https://example.com/config.git/", ["--ref", "0123abc"], "0123abc"),
+        (str(VALID_REPO), [], "main", WORKING_COPY, VALID_REPO),
+        (str(VALID_REPO), ["--ref", "v1.0.1"], "v1.0.1", WORKING_COPY, VALID_REPO),
+        ("https://example.com/config.git", [], "main", "https://example.com/config.git", None),
+        ("https://example.com/config.git/", ["--ref", "0123abc"], "0123abc", "https://example.com/config.git/", None),
     ],
 )
-def test_install_records_machine(install, install_env, repo, args, ref):
+def test_install_records_machine(install, install_env, repo, args, ref, followed, clone_from):
     """
-    Test that the machine file records the repo exactly as given, and the ref as given or, without `--ref`, the
-    point HEAD of the checkout is at.
+    Test what the machine file records: a URL exactly as given, and a local repo through the working copy cloned
+    from it in the user's home. The ref is the one given or, without `--ref`, the point HEAD of the checkout is at.
     """
     install(*args, repo=repo)
 
-    machine = install_env.Plan.call_args.args[2]
-    assert machine == MachineConfig(repo=repo, ref=ref, host=VALID_HOST)
+    _, _, machine, cloned = install_env.Plan.call_args.args
+    assert machine == MachineConfig(repo=followed, ref=ref, host=VALID_HOST)
+    assert cloned == clone_from
     if args:
         install_env.head_ref.assert_not_called()
     else:
         install_env.head_ref.assert_called_once_with(Path(repo))
+
+
+def test_install_clone_to(install, install_env):
+    """
+    Test that `--clone-to` moves the working copy, and the machine file follows it.
+    """
+    result = install("--clone-to", "/srv/config")
+
+    assert result.exit_code == 0, result.output
+    _, _, machine, cloned = install_env.Plan.call_args.args
+    assert machine.repo == "/srv/config"
+    assert cloned == VALID_REPO
+
+
+def test_install_clones_from_absolute_path(install, install_env, monkeypatch):
+    """
+    Test that a relative repo path reaches the plan as absolute: Ansible doesn't run from the user's directory.
+    """
+    monkeypatch.chdir(VALID_REPO.parent)
+
+    result = install(repo=VALID_REPO.name)
+
+    assert result.exit_code == 0, result.output
+    assert install_env.Plan.call_args.args[3] == VALID_REPO
+
+
+def test_install_clone_to_must_be_absolute(install, install_env):
+    """
+    Test that a relative `--clone-to` is rejected while parsing the command line: it names a path on the target.
+    """
+    result = install("--clone-to", "config")
+
+    assert result.exit_code == 2
+    assert "must be an absolute path on the installed system" in result.output
+    install_env.checkout.assert_not_called()
+
+
+def test_install_clone_to_with_url(install, install_env):
+    """
+    Test that `--clone-to` with a URL is refused before anything else: a URL gets no working copy.
+    """
+    result = install("--clone-to", "/srv/config", repo="https://example.com/config.git")
+
+    assert result.exit_code == 22
+    assert "--clone-to is only for a local repo" in result.output
+    install_env.checkout.assert_not_called()
 
 
 def test_install_validates_fully(install, install_env):

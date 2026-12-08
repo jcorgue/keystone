@@ -1028,7 +1028,10 @@ class MachineConfig(_StrictModel):
     """
 
     repo: str = Field(min_length=1)
-    """The `<repo>` given to `install`, as given: an `https://` URL or a local path."""
+    """
+    The repo to follow: the `https://` URL given to `install`, as given, or for a local repo the working copy
+    `install` cloned it to on this machine (ADR-0009). Any URL or local path, when edited by hand.
+    """
 
     ref: str = Field(min_length=1)
     """The `--ref` given to `install`; without it, the branch HEAD was on, or its commit when HEAD was detached."""

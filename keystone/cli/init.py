@@ -37,11 +37,11 @@ from keystone.probe import (
 )
 from keystone.scaffold import RepoAnswers, create_repo, hash_password
 
-from ._shared import bold_underline, handle_exceptions, print_info, print_invalid_config, print_success
+from ._shared import REPO_DIR_NAME, bold_underline, handle_exceptions, print_info, print_invalid_config, print_success
 
 app = typer.Typer(rich_markup_mode="rich")
 
-_DEFAULT_PATH = Path("keystone-config")
+_DEFAULT_PATH = Path(REPO_DIR_NAME)
 _GIB = 1024**3
 
 

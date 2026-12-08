@@ -12,6 +12,7 @@ _sudoers_path: '{{ system_root }}/etc/sudoers'
 _timezone_file_path: '{{ system_root }}/usr/share/zoneinfo/{{ keystone.system.time_region }}'
 _etc_hosts_path: '{{ system_root }}/etc/hosts'
 _machine_file_path: '{{ system_root }}{{ keystone.machine_file.path }}'
+_working_copy_path: '{{ system_root }}{{ keystone.working_copy.dest }}'
 
 _base_system_packages:
   - base

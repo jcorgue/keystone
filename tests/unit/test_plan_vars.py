@@ -3,10 +3,12 @@ Suite of tests for the variables `Plan` hands to Ansible and the secrets it keep
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
 from keystone import plan as plan_module
+from keystone.contract import MachineConfig
 from keystone.plan import Plan
 from tests.fixtures import (
     LUKS_ENV_VAR,
@@ -14,6 +16,7 @@ from tests.fixtures import (
     MACHINE_CONFIG,
     PASSWORD_HASH,
     ROOT_PASSWORD_HASH,
+    VALID_HOST,
     WIFI_ENV_VAR,
     WIFI_IFACE,
     WIFI_PASSPHRASE,
@@ -70,6 +73,28 @@ def test_machine_file_variable(plan_for, install_data, system_data):
     machine_file = plan_for(install_data, system_data).ansible_vars["machine_file"]
 
     assert machine_file == {"path": "/etc/keystone/machine.yml", "content": MACHINE_CONFIG.render()}
+
+
+def test_working_copy_variable(secrets_env, make_install, make_system, install_data, system_data):
+    """
+    Test that a local repo is cloned to where the machine file points, at the ref it records.
+    """
+    machine = MachineConfig(repo="/home/tester/keystone-config", ref="main", host=VALID_HOST)
+
+    plan = Plan(make_install(install_data), make_system(system_data), machine, Path("/root/keystone-config"))
+
+    assert plan.ansible_vars["working_copy"] == {
+        "source": "/root/keystone-config",
+        "dest": "/home/tester/keystone-config",
+        "version": "main",
+    }
+
+
+def test_no_working_copy_for_url(plan_for, install_data, system_data):
+    """
+    Test that without a local repo to clone (a URL) there is no working copy.
+    """
+    assert "working_copy" not in plan_for(install_data, system_data).ansible_vars
 
 
 def test_config_values_reach_ansible(full_plan):
