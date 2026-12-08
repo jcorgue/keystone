@@ -25,4 +25,4 @@ consequences. They explain *why* the project is the way it is, which the code al
 | [0006](0006-aur-distribution-and-version-pinning.md) | Distribution: AUR package; the repo pins the keystone version | Accepted |
 | [0007](0007-ext4-first-rollback-deferred.md) | ext4 for the first release; rollback deferred | Accepted |
 | [0008](0008-machine-local-config-and-read-only-mirror.md) | Machine-local config in `/etc/keystone`; read-only mirror | Accepted |
-| [0009](0009-first-install-with-keystone-init.md) | First install without a repo: `keystone init` on the ISO | Accepted |
+| [0009](0009-first-install-with-keystone-init.md) | First install without a repo: `keystone init` | Accepted |

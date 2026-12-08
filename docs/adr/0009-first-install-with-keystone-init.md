@@ -1,4 +1,4 @@
-# ADR-0009: First install without a repo: `keystone init` on the ISO
+# ADR-0009: First install without a repo: `keystone init`
 
 Date: 2026-12-07
 
@@ -29,15 +29,19 @@ keystone install --host laptop ./keystone-config     # a local path, or an https
 
 - `keystone init [path]` generates the repo in `path`, `./keystone-config` by default. On the ISO this location is
   temporary (the live system runs from RAM); it only has to survive until `install`.
-- It prefills everything `probe.py` can detect (disk, boot mode, GPU, Wi-Fi interface, the ISO's keymap and
-  timezone) and asks only what can't be detected: user name, password (hashed by keystone), hostname and whether
+- It prefills everything `probe.py` can detect on the machine it runs on (disk, boot mode, GPU, Wi-Fi interface,
+  the current keymap and timezone) and asks only what can't be detected: user name, password (hashed by keystone), hostname and whether
   to encrypt. The output validates with the same models as `keystone validate`, so it can be installed without
   editing.
+- `keystone init` is not limited to the ISO. On any machine, e.g. a system keystone already
+  manages, it generates a template to edit: the starting point for a new host, or for a repo prepared before
+  booting the ISO. The detected values describe the machine it runs on, so for another target they are defaults to
+  review. `init` only writes files: it never touches disks, and nothing is installed until `install`.
 - When `install` is given a local path, it copies the repo, with its history, to the target as the user's working
   copy: `~/keystone-config` by default, or the path given with `install --working-copy <path>`, owned by the user.
   `/etc/keystone/machine.yml` points to the working copy, and the mirror in `/var/lib/keystone/repo` is cloned from
   it (ADR-0008). Configuration is always applied from the mirror, never from the working copy.
-- *(2026-12-08)* A local repo must be a git working tree with `keystone.yml` and `hosts/` committed; `install`
+- A local repo must be a git working tree with `keystone.yml` and `hosts/` committed; `install`
   refuses uncommitted changes. The installed system then matches exactly one commit, the one the working copy and
   the mirror start from. `keystone init` commits the skeleton it generates.
 - Later, the user adds a remote, pushes, and may point `machine.yml` to the URL. The working copy is the user's: it
