@@ -18,7 +18,7 @@ BIOS_FIRMWARE_FILE="/usr/share/qemu/bios-256k.bin"
 CORES=4
 MEM="8G"
 BOOT_TYPE="c"  # Default boot type - internal qemu -boot order value ('c'=disk, 'd'=cdrom)
-DEFAULT_VDA_SIZE="40G"
+DEFAULT_VDA_SIZE="64G"
 VDA_SIZE="${DEFAULT_VDA_SIZE}"
 BOOT_MODE="bios"  # BIOS is the default boot mode
 BOOT_MODE_EXPLICIT=0  # tracks whether --uefi/--bios was passed, to catch conflicts
