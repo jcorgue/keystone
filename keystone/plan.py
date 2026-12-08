@@ -10,10 +10,12 @@ from hashlib import pbkdf2_hmac
 from typing import Any, NotRequired, TypedDict, assert_never
 
 from .contract import (
+    MACHINE_FILE,
     REST_OF_DISK_KEYWORD,
     DesktopEnvEnum,
     DriversModeEnum,
     InstallSpec,
+    MachineConfig,
     ShellEnum,
     SystemSpec,
     convert_size_to_bytes,
@@ -237,14 +239,18 @@ class Plan:
     """
     Translates a validated host config (`InstallSpec` + `SystemSpec`) into a dictionary of variables
     that the Ansible runner can consume natively.
+
+    `machine` is what the installed system will follow (ADR-0008). It is passed through as the rendered contents of
+    `/etc/keystone/machine.yml`, so the file format lives in one place, next to the model that reads it back.
     """
 
-    def __init__(self, install: InstallSpec, system: SystemSpec) -> None:
+    def __init__(self, install: InstallSpec, system: SystemSpec, machine: MachineConfig) -> None:
         """
         Initialize calculations and build variables for Ansible runner.
         """
         self._install = install
         self._system = system
+        self._machine = machine
 
         # Base disk-related flags and variables
         self._disk = self._install.disks.disk
@@ -564,6 +570,7 @@ class Plan:
         plan["disk_sentinel_path"] = str(DISK_SENTINEL)
         plan["is_boot_efi"] = self._is_boot_efi
         plan["lvm_enabled"] = self._is_lvm
+        plan["machine_file"] = {"path": str(MACHINE_FILE), "content": self._machine.render()}
 
         # Dynamic calculations
         plan["mkinitcpio_hooks"] = self._build_mkinitcpio_hooks()

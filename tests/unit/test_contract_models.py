@@ -11,9 +11,11 @@ from keystone.contract import (
     DesktopEnvEnum,
     DriversModeEnum,
     LVMConfig,
+    MachineConfig,
     PartitionLayoutEnum,
     ShellEnum,
     SSHPermitRootLoginEnum,
+    load_spec_file,
 )
 from tests.fixtures import (
     DISK,
@@ -906,3 +908,52 @@ def test_extras_dotfiles_repo_must_be_https(make_system, system_data):
 
     with pytest.raises(ValidationError, match="must be an https:// URL"):
         make_system(system_data, schema_only=True)
+
+
+# ----------------------
+# Tests - MachineConfig
+# ----------------------
+
+
+@pytest.mark.parametrize("ref", ["main", "v1.0.1", "1234567", "0123", "1.0", "1e5", "true", "null", "0x1f"])
+def test_machine_render_round_trips(tmp_path, ref):
+    """
+    Test that the rendered file loads back into the same model, even when the ref looks like another YAML type.
+    """
+    machine = MachineConfig(repo="https://example.com/config.git", ref=ref, host="laptop")
+    path = tmp_path / "machine.yml"
+    path.write_text(machine.render())
+
+    assert load_spec_file(path, MachineConfig) == machine
+
+
+def test_machine_render_layout():
+    """
+    Test that the file starts with its header comment and lists the fields in declaration order.
+    """
+    rendered = MachineConfig(repo="/root/config", ref="main", host="laptop").render()
+
+    assert rendered.startswith("# Written by `keystone install`")
+    assert rendered.endswith("repo: /root/config\nref: main\nhost: laptop\n")
+
+
+@pytest.mark.parametrize("field", ["repo", "ref", "host"])
+def test_machine_fields_required(field):
+    """
+    Test that every field is required and must not be empty.
+    """
+    data = {"repo": "/root/config", "ref": "main", "host": "laptop"}
+
+    with pytest.raises(ValidationError):
+        MachineConfig.model_validate({**data, field: ""})
+    del data[field]
+    with pytest.raises(ValidationError):
+        MachineConfig.model_validate(data)
+
+
+def test_machine_rejects_unknown_keys():
+    """
+    Test that a typo in a hand-edited file is rejected instead of ignored.
+    """
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        MachineConfig.model_validate({"repo": "/root/config", "ref": "main", "host": "laptop", "hots": "x"})

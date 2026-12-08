@@ -296,3 +296,45 @@ def test_uncommitted_paths_git_fails(fake_git, tmp_path):
 
     with pytest.raises(InvalidRepo, match=r"git can't read '.*': fatal: could not read from remote$"):
         repo.uncommitted_paths(tmp_path, ["hosts"])
+
+
+# ----------------------
+# Tests - head_ref
+# ----------------------
+
+
+def test_head_ref_branch(config_origin: ConfigOrigin, real_git):
+    """
+    Test that a working tree on a branch reports the branch, short.
+    """
+    assert repo.head_ref(config_origin.path) == "main"
+    real_git(config_origin.path, "switch", "--quiet", "dev")
+    assert repo.head_ref(config_origin.path) == "dev"
+
+
+def test_head_ref_detached(config_origin: ConfigOrigin, real_git):
+    """
+    Test that a detached HEAD reports the full commit, even when checked out from a tag.
+    """
+    real_git(config_origin.path, "switch", "--quiet", "--detach", "v1")
+    assert repo.head_ref(config_origin.path) == config_origin.v1
+
+
+def test_head_ref_of_checkout_at_ref(config_origin: ConfigOrigin, real_git):
+    """
+    Test that a checkout at a ref is detached, so it reports the full commit even when the ref is a branch.
+    """
+    main = real_git(config_origin.path, "rev-parse", "main")
+
+    with repo.checkout(str(config_origin.path), "main") as path:
+        assert repo.head_ref(path) == main
+
+
+def test_head_ref_not_a_repo(real_git, monkeypatch, tmp_path):
+    """
+    Test that a directory outside any git repository is reported with git's own message.
+    """
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+
+    with pytest.raises(InvalidRepo, match=r"git can't read the HEAD of '.*': fatal: not a git repository"):
+        repo.head_ref(tmp_path)

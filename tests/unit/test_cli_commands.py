@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 
 from keystone.__version__ import __version__
 from keystone.cli import _version_callback, app
-from keystone.contract import CONFIG_SCHEMA_VERSION
+from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
 from keystone.exceptions import ConfigFileNotFound, InvalidRepo, RefNotFound
 from tests.fixtures import DISK, VALID_HOST, VALID_REPO
 
@@ -37,11 +37,11 @@ def runner() -> CliRunner:
 @pytest.fixture
 def install_env(monkeypatch, make_install, make_system, install_data, system_data):
     """
-    Mock everything `install` touches: the ISO and sentinel checks, the repo checkout, repo loading, the git check,
+    Mock everything `install` touches: the ISO and sentinel checks, the repo checkout, repo loading, the git checks,
     the plan and the Ansible run.
 
-    Defaults describe a first run on the ISO, from a clean repo, that succeeds. The checkout yields the repo it is
-    given, as a path. Tests tweak the returned namespace.
+    Defaults describe a first run on the ISO, from a clean repo on branch `main`, that succeeds. The checkout yields
+    the repo it is given, as a path. Tests tweak the returned namespace.
     """
 
     @contextmanager
@@ -55,6 +55,7 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
         install_spec=make_install(install_data),
         system_spec=make_system(system_data),
         uncommitted_paths=MagicMock(return_value=[]),
+        head_ref=MagicMock(return_value="main"),
         plan=MagicMock(),
         run_install=MagicMock(return_value=SimpleNamespace(status="successful", rc=0)),
     )
@@ -66,6 +67,7 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
     monkeypatch.setattr("keystone.cli.install.checkout", env.checkout)
     monkeypatch.setattr("keystone.cli.install.load_host", env.load_host)
     monkeypatch.setattr("keystone.cli.install.uncommitted_paths", env.uncommitted_paths)
+    monkeypatch.setattr("keystone.cli.install.head_ref", env.head_ref)
     monkeypatch.setattr("keystone.cli.install.Plan", env.Plan)
     monkeypatch.setattr("keystone.cli.install.run_install", env.run_install)
     return env
@@ -271,8 +273,36 @@ def test_install_success(install, install_env):
     result = install()
 
     assert result.exit_code == 0
-    install_env.Plan.assert_called_once_with(install_env.install_spec, install_env.system_spec)
+    install_env.Plan.assert_called_once_with(
+        install_env.install_spec,
+        install_env.system_spec,
+        MachineConfig(repo=str(VALID_REPO), ref="main", host=VALID_HOST),
+    )
     install_env.run_install.assert_called_once_with(install_env.plan, quiet=False, skip_tags=None, force_wipe=False)
+
+
+@pytest.mark.parametrize(
+    "repo, args, ref",
+    [
+        (str(VALID_REPO), [], "main"),
+        (str(VALID_REPO), ["--ref", "v1.0.1"], "v1.0.1"),
+        ("https://example.com/config.git", [], "main"),
+        ("https://example.com/config.git/", ["--ref", "0123abc"], "0123abc"),
+    ],
+)
+def test_install_records_machine(install, install_env, repo, args, ref):
+    """
+    Test that the machine file records the repo exactly as given, and the ref as given or, without `--ref`, the
+    point HEAD of the checkout is at.
+    """
+    install(*args, repo=repo)
+
+    machine = install_env.Plan.call_args.args[2]
+    assert machine == MachineConfig(repo=repo, ref=ref, host=VALID_HOST)
+    if args:
+        install_env.head_ref.assert_not_called()
+    else:
+        install_env.head_ref.assert_called_once_with(Path(repo))
 
 
 def test_install_validates_fully(install, install_env):

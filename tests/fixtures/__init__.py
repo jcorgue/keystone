@@ -15,6 +15,7 @@ from .constants import (
     LSPCI_OUTPUT,
     LUKS_ENV_VAR,
     LUKS_PASSPHRASE,
+    MACHINE_CONFIG,
     MIB,
     NVME_DISK,
     PASSWORD_HASH,

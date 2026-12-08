@@ -11,6 +11,7 @@ from keystone.plan import Plan
 from tests.fixtures import (
     LUKS_ENV_VAR,
     LUKS_PASSPHRASE,
+    MACHINE_CONFIG,
     PASSWORD_HASH,
     ROOT_PASSWORD_HASH,
     WIFI_ENV_VAR,
@@ -32,7 +33,7 @@ def plan_for(secrets_env, make_install, make_system):
     """
 
     def _plan(install_data: dict, system_data: dict) -> Plan:
-        return Plan(make_install(install_data), make_system(system_data))
+        return Plan(make_install(install_data), make_system(system_data), MACHINE_CONFIG)
 
     return _plan
 
@@ -60,6 +61,15 @@ def test_base_variables(plan_for, install_data, system_data):
     assert ansible_vars["system_root"] == "/mnt"
     assert ansible_vars["disk_sentinel_path"] == "/run/keystone/disk_done"
     assert ansible_vars["is_boot_efi"] is True
+
+
+def test_machine_file_variable(plan_for, install_data, system_data):
+    """
+    Test that the machine file reaches Ansible already rendered, with the path it is written to on the target.
+    """
+    machine_file = plan_for(install_data, system_data).ansible_vars["machine_file"]
+
+    assert machine_file == {"path": "/etc/keystone/machine.yml", "content": MACHINE_CONFIG.render()}
 
 
 def test_config_values_reach_ansible(full_plan):
@@ -352,7 +362,7 @@ def test_secrets_missing_env_var_is_a_bug(
     system = make_system(system_data, schema_only=True)
 
     with pytest.raises(ValueError, match=f"{feature} is enabled but '{env_var}' is unset"):
-        Plan(install, system)
+        Plan(install, system, MACHINE_CONFIG)
 
 
 def test_secrets_missing_ssid_is_a_bug(secrets_env, make_install, make_system, install_data, system_data):
@@ -364,4 +374,4 @@ def test_secrets_missing_ssid_is_a_bug(secrets_env, make_install, make_system, i
     system.network.wifi.ssid = None
 
     with pytest.raises(ValueError, match="no SSID is set"):
-        Plan(make_install(install_data), system)
+        Plan(make_install(install_data), system, MACHINE_CONFIG)
