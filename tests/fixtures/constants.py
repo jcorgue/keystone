@@ -22,8 +22,6 @@ VALID_REPO = _ROOT / "repo"
 VALID_HOST = "test"
 VALID_INSTALL_FILE = VALID_REPO / "hosts" / VALID_HOST / "install.yml"
 VALID_SYSTEM_FILE = VALID_REPO / "hosts" / VALID_HOST / "system.yml"
-EXAMPLE_REPO = Path(__file__).parents[2] / "examples" / "keystone-config"
-"""The example repo shipped for users, validated by the tests so it can't drift from the models."""
 
 MACHINE_CONFIG = MachineConfig(repo="https://example.com/config.git", ref="main", host=VALID_HOST)
 """What an installed test machine follows: the `machine.yml` a `Plan` writes."""
