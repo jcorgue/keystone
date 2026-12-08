@@ -1,0 +1,35 @@
+# keystone - hosts/$host/install.yml
+#
+# Install-time config: what can only be applied by installing the system (disk layout, partitions, encryption).
+# It can't change after installation: `keystone apply` refuses to run if it differs from what was installed.
+#
+# Required:
+#   - disks.disk
+#   - disks.partitions.boot
+#   - disks.partitions.root
+#
+# Everything else is optional and falls back to the default shown.
+
+disks:
+  disk: $disk  # Required - must be a valid disk. ALL ITS DATA IS ERASED on install
+
+  layout: lvm  # Optional - Choose one of: standard | lvm - Default: standard
+
+  # Partition sizes format: integer + unit, e.g. "40 GiB", "512 MiB". MiB or GiB only.
+  # One partition may use "100%FREE" instead of a size to claim all remaining space.
+  partitions:
+    boot: 512 MiB  # Required - min 512 MiB
+    swap: 8 GiB  # Optional - Default: null (no swap) - Min. 512 MiB
+    root: 40 GiB  # Required - min 10 GiB
+    var: null  # Optional - Default: null (no separate /var) - Min 2 GiB
+    home: 100%FREE  # Optional - Default: null (no separate /home) - Min 1 GiB
+
+  encryption:  # Optional - omit if don't want encryption
+    enabled: false  # Optional - Default: false - If true, export the env var below before `keystone install`
+    passphrase_env_var: KEYSTONE_LUKS_PASSPHRASE  # Optional - Default: KEYSTONE_LUKS_PASSPHRASE - Read from this env var, never stored here
+
+  lvm_config:  # Optional - Only used if disks.layout = lvm
+    vg_name: vg0  # Optional - Default: vg0
+    lv_root_name: lv_root  # Optional - Default: lv_root
+    lv_home_name: lv_home  # Optional - Default: lv_home
+    lv_var_name: lv_var  # Optional - Default: lv_var

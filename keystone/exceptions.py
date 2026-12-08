@@ -109,6 +109,18 @@ class RefNotFound(KeystoneException):
     exit_code = 16
 
 
+class RepoPathNotEmpty(KeystoneException):
+    """Raised when `keystone init` is given a path that exists and is not an empty directory: it never overwrites."""
+
+    exit_code = 17
+
+
+class NoDiskFound(KeystoneException):
+    """Raised when `keystone init` finds no disk to install to on this machine."""
+
+    exit_code = 18
+
+
 class InstallationFailed(KeystoneException):
     """Raised when Ansible returns a non-successful status."""
 

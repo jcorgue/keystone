@@ -1,0 +1,235 @@
+"""
+Suite of tests for `scaffold`: the config repo `keystone init` generates from the templates.
+"""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from passlib.hash import sha512_crypt
+
+from keystone import scaffold
+from keystone.contract import (
+    CONFIG_SCHEMA_VERSION,
+    DriversModeEnum,
+    InstallSpec,
+    RepoManifest,
+    SystemSpec,
+    load_host,
+    load_spec_file,
+)
+from keystone.exceptions import InvalidConfig, InvalidRepo
+from keystone.scaffold import RepoAnswers
+from tests.conftest import ConfigOrigin
+
+ANSWERS = RepoAnswers(
+    host="laptop",
+    disk="/dev/nvme0n1",
+    hostname="workstation",
+    user="alice",
+    password_hash="$6$rounds=656000$salt$hash",
+    time_region="America/Argentina/Buenos_Aires",
+    keymap="de-latin1",
+    video_mode=DriversModeEnum.AUTO,
+)
+
+# ----------------------
+# Fixtures
+# ----------------------
+
+
+def _render_into(path: Path, answers: RepoAnswers = ANSWERS) -> Path:
+    """
+    Render a repo into a directory, without git, and return the directory.
+    """
+    for relative, content in scaffold.render_repo(answers).items():
+        (path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (path / relative).write_text(content)
+    return path
+
+
+@pytest.fixture
+def rendered(tmp_path) -> Path:
+    """
+    The default answers rendered into a directory, without git.
+    """
+    return _render_into(tmp_path)
+
+
+# ----------------------
+# Tests - keystone_range and hash_password
+# ----------------------
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [("0.1.0", ">=0.1,<0.2"), ("0.3.7", ">=0.3,<0.4"), ("1.2.0", ">=1.2,<2"), ("2.0.0rc1", ">=2.0,<3")],
+)
+def test_keystone_range(version, expected):
+    """
+    Test that a new repo accepts this release up to the next one that may break it: the next minor before 1.0, the
+    next major after.
+    """
+    assert scaffold.keystone_range(version) == expected
+
+
+def test_hash_password():
+    """
+    Test that the hash is SHA-512 crypt, verifies against the password and is salted differently every time.
+    """
+    first, second = scaffold.hash_password("s3cret"), scaffold.hash_password("s3cret")
+
+    assert first.startswith("$6$")
+    assert sha512_crypt.verify("s3cret", first)
+    assert not sha512_crypt.verify("other", first)
+    assert first != second
+
+
+def test_hash_matches_openssl():
+    """
+    Test that the hash is the standard SHA-crypt that glibc checks at login: same output as `openssl passwd -6`.
+    """
+    expected = "$6$saltsalt$TVLlQcbpFVof5W3Yz4DTP6gRstiNuHwwTt6GLc1E5n0U0aDehy0S5knV8wiOQSpT0Y77vwPZN.Pq.H91p5hVO1"
+    assert sha512_crypt.verify("secret", expected)
+    assert sha512_crypt.using(salt="saltsalt", rounds=5000).hash("secret") == expected
+
+
+# ----------------------
+# Tests - render_repo
+# ----------------------
+
+
+def test_render_repo_layout():
+    """
+    Test that the repo holds the manifest and the host's two specs.
+    """
+    assert set(scaffold.render_repo(ANSWERS)) == {
+        Path("keystone.yml"),
+        Path("hosts/laptop/install.yml"),
+        Path("hosts/laptop/system.yml"),
+    }
+
+
+@pytest.mark.parametrize("video_mode", [DriversModeEnum.AUTO, DriversModeEnum.NONE])
+def test_render_repo_validates(tmp_path, video_mode):
+    """
+    Test that the rendered repo validates without edits.
+    """
+    _render_into(tmp_path, replace(ANSWERS, video_mode=video_mode))
+
+    _, system = load_host(tmp_path, "laptop", schema_only=True)
+    assert system.packages.video_drivers.mode == video_mode
+
+
+def test_render_repo_values(rendered):
+    """
+    Test that every answer lands where it belongs, and the defaults of the disk template.
+    """
+    manifest = load_spec_file(rendered / "keystone.yml", RepoManifest)
+    install = load_spec_file(rendered / "hosts/laptop/install.yml", InstallSpec, schema_only=True)
+    system = load_spec_file(rendered / "hosts/laptop/system.yml", SystemSpec, schema_only=True)
+
+    assert manifest.schema_version == CONFIG_SCHEMA_VERSION
+    assert manifest.keystone == scaffold.keystone_range()
+
+    disks = install.disks
+    assert (disks.disk, disks.layout) == ("/dev/nvme0n1", "lvm")
+    assert disks.partitions.model_dump() == {
+        "boot": "512 MiB",
+        "swap": "8 GiB",
+        "root": "40 GiB",
+        "var": None,
+        "home": "100%FREE",
+    }
+    assert disks.encryption.enabled is False
+
+    assert system.network.hostname == "workstation"
+    assert system.network.wifi.enabled is False
+    assert (system.system.user.name, system.system.user.password) == ("alice", "$6$rounds=656000$salt$hash")
+    assert (system.system.time_region, system.system.keymap) == ("America/Argentina/Buenos_Aires", "de-latin1")
+
+
+def test_render_repo_quotes_yaml_lookalikes(tmp_path):
+    """
+    Test that values YAML would read as another type stay strings: a keymap `no` is not false.
+    """
+    _render_into(tmp_path, replace(ANSWERS, keymap="no", hostname="1234"))
+
+    system = load_spec_file(tmp_path / "hosts/laptop/system.yml", SystemSpec, schema_only=True)
+    assert (system.system.keymap, system.network.hostname) == ("no", "1234")
+
+
+def test_render_repo_names_the_host(rendered):
+    """
+    Test that the header of each spec names the host's own path.
+    """
+    assert (rendered / "hosts/laptop/install.yml").read_text().startswith("# keystone - hosts/laptop/install.yml\n")
+    assert (rendered / "hosts/laptop/system.yml").read_text().startswith("# keystone - hosts/laptop/system.yml\n")
+
+
+# ----------------------
+# Tests - create_repo
+# ----------------------
+
+
+@pytest.mark.parametrize("exists", [False, True])
+def test_create_repo(real_git, tmp_path, exists):
+    """
+    Test that the repo is created, committed and clean, into a new path or an empty directory, with nothing left
+    next to it.
+    """
+    path = tmp_path / "config"
+    if exists:
+        path.mkdir()
+
+    scaffold.create_repo(path, ANSWERS)
+
+    load_host(path, "laptop", schema_only=True)
+    assert real_git(path, "log", "--format=%an|%s") == "keystone|Initial commit"
+    assert real_git(path, "status", "--porcelain") == ""
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["config"]
+
+
+def test_create_repo_creates_parents(real_git, tmp_path):
+    """
+    Test that missing parent directories are created.
+    """
+    scaffold.create_repo(tmp_path / "a" / "b" / "config", ANSWERS)
+    assert (tmp_path / "a" / "b" / "config" / "keystone.yml").is_file()
+
+
+def test_create_repo_invalid_template(real_git, monkeypatch, tmp_path):
+    """
+    Test that a template out of sync with the contract fails before anything is committed or left behind.
+    """
+    rendered = scaffold.render_repo(ANSWERS)
+    rendered[Path("hosts/laptop/system.yml")] += "unknown_section: true\n"
+    monkeypatch.setattr(scaffold, "render_repo", lambda answers: rendered)
+
+    with pytest.raises(InvalidConfig):
+        scaffold.create_repo(tmp_path / "config", ANSWERS)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_create_repo_git_fails(monkeypatch, tmp_path):
+    """
+    Test that a git failure leaves nothing behind.
+    """
+
+    def _fail(path: Path, message: str) -> None:
+        raise InvalidRepo("git can't create a repo")
+
+    monkeypatch.setattr(scaffold, "init_repo", _fail)
+
+    with pytest.raises(InvalidRepo):
+        scaffold.create_repo(tmp_path / "config", ANSWERS)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_create_repo_refuses_content(config_origin: ConfigOrigin):
+    """
+    Test that a directory with content is never replaced.
+    """
+    with pytest.raises(OSError):
+        scaffold.create_repo(config_origin.path, ANSWERS)
+    assert (config_origin.path / "marker").read_text() == "main"
