@@ -1,9 +1,7 @@
 {
   // files associations
   "files.associations": {
-    "*.yml": "ansible",
-    "config.yml": "yaml",
-    "*.yml.example": "yaml"
+    "**/keystone/ansible/**/*.yml": "ansible",
   },
 
   // pylance
