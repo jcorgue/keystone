@@ -1,6 +1,10 @@
 ---
+# Refreshing the sync databases alone counts as a change for the module, and the mirrors publish new packages every
+# few minutes: only an upgraded keyring is a change to the system
 - name: Update Arch Linux keyring to avoid errors in some ISO versions
   community.general.pacman:
     name: archlinux-keyring
     state: latest
     update_cache: true
+  register: _keyring_update
+  changed_when: _keyring_update.packages | length > 0
