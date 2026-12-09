@@ -39,8 +39,9 @@ milestone) before assuming a feature exists or building on legacy code.
 
 ```bash
 poetry install                              # dev environment
-poetry run pre-commit install               # git hooks: lint, format, tests, commit message checks
+poetry run pre-commit install               # git hooks: lint, format, type check, tests, commit message checks
 poetry run ruff check --fix . && poetry run ruff format .
+poetry run pyright                          # type check keystone/ and tests/
 poetry run pytest                           # unit tests, fails under 90% coverage (no real hardware)
 poetry run ansible-lint keystone/ansible
 poetry run keystone validate --schema-only --host test tests/fixtures/data/repo  # CLI from the dev venv
@@ -66,7 +67,7 @@ git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -
 
 A change is done when:
 
-1. `ruff check`, `ruff format --check`, `pytest` and `ansible-lint` pass.
+1. `ruff check`, `ruff format --check`, `pyright`, `pytest` and `ansible-lint` pass.
 2. New validation rules and `plan.py` branches have tests.
 3. Ansible changes are idempotent: a second run reports no changes. Verify in the VM when the change touches
    disks, boot or chroot behaviour, and say so if you could not.

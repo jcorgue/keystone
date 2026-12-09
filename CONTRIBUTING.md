@@ -55,7 +55,7 @@ If you're ready to contribute code:
 ## Development Setup
 
 keystone requires **Python 3.12 or newer** and uses [Poetry](https://python-poetry.org/) to manage its virtual
-environment, dependencies and development tools (Ruff, pytest, ansible-lint, pre-commit). Every tool is pinned in
+environment, dependencies and development tools (Ruff, Pyright, pytest, ansible-lint, pre-commit). Every tool is pinned in
 `poetry.lock` and run through `poetry run`, so you don't need to install any of them globally.
 
 ### Installing Poetry
@@ -106,6 +106,7 @@ Once installed, the following checks will run automatically:
 | pre-commit | `check-executables-have-shebangs`        | Checks that executable files have a shebang                          |
 | pre-commit | `check-shebang-scripts-are-executable`   | Checks that scripts with a shebang are executable                    |
 | pre-commit | `ruff-check` / `ruff-format`             | Lints (fixing what it can) and formats Python files                  |
+| pre-commit | `pyright`                                | Type checks the whole project when a Python file changes             |
 | pre-commit | `ansible-lint`                           | Lints the Ansible content in `keystone/ansible/`                     |
 | pre-commit | `poetry-check`                           | Checks that `pyproject.toml` and `poetry.lock` are consistent        |
 | pre-commit | `pytest-unit`                            | Runs the unit tests; fails under 90% coverage                        |
@@ -115,9 +116,10 @@ Once installed, the following checks will run automatically:
 
 ```bash
 poetry run ruff check --fix . && poetry run ruff format .  # lint (fixing what it can) and format Python files
+poetry run pyright  # type check keystone/ and tests/
 poetry run pytest tests/unit  # unit tests with coverage (no real hardware needed)
 poetry run ansible-lint keystone/ansible  # lint Ansible files
-poetry run pre-commit run --all-files  # every pre-commit hook, on the whole repository (including ruff, pytest and ansible-lint)
+poetry run pre-commit run --all-files  # every pre-commit hook, on the whole repository (including ruff, pyright, pytest and ansible-lint)
 ```
 
 ## Architecture Decisions
