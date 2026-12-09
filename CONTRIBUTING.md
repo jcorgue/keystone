@@ -14,6 +14,7 @@ First off, thank you for considering contributing to our project! Your support a
     - [Installing the Project](#installing-the-project)
     - [Pre-commit Hooks](#pre-commit-hooks)
     - [Running the Checks Manually](#running-the-checks-manually)
+- [Architecture Decisions](#architecture-decisions)
 - [Style Guides](#style-guides)
     - [Code Style](#code-style)
     - [Commit Messages](#commit-messages)
@@ -118,6 +119,16 @@ poetry run pytest tests/unit  # unit tests with coverage (no real hardware neede
 poetry run ansible-lint keystone/ansible  # lint Ansible files
 poetry run pre-commit run --all-files  # every pre-commit hook, on the whole repository (including ruff, pytest and ansible-lint)
 ```
+
+## Architecture Decisions
+
+Design decisions are recorded as Architecture Decision Records (ADRs) in [`docs/adr/`](docs/adr/README.md), one
+file per decision. When code, comments or documentation mention `ADR-NNNN`, they refer to
+`docs/adr/NNNN-<slug>.md` (e.g. `ADR-0001` is [`docs/adr/0001-two-lifecycles.md`](docs/adr/0001-two-lifecycles.md)).
+The [ADR index](docs/adr/README.md) lists them all with their status.
+
+Read the ADRs that touch the area you are changing before proposing a different approach. An accepted ADR is not
+rewritten: to change a decision, write a new ADR that supersedes it.
 
 ## Style Guides
 
