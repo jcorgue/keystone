@@ -348,7 +348,9 @@ boot a VM. How to run them: `CONTRIBUTING.md` § Testing in a VM.
   installed system enables `security.ssh` with the VM's key, and checks needing root go through `sudo -S` with
   the user's password, which also proves the hash `init` generated.
 - **QEMU's monitor** (`monitor.sock`) takes screenshots for the diagnostics and types the LUKS passphrase at boot
-  (`sendkey`).
+  (`sendkey`). Typing waits for the line OVMF logs on the serial console as it hands over to GRUB. SeaBIOS logs
+  nothing there, so the encrypted scenarios boot in UEFI. QEMU empties the serial log on every start, so each boot
+  waits for its own line.
 - **On failure**, the serial log, the install output, a screenshot and, if SSH answers, the journal go to
   `$KEYSTONE_IT_ARTIFACTS` (CI uploads them), and the VM's disk is kept to boot it again with `sandbox.sh`.
 

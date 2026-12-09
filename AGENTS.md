@@ -45,7 +45,7 @@ poetry run pre-commit install               # git hooks: lint, format, type chec
 poetry run ruff check --fix . && poetry run ruff format .
 poetry run pyright                          # type check keystone/ and tests/
 poetry run pytest                           # unit tests, fails under 90% coverage (no real hardware)
-poetry run pytest -m integration --no-cov tests/integration  # installs in QEMU VMs (~20 min, KVM): before merging
+poetry run pytest -m integration --no-cov tests/integration  # installs in QEMU VMs (~30 min, KVM): before merging
                                             # role, disk or boot changes; CONTRIBUTING.md § Running the Integration Tests
 poetry run ansible-lint keystone/ansible
 poetry run keystone validate --schema-only --host test tests/fixtures/data/repo  # CLI from the dev venv

@@ -204,7 +204,7 @@ Then log in as the user you created with `init`: `SANDBOX_SSH_USER=<user> ./sand
 ### Running the Integration Tests
 
 The integration tests do the same automatically: in VMs driven by `sandbox.sh`, they run `keystone init` and
-`keystone install` and check the installed system. They need the same host requirements, take about 20 minutes
+`keystone install` and check the installed system. They need the same host requirements, take about 30 minutes
 in all, and use 8G of RAM per VM, so the default `pytest` run leaves them out. Run them before merging changes to
 roles, disks or boot:
 
@@ -218,7 +218,8 @@ poetry run pytest -m integration --no-cov tests/integration/test_install.py -k u
 | Module | Scenario |
 |--------|----------|
 | `test_install.py` | A full install, in UEFI and in BIOS, then checks on the installed system (boot, user, locale, disks, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. |
-| `test_encryption.py` | An install with LUKS, unlocked at boot by typing the passphrase. |
+| `test_encryption.py` | An install with LVM on LUKS, unlocked at boot by typing the passphrase. |
+| `test_standard_layout.py` | The standard layout (no LVM) with LUKS and a separate `/var`: root unlocked by the passphrase, `/var` and `/home` by a keyfile through `/etc/crypttab`. Also checks that a second install changes nothing, and boots the system a second time. |
 | `test_errors.py` | Errors reported on the ISO before any disk is touched. |
 
 The VMs live in `.test_environment/integration/` (or `$KEYSTONE_IT_DIR`), emptied when a run starts. When a test
@@ -235,7 +236,8 @@ PRs with the `integration-tests` label. Each scenario runs as its own job, and a
 as an artifact.
 
 To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps in
-`tests/integration/sandbox.py` (`bootstrap`, `init_repo`, `install`…), and write each check as its own test.
+`tests/integration/sandbox.py` (`bootstrap`, `init_repo`, `install`, `boot_installed`…), and write each check as its
+own test, using the shared checks there (`assert_system_running`, `mount_source`, `device_chain`…).
 `docs/development/architecture.md` § Integration tests explains how they work and the pitfalls already found.
 
 ## Architecture Decisions
