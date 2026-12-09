@@ -78,6 +78,14 @@ repos:
         types_or: [python, pyi]
         require_serial: true
 
+      # A change in one file can break the types of another, so pyright checks the whole project
+      - id: pyright
+        name: Type check Python (pyright)
+        entry: poetry run pyright
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+
       # ansible-lint needs the whole project (roles, collections), so it lints keystone/ansible/ as a unit
       - id: ansible-lint
         name: Lint Ansible content (ansible-lint)
