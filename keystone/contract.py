@@ -1148,11 +1148,13 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
             errors[file] = e
             return None
 
+    # Unlike the host files below, a bad manifest stops at once: without a known schema, nothing else can be validated
     manifest = _load(MANIFEST_FILE, RepoManifest)
     if manifest is None:
         raise InvalidConfig(errors)
     check_manifest(manifest)
 
+    # Only directories under hosts/ are accepted, which also keeps `host` from escaping the repo (e.g. `../..`)
     hosts = _list_hosts(repo)
     if host not in hosts:
         available = ", ".join(hosts) if hosts else "none"
