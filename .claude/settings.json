@@ -13,6 +13,12 @@
           },
           {
             "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pyright.sh",
+            "timeout": 60,
+            "statusMessage": "Running pyright..."
+          },
+          {
+            "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pytest.sh",
             "timeout": 120,
             "statusMessage": "Running unit tests..."
