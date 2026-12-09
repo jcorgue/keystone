@@ -15,6 +15,7 @@ First off, thank you for considering contributing to our project! Your support a
     - [Pre-commit Hooks](#pre-commit-hooks)
     - [Running the Checks Manually](#running-the-checks-manually)
     - [Testing in a VM](#testing-in-a-vm)
+    - [Running the Integration Tests](#running-the-integration-tests)
 - [Architecture Decisions](#architecture-decisions)
 - [Style Guides](#style-guides)
     - [Code Style](#code-style)
@@ -199,6 +200,43 @@ Then log in as the user you created with `init`: `SANDBOX_SSH_USER=<user> ./sand
   SANDBOX_DIR=/tmp/vm-bios SANDBOX_SSH_PORT=2223 ./sandbox.sh start --from cd --bios --wait
   SANDBOX_DIR=/tmp/vm-bios SANDBOX_SSH_PORT=2223 ./sandbox.sh ssh
   ```
+
+### Running the Integration Tests
+
+The integration tests do the same automatically: in VMs driven by `sandbox.sh`, they run `keystone init` and
+`keystone install` and check the installed system. They need the same host requirements, take about 20 minutes
+in all, and use 8G of RAM per VM, so the default `pytest` run leaves them out. Run them before merging changes to
+roles, disks or boot:
+
+```bash
+poetry run pytest -m integration --no-cov tests/integration                               # every scenario
+poetry run pytest -m integration --no-cov tests/integration/test_install.py -k uefi       # one of them
+```
+
+`--no-cov` is needed: the code under test runs in the VMs, so pytest's coverage would only measure the tests.
+
+| Module | Scenario |
+|--------|----------|
+| `test_install.py` | A full install, in UEFI and in BIOS, then checks on the installed system (boot, user, locale, disks, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. |
+| `test_encryption.py` | An install with LUKS, unlocked at boot by typing the passphrase. |
+| `test_errors.py` | Errors reported on the ISO before any disk is touched. |
+
+The VMs live in `.test_environment/integration/` (or `$KEYSTONE_IT_DIR`), emptied when a run starts. When a test
+fails, its VM's diagnostics (serial log, install output, screenshot, journal) go to `artifacts/` in that
+directory, or to `$KEYSTONE_IT_ARTIFACTS`, and its disk is kept. To look at the system yourself, boot it again:
+
+```bash
+SANDBOX_DIR=.test_environment/integration/install-uefi ./sandbox.sh start --from disk --uefi --wait
+SANDBOX_DIR=.test_environment/integration/install-uefi SANDBOX_SSH_USER=alice ./sandbox.sh ssh
+```
+
+In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow), on PRs
+with the `integration-tests` label, and every Monday. Each scenario runs as its own job, and a failed one uploads
+its diagnostics as an artifact.
+
+To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps in
+`tests/integration/sandbox.py` (`bootstrap`, `init_repo`, `install`…), and write each check as its own test.
+`docs/development/architecture.md` § Integration tests explains how they work and the pitfalls already found.
 
 ## Architecture Decisions
 

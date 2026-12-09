@@ -60,5 +60,7 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
 
 ## Tests
 
-- pytest. Mock `probe` functions where they are imported; never touch real disks or system state.
+- pytest. Unit tests (`tests/unit/`) mock `probe` functions where they are imported; never touch real disks or
+  system state. Only the integration tests (`tests/integration/`, marker `integration`) run keystone for real, in
+  QEMU VMs.
 - Every new validation rule or `plan` branch gets a test.
