@@ -3,10 +3,10 @@ Suite of tests for the reusable `Annotated` types and helper functions in `contr
 """
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter, ValidationError, ValidationInfo
 
 from keystone import contract
 from keystone.contract import (
@@ -458,7 +458,9 @@ def test_is_schema_only(context, expected):
     """
     Test that only `schema_only=True` skips the live-system checks: no context or no key means full validation.
     """
-    assert contract._is_schema_only(SimpleNamespace(context=context)) is expected
+    # `_is_schema_only` only reads `context`, so a stand-in with just that attribute is enough
+    info = cast(ValidationInfo, SimpleNamespace(context=context))
+    assert contract._is_schema_only(info) is expected
 
 
 def test_require_env_var_set(live_system):

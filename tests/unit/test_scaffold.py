@@ -4,6 +4,7 @@ Suite of tests for `scaffold`: the config repo `keystone init` generates from th
 
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 from passlib.handlers.sha2_crypt import sha512_crypt
@@ -91,7 +92,9 @@ def test_hash_matches_openssl():
     """
     expected = "$6$saltsalt$TVLlQcbpFVof5W3Yz4DTP6gRstiNuHwwTt6GLc1E5n0U0aDehy0S5knV8wiOQSpT0Y77vwPZN.Pq.H91p5hVO1"
     assert sha512_crypt.verify("secret", expected)
-    assert sha512_crypt.using(salt="saltsalt", rounds=5000).hash("secret") == expected
+    # `using()` returns a subclass of `sha512_crypt`; passlib is untyped, so pyright infers an abstract class instead
+    hasher = cast(type[sha512_crypt], sha512_crypt.using(salt="saltsalt", rounds=5000))
+    assert hasher.hash("secret") == expected
 
 
 # ----------------------
