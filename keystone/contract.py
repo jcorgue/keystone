@@ -929,6 +929,36 @@ class ExtrasConfig(_StrictModel):
     dotfiles_repo: HttpsUrl | None = None
 
 
+class MachineConfig(_StrictModel):
+    """
+    Machine-local config (`/etc/keystone/machine.yml`, ADR-0008): the repo, ref and host this machine follows.
+
+    Written by `install` on the target and editable by hand; later commands read it, so the repo and `--host` are
+    never repeated on the CLI. It holds no secrets.
+    """
+
+    repo: str = Field(min_length=1)
+    """
+    The repo to follow: the `https://` URL given to `install`, as given, or for a local repo the working copy
+    `install` cloned it to on this machine (ADR-0009). Any URL or local path, when edited by hand.
+    """
+
+    ref: str = Field(min_length=1)
+    """The branch, tag or commit used for `install` or `apply`."""
+
+    host: str = Field(min_length=1)
+    """The host to `install` or `apply`: a directory under `hosts/` in the repo."""
+
+    def render(self) -> str:
+        """
+        Return the contents of `machine.yml`: a header comment, then the fields in declaration order.
+
+        `yaml.safe_dump` quotes any value that would load as another type (e.g. a commit like `1234567`), so the
+        file always loads back into this model.
+        """
+        return _MACHINE_FILE_HEADER + yaml.safe_dump(self.model_dump(), sort_keys=False)
+
+
 class RepoManifest(_StrictModel):
     """
     Repo manifest (`<repo>/keystone.yml`): the config schema the repo is written in and the keystone versions it
@@ -1017,36 +1047,6 @@ def check_manifest(manifest: RepoManifest) -> None:
             f"The repo uses config schema {manifest.schema_version}, but keystone {__version__} "
             f"only reads schema {supported}: {hint}"
         )
-
-
-class MachineConfig(_StrictModel):
-    """
-    Machine-local config (`/etc/keystone/machine.yml`, ADR-0008): the repo, ref and host this machine follows.
-
-    Written by `install` on the target and editable by hand; later commands read it, so the repo and `--host` are
-    never repeated on the CLI. It holds no secrets.
-    """
-
-    repo: str = Field(min_length=1)
-    """
-    The repo to follow: the `https://` URL given to `install`, as given, or for a local repo the working copy
-    `install` cloned it to on this machine (ADR-0009). Any URL or local path, when edited by hand.
-    """
-
-    ref: str = Field(min_length=1)
-    """The `--ref` given to `install`; without it, the branch HEAD was on, or its commit when HEAD was detached."""
-
-    host: str = Field(min_length=1)
-    """The `--host` given to `install`: a directory under `hosts/` in the repo."""
-
-    def render(self) -> str:
-        """
-        Return the contents of `machine.yml`: a header comment, then the fields in declaration order.
-
-        `yaml.safe_dump` quotes any value that would load as another type (e.g. a commit like `1234567`), so the
-        file always loads back into this model.
-        """
-        return _MACHINE_FILE_HEADER + yaml.safe_dump(self.model_dump(), sort_keys=False)
 
 
 def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only: bool = False) -> M:
