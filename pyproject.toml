@@ -43,6 +43,7 @@ pre-commit = "^4.3"
 pytest = "^8.4"
 pytest-cov = "^7.1"
 ansible-lint = "^26.6.0"
+pyright = "1.1.414"
 
 [tool.pytest.ini_options]
 minversion = "8.0"
@@ -88,3 +89,9 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "*__init__.py*" = ["F401"] # Ignore unused import warning for `__init__` file
+
+# Run through `poetry run pyright`, which puts the project's venv first on PATH: no venv path here, it differs per
+# machine
+[tool.pyright]
+include = ["keystone", "tests"]
+pythonVersion = "3.12"
