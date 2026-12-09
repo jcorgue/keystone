@@ -48,21 +48,23 @@ poetry run pytest                           # unit tests, fails under 90% covera
 poetry run ansible-lint keystone/ansible
 poetry run keystone validate --schema-only --host test tests/fixtures/data/repo  # CLI from the dev venv
 
-./sandbox.sh --from cd --uefi               # boot the test VM from the ISO (also --bios, --reset-disk)
+./sandbox.sh start --from cd --uefi --wait  # boot the test VM from the official ISO (also --bios, --reset-disk,
+                                            # --display); downloads and verifies the ISO on first use
+./sandbox.sh ssh                            # log in as root with the VM's own key (or: ./sandbox.sh ssh <command>)
+./sandbox.sh stop
 ```
 
 ```bash
-# Inside the VM: mount this checkout (shared read-only by sandbox.sh over 9p) so bootstrap.sh installs
-# your working tree instead of downloading main. Then generate a repo for the VM (it asks a few questions and
-# commits it) and install it.
-export KEYSTONE_SOURCE=/media/keystone \
-    && mkdir -p "$KEYSTONE_SOURCE" \
-    && mount -t 9p -o trans=virtio,version=9p2000.L,ro keystone "$KEYSTONE_SOURCE" \
-    && "$KEYSTONE_SOURCE/bootstrap.sh" \
+# Inside the VM: cloud-init has mounted this checkout read-only on /media/keystone and set KEYSTONE_SOURCE, so
+# bootstrap.sh installs your working tree instead of downloading main. Then generate a repo for the VM (it asks
+# a few questions and commits it) and install it.
+/media/keystone/bootstrap.sh \
     && keystone init --host vm ~/keystone-config \
     && keystone install --host vm ~/keystone-config
 # To change it first: edit ~/keystone-config/hosts/vm/*.yml and commit (install only accepts committed config):
 git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -qam Config
+# To log in to the installed system later (./sandbox.sh start --from disk --uefi --wait), enable security.ssh with
+# the key in .test_environment/id_ed25519.pub before installing, then: SANDBOX_SSH_USER=<user> ./sandbox.sh ssh
 ```
 
 ## Definition of done
