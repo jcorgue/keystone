@@ -14,6 +14,7 @@ First off, thank you for considering contributing to our project! Your support a
     - [Installing the Project](#installing-the-project)
     - [Pre-commit Hooks](#pre-commit-hooks)
     - [Running the Checks Manually](#running-the-checks-manually)
+    - [Testing in a VM](#testing-in-a-vm)
 - [Architecture Decisions](#architecture-decisions)
 - [Style Guides](#style-guides)
     - [Code Style](#code-style)
@@ -60,13 +61,12 @@ environment, dependencies and development tools (Ruff, Pyright, pytest, ansible-
 
 ### Installing Poetry
 
-Install Poetry once, with any of these methods:
+Install Poetry once with the official installer (see the
+[Poetry documentation](https://python-poetry.org/docs/#installation) for other methods):
 
-- **Official installer** (see the [Poetry documentation](https://python-poetry.org/docs/#installation)):
-
-    ```bash
-    curl -sSL https://install.python-poetry.org | python3 -
-    ```
+```bash
+curl -sSL https://install.python-poetry.org | python3 -
+```
 
 Check that it works with `poetry --version`.
 
@@ -110,7 +110,7 @@ Once installed, the following checks will run automatically:
 | pre-commit | `ansible-lint`                           | Lints the Ansible content in `keystone/ansible/`                     |
 | pre-commit | `poetry-check`                           | Checks that `pyproject.toml` and `poetry.lock` are consistent        |
 | pre-commit | `pytest-unit`                            | Runs the unit tests; fails under 90% coverage                        |
-| pre-push   | `pytest-full`                            | Runs the full test suite                                             |
+| pre-push   | `pytest-full`                            | Runs the full test suite, except the integration tests               |
 
 ### Running the Checks Manually
 
@@ -121,6 +121,84 @@ poetry run pytest tests/unit  # unit tests with coverage (no real hardware neede
 poetry run ansible-lint keystone/ansible  # lint Ansible files
 poetry run pre-commit run --all-files  # every pre-commit hook, on the whole repository (including ruff, pyright, pytest and ansible-lint)
 ```
+
+### Testing in a VM
+
+Changes that touch disks, boot or the chroot must be tested on a real install. `sandbox.sh` runs one in a QEMU
+virtual machine booted from the official Arch ISO, with nothing to set up inside it.
+
+**Requirements** on the host: KVM (`/dev/kvm`), QEMU, UEFI firmware, `xorriso`, OpenSSH and curl. On Arch:
+
+```bash
+sudo pacman -S --needed qemu-base edk2-ovmf libisoburn openssh curl
+```
+
+On Debian or Ubuntu: `qemu-system-x86 qemu-utils ovmf xorriso openssh-client curl`.
+
+**What `sandbox.sh` does:**
+
+- On first use it downloads the latest Arch ISO, checks its SHA-256 and caches it in `.test_environment/`. Later
+  runs reuse it; `--refresh-iso` checks for a newer one.
+- It configures the live system at boot with [cloud-init](https://cloudinit.readthedocs.io/) (the official ISO
+  supports it). cloud-init:
+  - authorizes an SSH key generated for the VM, so you can log in without a password;
+  - mounts your checkout read-only on `/media/keystone`;
+  - sets `KEYSTONE_SOURCE`, so `bootstrap.sh` installs your working tree instead of downloading `main`.
+- The virtual disk, the key and the logs live in `.test_environment/`, which is ignored by git.
+
+**Install keystone in the VM:**
+
+```bash
+./sandbox.sh start --from cd --uefi --wait  # boot the ISO (or --bios) and wait until SSH answers
+./sandbox.sh ssh                            # log in as root
+```
+
+Inside the VM, install your working tree, generate a config repo (it asks a few questions and commits it) and
+install it:
+
+```bash
+/media/keystone/bootstrap.sh \
+    && keystone init --host vm ~/keystone-config \
+    && keystone install --host vm ~/keystone-config
+```
+
+To change the config first, edit `~/keystone-config/hosts/vm/*.yml` and commit: `install` only accepts committed
+config.
+
+```bash
+git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -qam Config
+```
+
+**Boot the installed system:**
+
+```bash
+./sandbox.sh stop
+./sandbox.sh start --from disk --uefi --wait  # same firmware as the install
+```
+
+To log in over SSH, enable it in `hosts/vm/system.yml` before installing, with the VM's public key:
+
+```yaml
+security:
+  ssh:
+    enabled: true
+    ssh_key: "ssh-ed25519 AAAA..."  # contents of .test_environment/id_ed25519.pub
+```
+
+Then log in as the user you created with `init`: `SANDBOX_SSH_USER=<user> ./sandbox.sh ssh`. Without SSH, add
+`--display` to `start` and open the console with a SPICE client (`remote-viewer spice://127.0.0.1:5900`).
+
+**Other options** (`./sandbox.sh --help` lists them all):
+
+- `--reset-disk` starts from an empty disk, and `--disk-size` sets the size of a new one.
+- `./sandbox.sh ssh <command>` runs a single command in the VM.
+- `SANDBOX_CORES` and `SANDBOX_MEM` size the VM (default 4 cores and 8G).
+- To run several VMs at once, give each its own `SANDBOX_DIR` and `SANDBOX_SSH_PORT`. They share the cached ISO.
+
+  ```bash
+  SANDBOX_DIR=/tmp/vm-bios SANDBOX_SSH_PORT=2223 ./sandbox.sh start --from cd --bios --wait
+  SANDBOX_DIR=/tmp/vm-bios SANDBOX_SSH_PORT=2223 ./sandbox.sh ssh
+  ```
 
 ## Architecture Decisions
 
