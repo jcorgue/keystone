@@ -76,6 +76,8 @@ jobs:
             tests: tests/integration/test_install.py -k bios
           - scenario: encryption
             tests: tests/integration/test_encryption.py
+          - scenario: standard
+            tests: tests/integration/test_standard_layout.py
 
     steps:
       - name: Check out the repository
