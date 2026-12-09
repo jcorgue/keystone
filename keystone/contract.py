@@ -75,8 +75,7 @@ SYSTEM_FILE = "system.yml"
 # Machine-local config on the installed system (ADR-0008), not to be confused with the repo manifest
 MACHINE_FILE = Path("/etc/keystone/machine.yml")
 _MACHINE_FILE_HEADER = (
-    "# Written by `keystone install`: the config repo, ref and host this machine follows (ADR-0008).\n"
-    "# Editable by hand.\n"
+    "# Written by `keystone install`: the config repo, ref and host this machine follows.\n# Editable by hand.\n"
 )
 
 # Manifest values
