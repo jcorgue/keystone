@@ -331,3 +331,34 @@ the venv. It never calls `ansible-playbook`.
 
 `bash <(curl ...)` keeps stdin attached to the terminal; `curl | bash` does not. Interactive prompts only work
 with the former.
+
+## Integration tests
+
+`tests/integration/` installs real systems in QEMU VMs: `keystone init` and `keystone install` on the official
+ISO, then checks on the installed system booted from its disk. They carry the `integration` marker, which the
+default `pytest` run deselects (`addopts` in `pyproject.toml`), so neither the unit tests nor the pre-commit hooks
+boot a VM. How to run them: `CONTRIBUTING.md` § Testing in a VM.
+
+- **One VM per scenario, many checks.** A module-scoped fixture installs once (per firmware in `test_install.py`)
+  and each check is its own test, so a failure names what broke without reinstalling for every check.
+- **`sandbox.sh` is the only way to the VM.** `tests/integration/sandbox.py` wraps it (`Sandbox`), giving each VM
+  its own `SANDBOX_DIR` and SSH port under `.test_environment/integration/` (`$KEYSTONE_IT_DIR`). Not under
+  pytest's temporary directory: it is often a tmpfs, and an installed disk takes several GB there.
+- **The live system is driven over SSH** (cloud-init sets it up). `keystone init` gets its answers on stdin. The
+  installed system enables `security.ssh` with the VM's key, and checks needing root go through `sudo -S` with
+  the user's password, which also proves the hash `init` generated.
+- **QEMU's monitor** (`monitor.sock`) takes screenshots for the diagnostics and types the LUKS passphrase at boot
+  (`sendkey`).
+- **On failure**, the serial log, the install output, a screenshot and, if SSH answers, the journal go to
+  `$KEYSTONE_IT_ARTIFACTS` (CI uploads them), and the VM's disk is kept to boot it again with `sandbox.sh`.
+
+Each of these already broke a run once:
+
+- **Shut the VM down cleanly before booting the installed disk** (`Sandbox.shutdown`). `sandbox.sh stop` kills
+  QEMU, and what ext4 hasn't written yet is lost: recently written files come back empty, and systemd treats an
+  empty unit file as masked.
+- **`sendkey` sends keys, not characters.** The initramfs maps them with the configured `KEYMAP`, so typed text
+  only uses keys that are the same in every layout the tests use (lowercase letters and digits).
+- **Nothing may be typed while GRUB shows its menu**, where `e` and `c` are commands. GRUB logs nothing to the
+  serial console; the tests wait for the firmware's "starting … GRUB" line and let the menu time out.
+- **Error messages go to stderr**, prompts to stdout.

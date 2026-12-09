@@ -45,6 +45,8 @@ poetry run pre-commit install               # git hooks: lint, format, type chec
 poetry run ruff check --fix . && poetry run ruff format .
 poetry run pyright                          # type check keystone/ and tests/
 poetry run pytest                           # unit tests, fails under 90% coverage (no real hardware)
+poetry run pytest -m integration --no-cov tests/integration  # installs in QEMU VMs (~20 min, KVM): before merging
+                                            # role, disk or boot changes; CONTRIBUTING.md § Running the Integration Tests
 poetry run ansible-lint keystone/ansible
 poetry run keystone validate --schema-only --host test tests/fixtures/data/repo  # CLI from the dev venv
 
@@ -75,8 +77,8 @@ A change is done when:
 
 1. `ruff check`, `ruff format --check`, `pyright`, `pytest` and `ansible-lint` pass.
 2. New validation rules and `plan.py` branches have tests.
-3. Ansible changes are idempotent: a second run reports no changes. Verify in the VM when the change touches
-   disks, boot or chroot behaviour, and say so if you could not.
+3. Ansible changes are idempotent: a second run reports no changes. Verify in the VM (the integration tests, or
+   by hand) when the change touches disks, boot or chroot behaviour, and say so if you could not.
 4. `docs/` is updated when behaviour, a convention or a decision changes. The related issue is closed or updated.
 
 ## Working together
