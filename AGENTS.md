@@ -67,6 +67,8 @@ git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -
 # the key in .test_environment/id_ed25519.pub before installing, then: SANDBOX_SSH_USER=<user> ./sandbox.sh ssh
 ```
 
+Host requirements, the other `sandbox.sh` options and running several VMs at once: `CONTRIBUTING.md` § Testing in a VM.
+
 ## Definition of done
 
 A change is done when:
