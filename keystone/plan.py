@@ -644,6 +644,9 @@ class Plan:
     def _build_secret_env_vars(self) -> list[str]:
         """
         Names of the environment variables the enabled features read secrets from.
+        These names are passed to `ansible-runner` to prevent Ansible from capturing
+        their values in execution artifacts under `private_data_dir/artifacts/` or in the
+        `ansible-playbook` cli.
         """
         names = []
         if self._system.network.wifi.enabled:
