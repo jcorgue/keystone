@@ -6,6 +6,7 @@ keystone makes lives here.
 """
 
 import os
+import re
 import subprocess
 import tempfile
 from collections.abc import Generator
@@ -21,6 +22,9 @@ _KEYSTONE_IDENTITY = {
     for field, value in (("NAME", "keystone"), ("EMAIL", "noreply@keystone.tld"))
 }
 """Who commits what keystone generates, whatever git identity the machine has (the live ISO has none)."""
+
+_SCP_LIKE_URL = re.compile(r"^[\w.-]+@[\w.-]+:")
+"""git's scp-like syntax for SSH (`git@github.com:me/config.git`), which has no `://`."""
 
 
 def _git(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -48,9 +52,9 @@ def _git(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedP
 
 def is_remote(source: str) -> bool:
     """
-    Tell whether `source` is a URL rather than a local path.
+    Tell whether `source` is a URL rather than a local path, including git's scp-like SSH syntax.
     """
-    return "://" in source
+    return "://" in source or _SCP_LIKE_URL.match(source) is not None
 
 
 def _check_url(url: str) -> None:
@@ -63,6 +67,8 @@ def _check_url(url: str) -> None:
     Raises:
         InvalidRepo: If the URL has credentials or isn't `https://`.
     """
+    if _SCP_LIKE_URL.match(url):
+        raise InvalidRepo("SSH URLs are not supported: remote repos must be https:// URLs")
     parts = urlsplit(url)
     if parts.scheme != "https":
         raise InvalidRepo(f"{parts.scheme}:// URLs are not supported: remote repos must be https:// URLs")

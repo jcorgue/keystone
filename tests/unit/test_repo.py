@@ -162,11 +162,31 @@ def test_checkout_remote_default_branch(fake_git):
 
 
 @pytest.mark.parametrize(
+    "source, remote",
+    [
+        ("https://example.com/config.git", True),
+        ("ssh://git@example.com/config.git", True),
+        ("git@github.com:me/config.git", True),
+        ("deploy.bot@git.example.com:config", True),
+        ("/home/me/keystone-config", False),
+        ("keystone-config", False),
+        ("./me@home/config", False),
+    ],
+)
+def test_is_remote(source, remote):
+    """
+    Test that URLs, including git's scp-like SSH syntax, are remote and paths are local.
+    """
+    assert repo.is_remote(source) is remote
+
+
+@pytest.mark.parametrize(
     "url, match",
     [
         ("http://example.com/config.git", "http:// URLs are not supported"),
         ("ssh://git@example.com/config.git", "ssh:// URLs are not supported"),
         ("file:///srv/config.git", "file:// URLs are not supported"),
+        ("git@github.com:me/config.git", "SSH URLs are not supported"),
         ("https://user:token@example.com/config.git", "must not contain credentials"),
         ("https://token@example.com/config.git", "must not contain credentials"),
     ],
