@@ -230,9 +230,9 @@ SANDBOX_DIR=.test_environment/integration/install-uefi ./sandbox.sh start --from
 SANDBOX_DIR=.test_environment/integration/install-uefi SANDBOX_SSH_USER=alice ./sandbox.sh ssh
 ```
 
-In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow), on PRs
-with the `integration-tests` label, and every Monday. Each scenario runs as its own job, and a failed one uploads
-its diagnostics as an artifact.
+In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow) and on
+PRs with the `integration-tests` label. Each scenario runs as its own job, and a failed one uploads its diagnostics
+as an artifact.
 
 To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps in
 `tests/integration/sandbox.py` (`bootstrap`, `init_repo`, `install`…), and write each check as its own test.
