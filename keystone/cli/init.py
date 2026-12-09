@@ -44,13 +44,13 @@ _DEFAULT_PATH = Path(REPO_DIR_NAME)
 _GIB = 1024**3
 
 
-def _check_with(adapter: TypeAdapter[str]) -> Callable[[str], str]:
+def _check_with[T](adapter: TypeAdapter[T]) -> Callable[[T], T]:
     """
-    Return a prompt check that validates an answer with a contract type, so a bad answer is asked again with the
-    reason.
+    Return a check that validates a value with a contract type, so a bad prompt answer is asked again and a bad
+    option value is rejected, with the reason.
     """
 
-    def _check(value: str) -> str:
+    def _check(value: T) -> T:
         try:
             return adapter.validate_python(value)
         except ValidationError as e:
@@ -62,22 +62,12 @@ def _check_with(adapter: TypeAdapter[str]) -> Callable[[str], str]:
 PathArgument = Annotated[Path, typer.Argument(help="Directory to create the repo in. Must not exist, or be empty.")]
 """Annotated alias used for the `[path]` argument."""
 
-_check_hostname = _check_with(TypeAdapter(Hostname))
-
-
-def _check_host(value: str | None) -> str | None:
-    """
-    Check `--host` like a hostname, when given: without it the host is named after the hostname answer.
-    """
-    return None if value is None else _check_hostname(value)
-
-
 NewHostOption = Annotated[
     str | None,
     typer.Option(
         "--host",
         help="Host to create: its directory under hosts/, and the default hostname. Defaults to the hostname answer.",
-        callback=_check_host,
+        callback=_check_with(TypeAdapter(Hostname | None)),
     ),
 ]
 """Annotated alias used for the `--host` option of `init`: a name for a new host, checked like a hostname."""
@@ -151,7 +141,7 @@ def _ask(host: str | None, console: Console) -> RepoAnswers:
     user = typer.prompt("Main username (your login on this machine)", value_proc=_check_with(TypeAdapter(Username)))
     # The plaintext only lives here: it is hashed at once and never stored, logged or passed to another process
     password_hash = hash_password(typer.prompt("Password", hide_input=True, confirmation_prompt=True))
-    hostname = typer.prompt("Hostname", default=host, value_proc=_check_hostname)
+    hostname = typer.prompt("Hostname", default=host, value_proc=_check_with(TypeAdapter(Hostname)))
     disk = _ask_disk(console)
     time_region = typer.prompt(
         "Timezone",
