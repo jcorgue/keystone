@@ -580,7 +580,7 @@ class Plan:
         plan["lvm_enabled"] = self._is_lvm
         plan["machine_file"] = {"path": str(MACHINE_FILE), "content": self._machine.render()}
 
-        # Store `--clone-from` value to clone to a working copy of the repo into the target system directory
+        # Clone the local repo as the user's working copy, where `machine.yml` points (`--clone-to` or the default)
         if self._clone_from is not None:
             plan["working_copy"] = {
                 "source": str(self._clone_from),
