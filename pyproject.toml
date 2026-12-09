@@ -47,7 +47,9 @@ pyright = "1.1.414"
 
 [tool.pytest.ini_options]
 minversion = "8.0"
-addopts = "-ra -q --tb=short --strict-markers --cov=keystone --cov-branch --cov-report=term-missing --cov-fail-under=90 --import-mode=importlib"
+# `-m "not integration"` keeps the VM tests out of every default run; `pytest -m integration` overrides it
+addopts = "-ra -q --tb=short --strict-markers -m \"not integration\" --cov=keystone --cov-branch --cov-report=term-missing --cov-fail-under=90 --import-mode=importlib"
+markers = ["integration: boots the installer ISO in a QEMU VM (slow, needs KVM)"]
 testpaths = ["tests"]
 pythonpath = "."
 python_files = "test_*.py"
