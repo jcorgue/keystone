@@ -5,8 +5,6 @@ Each firmware gets one install, shared by every check of the module, so a failur
 without reinstalling for each one.
 """
 
-import json
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -15,26 +13,28 @@ import yaml
 
 from tests.integration.conftest import VmFactory
 from tests.integration.sandbox import (
+    GIB,
     HOST,
     KEYMAP,
     LIVE_REPO,
-    PASSWORD,
     TIMEZONE,
     USER,
     Firmware,
     Sandbox,
+    assert_system_running,
+    boot_installed,
     bootstrap,
+    changed_tasks,
     commit,
+    device_chain,
+    device_size,
     enable_ssh,
     init_repo,
     install,
+    mount_source,
 )
 
 pytestmark = pytest.mark.integration
-
-_GIB = 1024**3
-
-_RECAP_LINE = re.compile(r"^(?P<host>\S+)\s*:\s*ok=\d+\s+changed=(?P<changed>\d+)", re.MULTILINE)
 
 # ----------------------
 # Fixtures
@@ -79,9 +79,7 @@ def installed(request, make_vm: VmFactory) -> Iterator[Installed]:
             assert result.returncode == 0, result.stdout + result.stderr
             second_run = result.stdout
 
-        vm.shutdown()
-        vm.sudo_password = PASSWORD
-        vm.start("disk", firmware, user=USER)
+        boot_installed(vm, firmware)
         yield Installed(vm, firmware, sha, second_run)
 
 
@@ -98,9 +96,8 @@ def test_second_install_changes_nothing(installed: Installed):
     """
     if installed.second_run is None:
         pytest.skip("checked on the UEFI install only")
-    recap = installed.second_run.rpartition("PLAY RECAP")[2]
-    changed = {m["host"]: int(m["changed"]) for m in _RECAP_LINE.finditer(recap)}
-    assert changed, f"no PLAY RECAP in the output:\n{installed.second_run}"
+    changed = changed_tasks(installed.second_run)
+
     assert all(count == 0 for count in changed.values()), changed
 
 
@@ -115,9 +112,7 @@ def test_system_is_running(installed: Installed):
 
     On failure, the message lists the failed units.
     """
-    state = installed.vm.ssh("systemctl is-system-running --wait").stdout.strip()
-
-    assert state == "running", installed.vm.run("systemctl --failed --no-legend")
+    assert_system_running(installed.vm)
 
 
 def test_boots_with_the_install_firmware(installed: Installed):
@@ -209,26 +204,17 @@ def test_ssh_refuses_passwords(installed: Installed):
 # ----------------------
 
 
-def _size(vm: Sandbox, device: str) -> int:
-    return int(vm.run(f"lsblk --bytes --nodeps --noheadings --output SIZE {device}"))
-
-
 def test_lvm_layout(installed: Installed):
     """
     Test that the template's LVM layout is mounted as configured: `/` and `/home` on logical volumes of `vg0`, root
     sized 40 GiB exactly, and `/boot` on a plain partition of the disk.
     """
     vm = installed.vm
-    mounts = json.loads(vm.run("findmnt --json --real --output TARGET,SOURCE,FSTYPE"))["filesystems"]
-    sources = {}
-    for mount in mounts:
-        sources[mount["target"]] = mount["source"]
-        sources.update({child["target"]: child["source"] for child in mount.get("children", [])})
 
-    assert sources["/"] == "/dev/mapper/vg0-lv_root"
-    assert sources["/home"] == "/dev/mapper/vg0-lv_home"
-    assert _size(vm, "/dev/mapper/vg0-lv_root") == 40 * _GIB
-    assert sources["/boot"].startswith("/dev/vda")
+    assert mount_source(vm, "/") == "/dev/mapper/vg0-lv_root"
+    assert mount_source(vm, "/home") == "/dev/mapper/vg0-lv_home"
+    assert device_size(vm, "/dev/mapper/vg0-lv_root") == 40 * GIB
+    assert device_chain(vm, mount_source(vm, "/boot"), "TYPE") == ["part", "disk"]
 
 
 def test_swap_is_active(installed: Installed):
@@ -239,7 +225,7 @@ def test_swap_is_active(installed: Installed):
     """
     devices = installed.vm.run("swapon --show=NAME --noheadings").split()
 
-    assert [_size(installed.vm, device) for device in devices] == [8 * _GIB]
+    assert [device_size(installed.vm, device) for device in devices] == [8 * GIB]
 
 
 # ----------------------

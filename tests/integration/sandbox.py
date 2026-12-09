@@ -6,6 +6,7 @@ Each `Sandbox` has its own directory and SSH port, so several can run at once; t
 
 import contextlib
 import os
+import re
 import shlex
 import socket
 import subprocess
@@ -49,6 +50,20 @@ _MONITOR_PROMPT = b"(qemu) "
 
 _QCODES = {"\n": "ret"}
 """QEMU key names of the characters that aren't their own name (`sendkey a` types `a`)."""
+
+GIB = 1024**3
+
+_UNLOCK_TIMEOUT = 300
+_RETYPE_INTERVAL = 10
+
+_GRUB_STARTED = re.compile(r'starting Boot[0-9A-F]{4} "GRUB"')
+"""What the UEFI firmware logs on the serial console as it hands over to GRUB, which logs nothing there itself."""
+
+_GRUB_MENU_MARGIN = 20
+"""Seconds to let GRUB's menu time out (5 s, Arch's default) before typing: in the menu, letters are commands (`e`
+edits the entry, which stops the boot for good)."""
+
+_RECAP_LINE = re.compile(r"^(?P<host>\S+)\s*:\s*ok=\d+\s+changed=(?P<changed>\d+)", re.MULTILINE)
 
 
 class Firmware(StrEnum):
@@ -368,3 +383,95 @@ def install(vm: Sandbox, env: dict[str, str] | None = None) -> subprocess.Comple
     with vm.install_log.open("a") as log:
         log.write(f"{result.stdout}{result.stderr}\n")
     return result
+
+
+def boot_installed(vm: Sandbox, firmware: Firmware, encrypted: bool = False) -> None:
+    """
+    Power off whatever the VM runs (the live ISO or the installed system), boot the installed disk and wait until
+    its user can log in over SSH. With `encrypted`, type the LUKS passphrase at the boot prompt first.
+    """
+    vm.shutdown()
+    vm.sudo_password = PASSWORD
+    vm.start("disk", firmware, user=USER, wait=not encrypted)
+    if encrypted:
+        _unlock(vm)
+
+
+def _unlock(vm: Sandbox) -> None:
+    """
+    Type the passphrase at the boot prompt until SSH answers.
+
+    Nothing is typed until GRUB's menu has timed out, since letters are commands there. QEMU empties the serial log
+    on every start, so the line waited for is this boot's. The prompt itself has no output to wait for, so the
+    passphrase is typed again until the system is up; extra keys land in the console login, harmlessly.
+    """
+    deadline = time.monotonic() + _UNLOCK_TIMEOUT
+    while not _GRUB_STARTED.search(vm.serial_log.read_text(errors="replace")):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"The firmware didn't start GRUB within {_UNLOCK_TIMEOUT}s")
+        time.sleep(1)
+    time.sleep(_GRUB_MENU_MARGIN)
+
+    while True:
+        vm.type_text(f"{LUKS_PASSPHRASE}\n")
+        try:
+            if vm.ssh("true", timeout=_RETYPE_INTERVAL).returncode == 0:
+                return
+        except subprocess.TimeoutExpired:
+            pass
+        if time.monotonic() > deadline:
+            raise AssertionError(f"SSH didn't answer within {_UNLOCK_TIMEOUT}s of typing the passphrase")
+        time.sleep(_RETYPE_INTERVAL)
+
+
+# ----------------------
+# Checks
+# ----------------------
+
+
+def assert_system_running(vm: Sandbox) -> None:
+    """
+    Fail, listing the failed units, unless systemd has started every unit and none failed.
+    """
+    state = vm.ssh("systemctl is-system-running --wait").stdout.strip()
+    if state != "running":
+        raise AssertionError(f"The system is {state!r}. Failed units:\n{vm.run('systemctl --failed --no-legend')}")
+
+
+def changed_tasks(install_output: str) -> dict[str, int]:
+    """
+    Return how many tasks each host changed, read from the last PLAY RECAP of `keystone install`'s output.
+
+    Raises:
+        AssertionError: If the output has no PLAY RECAP.
+    """
+    recap = install_output.rpartition("PLAY RECAP")[2]
+    changed = {m["host"]: int(m["changed"]) for m in _RECAP_LINE.finditer(recap)}
+    if not changed:
+        raise AssertionError(f"No PLAY RECAP in the output:\n{install_output}")
+    return changed
+
+
+def mount_source(vm: Sandbox, target: str) -> str:
+    """
+    Return the device mounted on `target`.
+    """
+    return vm.run(f"findmnt --noheadings --output SOURCE {target}").strip()
+
+
+def device_chain(vm: Sandbox, device: str, column: str) -> list[str]:
+    """
+    Return a column of `lsblk` (e.g. `TYPE`, `SIZE`) for `device` and everything under it, down to the disk: an LV,
+    then its LUKS container, then the partition, then the disk. Sizes are in bytes.
+
+    `--list` keeps that order: in tree mode, without the NAME column to draw the tree in, lsblk lists the disk before
+    the partition.
+    """
+    return vm.run(f"lsblk --inverse --list --bytes --noheadings --output {column} {device}").split()
+
+
+def device_size(vm: Sandbox, device: str) -> int:
+    """
+    Return the size of `device` in bytes.
+    """
+    return int(device_chain(vm, device, "SIZE")[0])
