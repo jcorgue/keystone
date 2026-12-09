@@ -135,8 +135,8 @@ of each logical change. Don't commit unless asked.
 
 ## Branches and PRs
 
-`main` is protected: it only changes through PRs whose `tests` workflow checks pass, and it keeps a linear
-history. Never commit on `main`; check the current branch before committing.
+`main` is protected: it only changes through PRs whose `lint-and-unit-tests` workflow checks pass, and it keeps a
+linear history. Never commit on `main`; check the current branch before committing.
 
 - Work on a branch per phase or change: `feat/p3-contract-split-and-repo-loading`, `fix/…`. Open the PR early
   (as a draft) so CI and the coverage comment run on every push.
