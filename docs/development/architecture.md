@@ -104,7 +104,9 @@ The documented repo format lives only in [keystone/templates/](../../keystone/te
   abbreviated. A fresh clone resolves `<ref>` first (tags, commits, the default branch), then `origin/<ref>` (the
   other branches); a tag wins over a branch with the same name, as in git. The clone lives in a temporary directory
   and is removed as soon as the specs are loaded: the `Plan` carries everything the run needs.
-- **URLs.** `https://` only, like `dotfiles_repo`: SSH would need keys on the ISO. A URL with credentials
+- **URLs.** `https://` only, like `dotfiles_repo`: SSH would need keys on the ISO. Any `<scheme>://` and git's
+  scp-like syntax (`git@github.com:me/config.git`) count as URLs, so they get this error instead of being read as
+  a path that doesn't exist. A URL with credentials
   (`https://user:token@…`) is rejected, because they would end up on git's command line and in logs, and the error
   never repeats it. git runs with `GIT_TERMINAL_PROMPT=0`, so a private repo fails instead of waiting for a
   password. Private repos are not supported yet (ADR-0008, Later).
