@@ -102,6 +102,9 @@ A change is done when:
 Conventional Commits:
 
 - Subject: imperative, capitalized, no trailing period, **≤ 50 characters including the type prefix**.
+- Optional scope after the type: the one area the commit touches, lowercase, e.g. a module (`plan`, `repo`,
+  `contract`), a role (`base_system`), or `adr`, `bootstrap`, `vscode`. Omit it when the change spans several
+  areas or is project-wide.
 - Blank line, then a body wrapped at **72 columns** explaining *what* and *why*, not *how*. Keep it short; omit
   it when the subject says everything.
 - Reference the issue in the body (`Closes #18`, `Refs #43`).
@@ -111,13 +114,14 @@ Conventional Commits:
 
 ```
 feat: Add install snapshot comparison to apply
-fix: Gate env var checks behind schema_only
-refactor: Make hostname task context-agnostic
-test: Cover LVM + LUKS partition plan
-docs: Record managed-only removal decision
+fix(contract): Gate env var checks behind schema_only
+refactor(base_system): Make hostname task portable
+test(plan): Cover LVM + LUKS partition plan
+docs(adr): Record managed-only removal decision
 ```
 
-Breaking changes get a `!`: `feat!: Split config into install and system`. Suggest a commit message at the end
+Breaking changes get a `!`, after the scope if there is one: `feat!: Split config into install and system`,
+`feat(contract)!: Rename disks.layout`. Suggest a commit message at the end
 of each logical change. Don't commit unless asked.
 
 ## Branches and PRs
