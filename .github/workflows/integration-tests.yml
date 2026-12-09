@@ -1,0 +1,135 @@
+name: integration-tests
+
+# Installs Arch Linux in QEMU VMs from the official ISO: slow and costly in Actions minutes, so it only runs on demand,
+# on PRs labelled `integration-tests`, and weekly to catch breakage from Arch itself (a rolling release).
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  schedule:
+    - cron: "0 4 * * 1"  # Mondays at 04:00 UTC
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR supersedes the running tests
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same as tests.yml
+  POETRY_VERSION: "2.4.1"
+  PYTHONUNBUFFERED: "1"
+  SANDBOX_ISO_DIR: ${{ github.workspace }}/.iso
+
+jobs:
+  iso:
+    name: Fetch the Arch ISO
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'integration-tests')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      name: ${{ steps.fetch.outputs.name }}
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # Any cached ISO: sandbox.sh only downloads when a newer one is out
+      - name: Restore the cached ISO
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.SANDBOX_ISO_DIR }}
+          key: arch-iso-
+          restore-keys: arch-iso-
+
+      - name: Fetch the latest ISO
+        id: fetch
+        run: echo "name=$(basename "$(./sandbox.sh fetch-iso)")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the ISO
+        if: steps.restore.outputs.cache-matched-key != format('arch-iso-{0}', steps.fetch.outputs.name)
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.SANDBOX_ISO_DIR }}
+          key: arch-iso-${{ steps.fetch.outputs.name }}
+
+  integration:
+    name: Integration (${{ matrix.scenario }})
+    needs: iso
+    runs-on: ubuntu-latest
+    # An install takes about 10 minutes on a 4-core host; leave room for a slower runner
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: errors
+            tests: tests/integration/test_errors.py
+          - scenario: uefi
+            tests: tests/integration/test_install.py -k uefi
+          - scenario: bios
+            tests: tests/integration/test_install.py -k bios
+          - scenario: encryption
+            tests: tests/integration/test_encryption.py
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # /dev/kvm exists on GitHub-hosted Linux runners, but only root can open it
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso
+
+      - name: Restore the ISO
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.SANDBOX_ISO_DIR }}
+          key: arch-iso-${{ needs.iso.outputs.name }}
+          fail-on-cache-miss: true
+
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+
+      - name: Set up Python 3.12
+        id: python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: poetry
+
+      - name: Install dependencies
+        run: |
+          poetry env use "${{ steps.python.outputs.python-path }}"
+          poetry install --no-interaction
+
+      # The VMs run keystone, not pytest's process: coverage would only measure the test code. Runner sizes differ
+      # between public and private repos, so the VM gets every core and two thirds of the memory.
+      - name: Run the integration tests
+        env:
+          KEYSTONE_IT_ARTIFACTS: ${{ runner.temp }}/artifacts
+        run: |
+          export SANDBOX_CORES="$(nproc)"
+          export SANDBOX_MEM="$(( $(free --mebi | awk '/^Mem:/ {print $2}') * 2 / 3 ))M"
+          poetry run pytest -m integration --no-cov -v ${{ matrix.tests }}
+
+      - name: Upload the diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/artifacts
+          if-no-files-found: ignore
+          retention-days: 7
