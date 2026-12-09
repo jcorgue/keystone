@@ -567,17 +567,20 @@ class Plan:
         """
         Builds the final dictionary to pass to ansible-runner.
         """
-        # Both specs keep the top-level sections of the former single config file, so the roles read the same vars
+        # Both config specs keep the top-level sections as it was a single config file
         plan = {
             **self._install.model_dump(exclude_none=True),
             **self._system.model_dump(exclude_none=True, exclude=_SECRET_SYSTEM_FIELDS),
         }
+
         plan["parted_unit"] = _PARTED_UNIT
         plan["system_root"] = _SYSTEM_ROOT
         plan["disk_sentinel_path"] = str(DISK_SENTINEL)
         plan["is_boot_efi"] = self._is_boot_efi
         plan["lvm_enabled"] = self._is_lvm
         plan["machine_file"] = {"path": str(MACHINE_FILE), "content": self._machine.render()}
+
+        # Store `--clone-from` value to clone to a working copy of the repo into the target system directory
         if self._clone_from is not None:
             plan["working_copy"] = {
                 "source": str(self._clone_from),
@@ -592,15 +595,17 @@ class Plan:
         plan["extra_base_packages"] = self._build_base_extra_packages()
         plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
 
+        # Swap-related vars
         swap_part = self._partition_plan_map.get("swap")
         plan["swap_device"] = swap_part["device"] if swap_part else None
 
+        # Desktop environment selection
         selected_de = self._system.packages.desktop_env
-
         if selected_de != DesktopEnvEnum.NONE:
             plan["de_packages"] = _DESKTOP_ENV_PACKAGES[selected_de]
             plan["dm_service"] = _DESKTOP_ENV_SERVICE[selected_de]
 
+        # Detect the Wi-Fi interface
         if self._system.network.wifi.enabled:
             plan["wifi_iface"] = wifi_interface()
 
