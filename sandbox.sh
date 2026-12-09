@@ -22,6 +22,8 @@ WAIT_TIMEOUT="${SANDBOX_WAIT_TIMEOUT:-300}"  # Seconds `start --wait` waits for 
 VDA="${SANDBOX_DIR}/arch.qcow2"
 PID_FILE="${SANDBOX_DIR}/qemu.pid"
 SERIAL_LOG="${SANDBOX_DIR}/serial.log"
+# QEMU's human monitor: integration tests take screenshots and type the LUKS passphrase through it
+MONITOR_SOCKET="${SANDBOX_DIR}/monitor.sock"
 SSH_KEY="${SANDBOX_DIR}/id_ed25519"
 SEED_DIR="${SANDBOX_DIR}/seed"
 SEED_ISO="${SANDBOX_DIR}/cidata.iso"
@@ -57,12 +59,14 @@ usage: $0 [start] [--from cd|disk] [--uefi|--bios] [--reset-disk] [--disk-size S
                   [--refresh-iso]
        $0 ssh [COMMAND...]
        $0 stop
+       $0 fetch-iso
        $0 --help
 
 Commands:
   start                  Boot the VM in the background (the default command).
   ssh [COMMAND...]       Log in to the VM, or run COMMAND in it, as \$SANDBOX_SSH_USER (default root).
   stop                   Power the VM off at once. For a clean shutdown: $0 ssh poweroff
+  fetch-iso              Download the latest ISO to \$SANDBOX_ISO_DIR unless it's already there, and print its path.
 
 Options of start:
   --from cd|disk         Boot from 'cd' (the ISO) or 'disk' (the qcow2 image). Default is disk.
@@ -305,6 +309,7 @@ start() {
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:"${SSH_PORT}"-:22
     -device virtio-net-pci,netdev=net0
     -serial file:"${SERIAL_LOG}"
+    -monitor unix:"${MONITOR_SOCKET}",server=on,wait=off
     -daemonize
     -pidfile "${PID_FILE}"
   )
@@ -347,6 +352,12 @@ main() {
     stop)
       [[ $# -eq 1 ]] || die "stop takes no options."
       stop_vm
+      ;;
+    fetch-iso)
+      [[ $# -eq 1 ]] || die "fetch-iso takes no options."
+      require_commands curl sha256sum
+      fetch_iso >&2
+      cached_iso
       ;;
     start)
       shift
