@@ -138,9 +138,13 @@ intent, context, or non-obvious decisions that the code alone cannot express.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
 
-- **Subject**: `type: Summary`, in the imperative mood ("Add feature", not "Added feature"), capitalized, without a
-  trailing period and at most **50 characters** including the type prefix. Breaking changes add a `!`
-  (`feat!: ...`).
+- **Subject**: `type(scope): Summary`, in the imperative mood ("Add feature", not "Added feature"), capitalized,
+  without a trailing period and at most **50 characters** including the type and scope. Breaking changes add a `!`
+  before the colon (`feat!: ...`, `feat(contract)!: ...`).
+- **Scope** (optional): the one area the commit touches, in lowercase: a module (`plan`, `repo`, `contract`), an
+  Ansible role (`base_system`) or another part of the project (`adr`, `bootstrap`). Leave it out when the change
+  spans several areas or affects the whole project: `fix(repo): Resolve tags before branches`, but
+  `style: Apply new ruff rules`.
 - **Body** (optional): after a blank line, wrapped at 72 columns, explaining *what* changed and *why*. Reference the
   related issue (`Closes #18`, `Refs #43`).
 - **One kind of change per commit**: documentation that accompanies a code change goes in its own `docs:` commit.
