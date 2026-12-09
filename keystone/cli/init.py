@@ -59,6 +59,19 @@ def _check_with[T](adapter: TypeAdapter[T]) -> Callable[[T], T]:
     return _check
 
 
+def _check_exists(exists: Callable[[str], bool], what: str) -> Callable[[str], str]:
+    """
+    Return a prompt check that accepts only values this machine knows, e.g. an existing timezone.
+    """
+
+    def _check(value: str) -> str:
+        if not exists(value):
+            raise click.BadParameter(f"{what} '{value}' does not exist on this machine")
+        return value
+
+    return _check
+
+
 PathArgument = Annotated[Path, typer.Argument(help="Directory to create the repo in. Must not exist, or be empty.")]
 """Annotated alias used for the `[path]` argument."""
 
@@ -71,19 +84,6 @@ NewHostOption = Annotated[
     ),
 ]
 """Annotated alias used for the `--host` option of `init`: a name for a new host, checked like a hostname."""
-
-
-def _check_exists(exists: Callable[[str], bool], what: str) -> Callable[[str], str]:
-    """
-    Return a prompt check that accepts only values this machine knows, e.g. an existing timezone.
-    """
-
-    def _check(value: str) -> str:
-        if not exists(value):
-            raise click.BadParameter(f"{what} '{value}' does not exist on this machine")
-        return value
-
-    return _check
 
 
 def _require_free_path(path: Path) -> None:
