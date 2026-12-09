@@ -21,7 +21,6 @@ from keystone.exceptions import (
 )
 
 _ISSUES_URL = "https://github.com/jvicg/keystone/issues"
-
 REPO_DIR_NAME = "keystone-config"
 """Default directory name of a config repo: where `init` creates it, and where `install` clones a local one."""
 
