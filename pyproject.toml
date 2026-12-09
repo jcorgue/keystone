@@ -25,8 +25,8 @@ dependencies = [
 dynamic = ["classifiers"]
 
 [project.urls]
-Homepage = "https://github.com/jvicg/keystone"
-Repository = "https://github.com/jvicg/keystone"
+Homepage = "https://github.com/jcorgue/keystone"
+Repository = "https://github.com/jcorgue/keystone"
 
 [project.scripts]
 keystone = "keystone.cli.main:app"

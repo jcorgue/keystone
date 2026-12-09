@@ -21,7 +21,7 @@ SOURCE_DIR=""
 # For local development, point it at the checkout shared by sandbox.sh over 9p
 # to install the working tree instead of downloading:
 #   KEYSTONE_SOURCE=/media/keystone /media/keystone/bootstrap.sh
-KEYSTONE_SOURCE="${KEYSTONE_SOURCE:-https://github.com/jvicg/keystone/archive/refs/heads/main.tar.gz}"
+KEYSTONE_SOURCE="${KEYSTONE_SOURCE:-https://github.com/jcorgue/keystone/archive/refs/heads/main.tar.gz}"
 
 # Collections dependencies
 ANSIBLE_COLLECTIONS=(community.general community.crypto ansible.posix)

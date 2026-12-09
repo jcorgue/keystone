@@ -370,7 +370,7 @@ def test_handle_exceptions_unexpected_error(runner, raising_app):
     assert "Traceback" in result.stderr
     assert "RuntimeError: kaboom" in result.stderr
     assert "this is a keystone bug" in result.stderr
-    assert "https://github.com/jvicg/keystone/issues" in result.stderr
+    assert "https://github.com/jcorgue/keystone/issues" in result.stderr
 
 
 def test_handle_exceptions_never_shows_locals(runner):

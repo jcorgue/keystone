@@ -20,7 +20,7 @@ from keystone.exceptions import (
     KeystoneException,
 )
 
-_ISSUES_URL = "https://github.com/jvicg/keystone/issues"
+_ISSUES_URL = "https://github.com/jcorgue/keystone/issues"
 REPO_DIR_NAME = "keystone-config"
 """Default directory name of a config repo: where `init` creates it, and where `install` clones a local one."""
 
