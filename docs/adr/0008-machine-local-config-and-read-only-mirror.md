@@ -1,7 +1,6 @@
 # ADR-0008: Machine-local config in `/etc/keystone`; the local clone is a read-only mirror
 
-Date: 2026-12-06 (amended 2026-12-07 before implementation: local repos as a source, fixed mirror path, ADR-0009;
-amended 2026-12-08 before implementation: `install` doesn't seed the mirror)
+Date: 2026-12-06
 
 ## Status
 

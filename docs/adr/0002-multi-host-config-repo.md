@@ -1,7 +1,6 @@
 # ADR-0002: The config lives in a user-owned git repository, multi-host
 
-Date: 2026-12-05, updated 2026-12-06 (repo location and host selection moved to ADR-0008), 2026-12-08 (GitOps
-as the reason the repo must be git)
+Date: 2026-12-05
 
 ## Status
 
