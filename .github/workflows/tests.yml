@@ -56,6 +56,10 @@ jobs:
       - name: Check Python formatting (ruff format)
         run: poetry run ruff format --check --diff .
 
+      # Checks against the lowest supported Python (pythonVersion in pyproject.toml), so one run covers the matrix
+      - name: Type check Python (pyright)
+        run: poetry run pyright
+
       - name: Lint Ansible content (ansible-lint)
         run: poetry run ansible-lint keystone/ansible
 
