@@ -13,8 +13,8 @@ import pytest
 from keystone import repo
 from keystone.contract import load_host_config
 from keystone.exceptions import InvalidRepo, InvalidYAMLConfigFile, RefNotFound
-from tests.conftest import ConfigOrigin
 from tests.fixtures import VALID_HOST
+from tests.unit.conftest import ConfigOrigin
 
 # ----------------------
 # Fixtures
