@@ -6,8 +6,8 @@ paths:
 
 # Python rules
 
-Lint and format config lives in `pyproject.toml` (`[tool.ruff]`). Code must pass `ruff check` and `ruff format`
-unchanged.
+Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[tool.pyright]`). Code must pass
+`ruff check` and `ruff format` unchanged, and `pyright` with no errors.
 
 ## Style
 
@@ -17,7 +17,8 @@ unchanged.
 - Catch specific exceptions only; no bare `except:` and no `except Exception` outside `cli/_shared.handle_exceptions`.
 - No side effects at import time: no `mkdir`, subprocess calls or network access at module level.
 - Never use `# type: ignore` to silence a real case. Narrow it (`isinstance`, explicit `None` check) and fail
-  legibly.
+  legibly. `cast` only states a type that holds at runtime but pyright can't infer (e.g. from an untyped library),
+  with a comment saying why.
 
 ## Structure
 
