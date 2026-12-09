@@ -8,7 +8,7 @@ keystone makes lives here.
 import os
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -90,7 +90,7 @@ def _resolve_ref(clone: Path, ref: str, source: str) -> str:
 
 
 @contextmanager
-def checkout(source: str, ref: str | None = None) -> Iterator[Path]:
+def checkout(source: str, ref: str | None = None) -> Generator[Path]:
     """
     Yield the directory to read the config repo from.
 
