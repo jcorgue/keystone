@@ -1,7 +1,8 @@
 name: integration-tests
 
-# Installs Arch Linux in QEMU VMs from the official ISO: slow and costly in Actions minutes, so it only runs on demand,
-# on PRs labelled `integration-tests`, and weekly to catch breakage from Arch itself (a rolling release).
+# Installs Arch Linux in QEMU VMs from the official ISO: slow and costly in Actions minutes, so it only runs on demand
+# and on PRs labelled `integration-tests`. The weekly schedule, which catches breakage from Arch itself (a rolling
+# release), stays off until the first release.
 on:
   workflow_dispatch:
   pull_request:
@@ -18,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Same as tests.yml
+  # Same as lint-and-unit-tests.yml
   POETRY_VERSION: "2.4.1"
   PYTHONUNBUFFERED: "1"
   SANDBOX_ISO_DIR: ${{ github.workspace }}/.iso
