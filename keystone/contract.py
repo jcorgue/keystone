@@ -181,7 +181,7 @@ cannot begin with a hyphen, and cannot be a reserved name (., .., snapshot, pvmo
 
 
 # ----------------------
-# Helper functions
+# Enum types
 # ----------------------
 
 
