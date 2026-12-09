@@ -193,7 +193,7 @@ class PartitionLayoutEnum(StrEnum):
 
 
 class ShellEnum(StrEnum):
-    """Shell elegible as default shell by user."""
+    """Shell eligible as default shell by user."""
 
     BASH = "bash"
     ZSH = "zsh"
@@ -201,7 +201,7 @@ class ShellEnum(StrEnum):
 
 
 class SSHPermitRootLoginEnum(StrEnum):
-    """Elegible options for `PermitRootLogin` sshd config keyword."""
+    """Eligible options for `PermitRootLogin` sshd config keyword."""
 
     YES = "yes"
     NO = "no"
@@ -209,7 +209,7 @@ class SSHPermitRootLoginEnum(StrEnum):
 
 
 class DesktopEnvEnum(StrEnum):
-    """Elegible desktop enviroments."""
+    """Eligible desktop environments."""
 
     GNOME = "gnome"
     KDE = "kde"
@@ -217,7 +217,7 @@ class DesktopEnvEnum(StrEnum):
 
 
 class DriversModeEnum(StrEnum):
-    """Elegible drivers installation mode."""
+    """Eligible drivers installation mode."""
 
     AUTO = "auto"
     MANUAL = "manual"

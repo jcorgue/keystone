@@ -81,7 +81,7 @@ select = [
   "PERF",  # perflint
   "RUF",   # ruff-specific
   "PTH",   # use pathlib over os.path
-  "ERA",   # detect comented code
+  "ERA",   # detect commented code
 ]
 
 [tool.ruff.lint.pydocstyle]
