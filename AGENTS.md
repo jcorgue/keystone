@@ -17,7 +17,7 @@ keystone is **one Python package**. The Ansible content in `keystone/ansible/` a
 Python code. Python decides *what* to do (validate, plan, diff); Ansible does it.
 
 **Status:** in transition from a one-shot installer to the install/apply model. Some code still reflects the old
-design (system roles that only run inside the ISO's chroot, no `apply` yet). Check the [GitHub Project](https://github.com/users/jvicg/projects/7) (issues grouped by
+design (system roles that only run inside the ISO's chroot, no `apply` yet). Check the [GitHub Project](https://github.com/users/jcorgue/projects/7) (issues grouped by
 milestone) before assuming a feature exists or building on legacy code.
 
 ## Where to look
@@ -26,7 +26,7 @@ milestone) before assuming a feature exists or building on legacy code.
   ansible-runner gotchas. Read the relevant section before changing that area.
 - `docs/adr/`: Architecture Decision Records (ADR-0001…). Don't contradict one silently; propose a new ADR that
   supersedes it.
-- [GitHub Project #7](https://github.com/users/jvicg/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release
+- [GitHub Project #7](https://github.com/users/jcorgue/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release
   goal. Reference the issue in commits (`Closes #N`) and move it to Done when it lands.
 - `.claude/rules/`: Python (`python.md`) and Ansible (`ansible.md`) rules. Claude Code loads them automatically
   for matching files; other agents must read the relevant one before editing.

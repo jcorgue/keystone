@@ -4,7 +4,7 @@ How keystone is built and why. Decisions referenced as `ADR-NNNN` are in [docs/a
 
 > The project is in transition from a one-shot installer to an `install` + `apply` model (ADR-0001).
 > Sections marked **(target)** describe where it is going, not what the code does today.
-> The [GitHub Project](https://github.com/users/jvicg/projects/7) tracks the gap.
+> The [GitHub Project](https://github.com/users/jcorgue/projects/7) tracks the gap.
 
 ---
 
@@ -198,7 +198,7 @@ Consequences for system roles:
 - Hardware detection (`probe.py`) runs on the machine being configured. On the ISO that's the same hardware as
   the target, so the result is valid for both.
 
-Today `base_system` still runs ISO-side with `system_root`-prefixed paths; moving it is tracked in [#35](https://github.com/jvicg/keystone/issues/35).
+Today `base_system` still runs ISO-side with `system_root`-prefixed paths; moving it is tracked in [#35](https://github.com/jcorgue/keystone/issues/35).
 
 ---
 
