@@ -218,9 +218,6 @@ success: keystone is installed. Available commands:
   keystone validate --host <host> [--ref <ref>] <repo>    Check a host's config without installing
   keystone install --host <host> [--ref <ref>] <repo>     Install a host from its committed config
 
-First install? Run 'keystone init': it asks a few questions and creates
-./keystone-config, ready for 'keystone install --host <host> ./keystone-config'.
-
 You can run any command with the --help flag for more information.
 
 EOF
