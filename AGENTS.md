@@ -32,6 +32,8 @@ milestone) before assuming a feature exists or building on legacy code.
   for matching files; other agents must read the relevant one before editing.
 - `.claude/hooks/ruff.sh`: Claude Code runs `ruff check --fix` and `ruff format` after every `.py` edit; unfixable
   lint errors are reported back so they get fixed in the same turn. Other agents run the ruff command below.
+- `.claude/hooks/pyright.sh`: Claude Code type checks the whole project after every `.py` edit under `keystone/`
+  or `tests/`; errors are reported back the same way. Other agents run `pyright` themselves.
 - `.claude/hooks/pytest.sh`: Claude Code runs the unit tests (without coverage) after every `.py` edit under
   `keystone/` or `tests/`; failures are reported back the same way. Other agents run `pytest` themselves.
 
