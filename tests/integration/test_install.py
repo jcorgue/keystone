@@ -91,6 +91,11 @@ def installed(request, make_vm: VmFactory) -> Iterator[Installed]:
 
 
 def test_second_install_changes_nothing(installed: Installed):
+    """
+    Test that running `keystone install` again on the same disk reports no changes: every task is idempotent.
+
+    Read from the last PLAY RECAP of the second run, where every host must show `changed=0`.
+    """
     if installed.second_run is None:
         pytest.skip("checked on the UEFI install only")
     recap = installed.second_run.rpartition("PLAY RECAP")[2]
@@ -105,12 +110,24 @@ def test_second_install_changes_nothing(installed: Installed):
 
 
 def test_system_is_running(installed: Installed):
+    """
+    Test that the installed system boots from its disk with every systemd unit started, none failed.
+
+    On failure, the message lists the failed units.
+    """
     state = installed.vm.ssh("systemctl is-system-running --wait").stdout.strip()
 
     assert state == "running", installed.vm.run("systemctl --failed --no-legend")
 
 
 def test_boots_with_the_install_firmware(installed: Installed):
+    """
+    Test that the system boots in the firmware mode it was installed from: UEFI installs boot in UEFI, BIOS installs
+    in legacy BIOS mode.
+
+    keystone picks the partition table and bootloader target from the live ISO's firmware, so a mismatch means the
+    detection or the bootloader install went wrong.
+    """
     efi = installed.vm.ssh("test -d /sys/firmware/efi").returncode == 0
 
     assert efi == (installed.firmware is Firmware.UEFI)
@@ -118,6 +135,9 @@ def test_boots_with_the_install_firmware(installed: Installed):
 
 # Named without the firmware: CI selects each install with `-k uefi` or `-k bios`
 def test_firmware_boot_entry(installed: Installed):
+    """
+    Test that a UEFI install registers a GRUB boot entry in the firmware's NVRAM, not only the fallback loader.
+    """
     if installed.firmware is not Firmware.UEFI:
         pytest.skip("UEFI only")
 
@@ -130,32 +150,57 @@ def test_firmware_boot_entry(installed: Installed):
 
 
 def test_hostname(installed: Installed):
+    """
+    Test that the hostname is the one `keystone init` was given (it defaults to the host name).
+    """
     assert installed.vm.run("cat /etc/hostname").strip() == HOST
 
 
 def test_user_is_in_wheel(installed: Installed):
+    """
+    Test that the user created from `keystone init`'s answers exists and belongs to `wheel`, the sudo group.
+    """
     assert "wheel" in installed.vm.run(f"id -nG {USER}").split()
 
 
 def test_password_unlocks_sudo(installed: Installed):
-    # The hash `init` generated, checked by sudo, through the sudoers rule for wheel
+    """
+    Test that the password typed in `keystone init` lets the user run commands as root with sudo.
+
+    This checks the hash `init` generated end to end: sudo verifies the password against it, and the sudoers rule
+    for `wheel` grants root.
+    """
     assert installed.vm.run("id -u", sudo=True).strip() == "0"
 
 
 def test_timezone(installed: Installed):
+    """
+    Test that the system's timezone, as systemd resolves it from `/etc/localtime`, is the one given to `init`.
+    """
     assert installed.vm.run("timedatectl show --property=Timezone --value").strip() == TIMEZONE
 
 
 def test_keymap(installed: Installed):
+    """
+    Test that the console keymap given to `init` is written to `/etc/vconsole.conf`.
+    """
     assert f"KEYMAP={KEYMAP}" in installed.vm.run("cat /etc/vconsole.conf").splitlines()
 
 
 def test_locale(installed: Installed):
+    """
+    Test that the system locale is the template's default, `en_US.UTF-8`.
+    """
     assert "LANG=en_US.UTF-8" in installed.vm.run("cat /etc/locale.conf").splitlines()
 
 
 def test_ssh_refuses_passwords(installed: Installed):
-    # The effective config; the case of its keywords varies between OpenSSH versions
+    """
+    Test that the SSH server keystone enabled only accepts keys: password authentication is off.
+
+    Read from the effective config (`sshd -T`), lowercased because the case of its keywords varies between OpenSSH
+    versions.
+    """
     assert "passwordauthentication no" in installed.vm.run("sshd -T", sudo=True).lower().splitlines()
 
 
@@ -169,6 +214,10 @@ def _size(vm: Sandbox, device: str) -> int:
 
 
 def test_lvm_layout(installed: Installed):
+    """
+    Test that the template's LVM layout is mounted as configured: `/` and `/home` on logical volumes of `vg0`, root
+    sized 40 GiB exactly, and `/boot` on a plain partition of the disk.
+    """
     vm = installed.vm
     mounts = json.loads(vm.run("findmnt --json --real --output TARGET,SOURCE,FSTYPE"))["filesystems"]
     sources = {}
@@ -183,7 +232,11 @@ def test_lvm_layout(installed: Installed):
 
 
 def test_swap_is_active(installed: Installed):
-    # The swap partition, not the swap space: its header takes a page
+    """
+    Test that exactly one swap device is in use at boot, and that it is the template's 8 GiB partition.
+
+    Compares the partition size, not the swap space: the swap header takes a page.
+    """
     devices = installed.vm.run("swapon --show=NAME --noheadings").split()
 
     assert [_size(installed.vm, device) for device in devices] == [8 * _GIB]
@@ -195,6 +248,10 @@ def test_swap_is_active(installed: Installed):
 
 
 def test_machine_file(installed: Installed):
+    """
+    Test that the install recorded the machine file `apply` reads: the user's working copy as the repo, the host
+    and the ref that was installed.
+    """
     machine = yaml.safe_load(installed.vm.run("cat /etc/keystone/machine.yml"))
 
     assert machine["repo"] == f"/home/{USER}/keystone-config"
@@ -203,6 +260,10 @@ def test_machine_file(installed: Installed):
 
 
 def test_working_copy(installed: Installed):
+    """
+    Test that the config repo was copied to the user's home: owned by the user, at the installed commit, and with
+    the live ISO's repo as `origin`.
+    """
     vm = installed.vm
     path = f"/home/{USER}/keystone-config"
 

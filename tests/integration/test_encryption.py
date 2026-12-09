@@ -100,12 +100,20 @@ def encrypted(make_vm: VmFactory) -> Iterator[Sandbox]:
 
 
 def test_system_is_running(encrypted: Sandbox):
+    """
+    Test that the encrypted system, once unlocked with the passphrase, boots with every systemd unit started.
+
+    On failure, the message lists the failed units.
+    """
     state = encrypted.ssh("systemctl is-system-running --wait").stdout.strip()
 
     assert state == "running", encrypted.run("systemctl --failed --no-legend")
 
 
 def test_root_is_on_luks(encrypted: Sandbox):
+    """
+    Test that `/` sits on a LUKS container: its device's chain down to the disk includes a `crypt` device.
+    """
     root = encrypted.run("findmnt --noheadings --output SOURCE /").strip()
 
     # The device and everything under it, up to the disk: LV, then the LUKS container, then the partition
@@ -113,6 +121,9 @@ def test_root_is_on_luks(encrypted: Sandbox):
 
 
 def test_home_is_on_luks(encrypted: Sandbox):
+    """
+    Test that `/home` sits on a LUKS container too: with LVM on LUKS, every logical volume is encrypted.
+    """
     home = encrypted.run("findmnt --noheadings --output SOURCE /home").strip()
 
     assert "crypt" in encrypted.run(f"lsblk --inverse --noheadings --output TYPE {home}").split()

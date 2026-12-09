@@ -58,6 +58,10 @@ def clean_repo(live: Sandbox) -> Iterator[Sandbox]:
 
 
 def test_init_refuses_a_non_empty_path(live: Sandbox):
+    """
+    Test that `keystone init` exits with `RepoPathNotEmpty`'s code when the target directory has files, before
+    asking any question.
+    """
     live.run("mkdir -p /root/not-empty && touch /root/not-empty/file")
 
     result = init_repo(live, "/root/not-empty")
@@ -68,6 +72,10 @@ def test_init_refuses_a_non_empty_path(live: Sandbox):
 
 
 def test_install_refuses_uncommitted_changes(clean_repo: Sandbox):
+    """
+    Test that `keystone install` refuses a repo with uncommitted changes: it exits with `UncommittedChanges`'s
+    code, names the edited file on stderr, and leaves the disk unpartitioned.
+    """
     live = clean_repo
     live.run(f"echo '# edited' >> {_INSTALL_FILE}")
 
@@ -80,6 +88,12 @@ def test_install_refuses_uncommitted_changes(clean_repo: Sandbox):
 
 
 def test_validate_reports_a_partition_larger_than_the_disk(clean_repo: Sandbox):
+    """
+    Test that `keystone validate` on the live system checks the config against the real disk: a 500 GiB root on the
+    64 GiB disk is a validation error that names the file to fix.
+
+    The schema alone accepts the size; only the live-system validation can catch it.
+    """
     live = clean_repo
     replace_in_file(live, _INSTALL_FILE, "root: 40 GiB", "root: 500 GiB")
 
