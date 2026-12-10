@@ -59,11 +59,12 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
 
         result = vm.install(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
+        # Make a second install to later test idempotency (test_second_install_changes_nothing)
         result = vm.install(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
 
         vm.boot_from_disk(Firmware.UEFI, scenario)
-        yield StandardInstall(vm, result.stdout)
+        yield StandardInstall(vm, second_run=result.stdout)
 
 
 # ----------------------
