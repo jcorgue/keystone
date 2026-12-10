@@ -129,15 +129,15 @@ def changed_tasks(install_output: str) -> dict[str, int]:
 @dataclass
 class Sandbox:
     """
-    One virtual machine, with everything it uses in `directory`.
-
-    `user` is who `ssh` logs in as: root on the live ISO, the installed system's user once it boots from disk.
+    One QEMU virtual machine, driven through `sandbox.sh` and QEMU's monitor, with everything it uses in `directory`.
     """
 
     _env: dict[str, str] = field(init=False, repr=False)
     directory: Path
+    """The directory where all vm files (disk, cidata, logs) will live."""
     ssh_port: int
     user: str = "root"
+    """Who `self.run()` logs in as: root on the live ISO, the installed system's user once it boots from disk."""
     sudo_password: str | None = None
     """Password `sudo` asks the installed system's user for; root on the ISO needs none."""
 
@@ -194,6 +194,10 @@ class Sandbox:
         """
         return (self.directory / "id_ed25519.pub").read_text().strip()
 
+    # ----------------------
+    # Execution
+    # ----------------------
+
     def _script(
         self, *args: str, timeout: int, stdin: str | None = None, check: bool = True
     ) -> subprocess.CompletedProcess[str]:
@@ -220,6 +224,36 @@ class Sandbox:
             )
 
         return result
+
+    def start(self, source: str, firmware: Firmware, user: str = "root", wait: bool = True) -> None:
+        """
+        Boot from the ISO (`cd`) or the installed disk (`disk`) and, with `wait`, wait until SSH answers as `user`.
+        """
+        self.user = user
+        self._script("start", "--from", source, f"--{firmware}", *(["--wait"] if wait else []), timeout=600)
+
+    def stop(self) -> None:
+        """
+        Kill the VM at once, like pulling the plug. Does nothing if it isn't running.
+        """
+        self._script("stop", timeout=60)
+
+    def graceful_stop(self) -> None:
+        """
+        Power off the system cleanly and wait for QEMU to exit.
+
+        Needed before booting an installed disk: `stop` loses what the guest hasn't written to its disk yet (ext4
+        delays writes), which leaves recently written files empty.
+        """
+        # The connection drops as the system goes down, so neither its exit code nor a timeout means anything
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.run("systemctl poweroff", sudo=True, check=False, timeout=30)
+        deadline = time.monotonic() + _SHUTDOWN_TIMEOUT
+        while self._qemu_running():
+            if time.monotonic() > deadline:
+                self.stop()
+                raise AssertionError(f"The VM didn't power off within {_SHUTDOWN_TIMEOUT}s")
+            time.sleep(1)
 
     def run(
         self,
@@ -253,35 +287,9 @@ class Sandbox:
 
         return self._script("ssh", command, timeout=timeout, stdin=stdin, check=check)
 
-    def start(self, source: str, firmware: Firmware, user: str = "root", wait: bool = True) -> None:
-        """
-        Boot from the ISO (`cd`) or the installed disk (`disk`) and, with `wait`, wait until SSH answers as `user`.
-        """
-        self.user = user
-        self._script("start", "--from", source, f"--{firmware}", *(["--wait"] if wait else []), timeout=600)
-
-    def stop(self) -> None:
-        """
-        Kill the VM at once, like pulling the plug. Does nothing if it isn't running.
-        """
-        self._script("stop", timeout=60)
-
-    def graceful_stop(self) -> None:
-        """
-        Power off the system cleanly and wait for QEMU to exit.
-
-        Needed before booting an installed disk: `stop` loses what the guest hasn't written to its disk yet (ext4
-        delays writes), which leaves recently written files empty.
-        """
-        # The connection drops as the system goes down, so neither its exit code nor a timeout means anything
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            self.run("systemctl poweroff", sudo=True, check=False, timeout=30)
-        deadline = time.monotonic() + _SHUTDOWN_TIMEOUT
-        while self._qemu_running():
-            if time.monotonic() > deadline:
-                self.stop()
-                raise AssertionError(f"The VM didn't power off within {_SHUTDOWN_TIMEOUT}s")
-            time.sleep(1)
+    # ----------------------
+    # QEMU monitor
+    # ----------------------
 
     def _qemu_running(self) -> bool:
         """
@@ -324,6 +332,10 @@ class Sandbox:
                 raise ValueError(f"Can't type {char!r} with sendkey")
             self._monitor(f"sendkey {_QCODES.get(char, char)}")
 
+    # ----------------------
+    # Diagnostics
+    # ----------------------
+
     def collect_diagnostics(self, destination: Path) -> None:
         """
         Save what helps find out why a test failed: the serial log, the install output, a screenshot and, if SSH
@@ -331,15 +343,18 @@ class Sandbox:
         others.
         """
         destination.mkdir(parents=True, exist_ok=True)
+        # Copy machine logs into artifact directory (`destination`)
         for log in (self.serial_log, self.install_log):
             if log.exists():
                 (destination / log.name).write_bytes(log.read_bytes())
+        # Dump the screen image or an error if could not be dumped
         try:
             self._screendump(destination / "screen.png")
         except OSError as e:
             (destination / "screen.error").write_text(f"{e}\n")
-        # Without the user's password (e.g. a failure before it was known), the journal shows only the user's part
+        # Run journal as sudo only if sudo password is passed or if user is root
         sudo = self.user == "root" or self.sudo_password is not None
+        # Dump journal.log and failed-units.log in their corresponding artifacts file
         for name, command in (("journal.log", "journalctl -b --no-pager"), ("failed-units.log", "systemctl --failed")):
             try:
                 result = self.run(command, sudo=sudo, check=False, timeout=60)
@@ -351,9 +366,14 @@ class Sandbox:
 
 class KeystoneVM(Sandbox):
     """
-    Virtual Machine that knows about Keystone. It exposes multiple methods to be used
-    in the subsequent integration tests.
+    A `Sandbox` that runs keystone: the actions an integration test takes in it (install keystone, generate, edit and
+    install the config repo, boot the installed disk) and the checks it makes on the result (`assert_system_running`,
+    `device_chain`…).
     """
+
+    # ----------------------
+    # Actions
+    # ----------------------
 
     def bootstrap(self) -> None:
         """
