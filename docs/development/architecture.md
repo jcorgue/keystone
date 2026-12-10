@@ -339,7 +339,7 @@ ISO, then checks on the installed system booted from its disk. They carry the `i
 default `pytest` run deselects (`addopts` in `pyproject.toml`), so neither the unit tests nor the pre-commit hooks
 boot a VM. How to run them: `CONTRIBUTING.md` § Testing in a VM.
 
-- **One VM per scenario, many checks.** A module-scoped fixture installs once (per firmware in `test_install.py`)
+- **One VM per scenario, many checks.** A module-scoped fixture installs once (per firmware in `test_lvm_layout.py`)
   and each check is its own test, so a failure names what broke without reinstalling for every check.
 - **`sandbox.sh` is the only way to the VM.** `tests/integration/sandbox.py` wraps it in a keystone-agnostic
   `Sandbox`, which `KeystoneSandbox` extends with the scenario steps and checks. Each VM gets its own `SANDBOX_DIR`
