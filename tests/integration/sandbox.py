@@ -119,6 +119,38 @@ def changed_tasks(install_output: str) -> dict[str, int]:
 
 
 # ----------------------
+# Scenario
+# ----------------------
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """
+    What a test configures in the system it installs: the answers it gives `keystone init`, and its encryption.
+
+    The tests pass these values to the VM's steps and check the installed system against them. Timezone and keymap
+    aren't keystone's defaults, so the checks can tell they were applied.
+    """
+
+    host: str = "vm"
+    """Name of the host in the config repo (`keystone init --host`)."""
+    hostname: str = ""
+    """Answer to `init`'s hostname question: empty takes the default, the host name."""
+    user: str = "alice"
+    """The user `init` creates, who logs in to the installed system."""
+    password: str = "keystone-test"
+    """The user's password, which `sudo` asks for: a throwaway VM's, not a secret."""
+    timezone: str = "Europe/Madrid"
+    keymap: str = "es"
+    encrypted: bool = False
+    """Whether `prepare` turns LUKS encryption on: `install` then exports `luks_passphrase` and `boot_from_disk` types
+    it."""
+    luks_passphrase: str = "keystoneluks2026"
+    """Typed at boot with sendkey, which sends keys, not characters: the initramfs maps them with `keymap`, so it only
+    uses keys that are the same in `us` and `es` (lowercase letters and digits)."""
+
+
+# ----------------------
 # VM driver
 # ----------------------
 
@@ -401,23 +433,21 @@ class KeystoneSandbox(Sandbox):
         """
         self.run(f"{_LIVE_SOURCE}/bootstrap.sh")
 
-    def init_repo(
-        self,
-        *,
-        host: str,
-        hostname: str,
-        user: str,
-        password: str,
-        timezone: str,
-        keymap: str,
-        path: str = LIVE_REPO,
-    ) -> subprocess.CompletedProcess[str]:
+    def init_repo(self, scenario: Scenario, path: str = LIVE_REPO) -> subprocess.CompletedProcess[str]:
         """
-        Run `keystone init --host <host>` in the live system, answering its prompts with these values, and return its
-        result. An empty `hostname` takes `init`'s default, the host name.
+        Run `keystone init --host <scenario.host>` in the live system, answering its prompts with `scenario`'s values,
+        and return its result.
         """
-        answers = [user, password, password, hostname, _DISK_NUMBER, timezone, keymap]
-        return self.run(f"keystone init --host {host} {path}", stdin="\n".join(answers) + "\n", check=False)
+        answers = [
+            scenario.user,
+            scenario.password,
+            scenario.password,
+            scenario.hostname,
+            _DISK_NUMBER,
+            scenario.timezone,
+            scenario.keymap,
+        ]
+        return self.run(f"keystone init --host {scenario.host} {path}", stdin="\n".join(answers) + "\n", check=False)
 
     def commit(self, message: str, repo: str = LIVE_REPO) -> str:
         """
@@ -447,37 +477,53 @@ class KeystoneSandbox(Sandbox):
         self.replace_in_file(system_file, "  ssh:\n    enabled: false", "  ssh:\n    enabled: true")
         self.replace_in_file(system_file, "    ssh_key: null", f'    ssh_key: "{self._public_key}"')
 
-    def install(self, host: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    def install(self, scenario: Scenario) -> subprocess.CompletedProcess[str]:
         """
-        Run `keystone install --host <host>` on the generated repo without confirmation and return its result.
+        Run `keystone install --host <scenario.host>` on the generated repo without confirmation and return its result.
 
-        `env` values (e.g. a LUKS passphrase) are sent on stdin and exported by the remote shell, never put on a command
-        line.
+        When `scenario` is encrypted, its LUKS passphrase is sent on stdin and exported by the remote shell, never put
+        on a command line.
         """
-        names = list(env or {})
+        env = {"KEYSTONE_LUKS_PASSPHRASE": scenario.luks_passphrase} if scenario.encrypted else {}
         # SSH doesn't forward the environment, and a value on the command line would show in `ps` and in `run`'s error
         # message: send the values on stdin and let the remote shell read and export them
-        reads = "".join(f"IFS= read -r {name} && export {name} && " for name in names)
-        values = "".join(f"{(env or {})[name]}\n" for name in names)
-        result = self.run(f"{reads}keystone install --host {host} --no-confirm {LIVE_REPO}", stdin=values, check=False)
+        reads = "".join(f"IFS= read -r {name} && export {name} && " for name in env)
+        values = "".join(f"{value}\n" for value in env.values())
+        result = self.run(
+            f"{reads}keystone install --host {scenario.host} --no-confirm {LIVE_REPO}", stdin=values, check=False
+        )
         with self._install_log.open("a") as log:
             log.write(f"{result.stdout}{result.stderr}\n")
         return result
 
-    def boot_installed(
-        self, firmware: Firmware, *, user: str, password: str, luks_passphrase: str | None = None
-    ) -> None:
+    def boot_from_disk(self, firmware: Firmware, scenario: Scenario) -> None:
         """
         Power off whatever the VM runs (the live ISO or the installed system), boot the installed disk and wait until
-        `user` can log in over SSH. From then on, `run` logs in as `user`, and `sudo` reads `password`.
+        `scenario.user` can log in over SSH. From then on, `run` logs in as that user, and `sudo` reads
+        `scenario.password`.
 
-        With `luks_passphrase`, the root is encrypted: type it at the boot prompt first.
+        When `scenario` is encrypted, type its LUKS passphrase at the boot prompt first.
         """
         self.graceful_stop()
-        self.sudo_password = password
-        self.start("disk", firmware, user=user, wait=luks_passphrase is None)
-        if luks_passphrase is not None:
-            self._unlock(luks_passphrase)
+        self.sudo_password = scenario.password
+        self.start("disk", firmware, user=scenario.user, wait=not scenario.encrypted)
+        if scenario.encrypted:
+            self._unlock(scenario.luks_passphrase)
+
+    def prepare(self, scenario: Scenario, firmware: Firmware) -> None:
+        """
+        Boot the live ISO, install keystone and generate the config repo for `scenario`, with SSH enabled for the VM's
+        key and, when `scenario` is encrypted, LUKS encryption is on.
+        """
+        self.start("cd", firmware)
+        self.bootstrap()
+        result = self.init_repo(scenario)
+        assert result.returncode == 0, result.stdout + result.stderr
+        self.enable_ssh(scenario.host)
+        if scenario.encrypted:
+            install_file = f"{LIVE_REPO}/hosts/{scenario.host}/install.yml"
+            # The only `enabled` key in install.yml correspond with encryption
+            self.replace_in_file(install_file, "    enabled: false", "    enabled: true")
 
     def _unlock(self, passphrase: str) -> None:
         """

@@ -11,8 +11,8 @@ from dataclasses import dataclass
 import pytest
 import yaml
 
-from tests.integration.conftest import Scenario, VmFactory
-from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneSandbox, changed_tasks
+from tests.integration.conftest import VmFactory
+from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneSandbox, Scenario, changed_tasks
 
 pytestmark = pytest.mark.integration
 
@@ -42,31 +42,20 @@ def installed(request, make_vm: VmFactory, scenario: Scenario) -> Iterator[Insta
     """
     firmware: Firmware = request.param
     with make_vm(f"install-{firmware}") as vm:
-        vm.start("cd", firmware)
-        vm.bootstrap()
-        result = vm.init_repo(
-            host=scenario.host,
-            hostname=scenario.hostname,
-            user=scenario.user,
-            password=scenario.password,
-            timezone=scenario.timezone,
-            keymap=scenario.keymap,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        vm.enable_ssh(scenario.host)
+        vm.prepare(scenario, firmware)
         sha = vm.commit("Enable SSH")
 
-        result = vm.install(scenario.host)
+        result = vm.install(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
 
         # Idempotency doesn't depend on the firmware: one run is enough
         second_run = None
         if firmware is Firmware.UEFI:
-            result = vm.install(scenario.host)
+            result = vm.install(scenario)
             assert result.returncode == 0, result.stdout + result.stderr
             second_run = result.stdout
 
-        vm.boot_installed(firmware, user=scenario.user, password=scenario.password)
+        vm.boot_from_disk(firmware, scenario)
         yield Installed(vm, firmware, sha, second_run)
 
 

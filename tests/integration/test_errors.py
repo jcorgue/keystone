@@ -9,8 +9,8 @@ from collections.abc import Iterator
 import pytest
 
 from keystone.exceptions import ERROR_VALIDATION_ERROR, RepoPathNotEmpty, UncommittedChanges
-from tests.integration.conftest import Scenario, VmFactory
-from tests.integration.sandbox import LIVE_REPO, Firmware, KeystoneSandbox
+from tests.integration.conftest import VmFactory
+from tests.integration.sandbox import LIVE_REPO, Firmware, KeystoneSandbox, Scenario
 
 pytestmark = pytest.mark.integration
 
@@ -27,14 +27,7 @@ def live(make_vm: VmFactory, scenario: Scenario) -> Iterator[KeystoneSandbox]:
     with make_vm("errors") as vm:
         vm.start("cd", Firmware.UEFI)
         vm.bootstrap()
-        result = vm.init_repo(
-            host=scenario.host,
-            hostname=scenario.hostname,
-            user=scenario.user,
-            password=scenario.password,
-            timezone=scenario.timezone,
-            keymap=scenario.keymap,
-        )
+        result = vm.init_repo(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
         yield vm
 
@@ -68,15 +61,7 @@ def test_init_refuses_a_non_empty_path(live: KeystoneSandbox, scenario: Scenario
     """
     live.run("mkdir -p /root/not-empty && touch /root/not-empty/file")
 
-    result = live.init_repo(
-        host=scenario.host,
-        hostname=scenario.hostname,
-        user=scenario.user,
-        password=scenario.password,
-        timezone=scenario.timezone,
-        keymap=scenario.keymap,
-        path="/root/not-empty",
-    )
+    result = live.init_repo(scenario, path="/root/not-empty")
 
     assert result.returncode == RepoPathNotEmpty.exit_code
     # Refused before asking anything
@@ -91,7 +76,7 @@ def test_install_refuses_uncommitted_changes(clean_repo: KeystoneSandbox, scenar
     live = clean_repo
     live.run(f"echo '# edited' >> {LIVE_REPO}/{install_file}")
 
-    result = live.install(scenario.host)
+    result = live.install(scenario)
 
     assert result.returncode == UncommittedChanges.exit_code
     assert install_file in result.stderr

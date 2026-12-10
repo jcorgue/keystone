@@ -11,8 +11,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from tests.integration.conftest import Scenario, VmFactory
-from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneSandbox, changed_tasks
+from tests.integration.conftest import VmFactory
+from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneSandbox, Scenario, changed_tasks
 
 pytestmark = pytest.mark.integration
 
@@ -37,6 +37,14 @@ class StandardInstall:
 
 
 @pytest.fixture(scope="module")
+def scenario() -> Scenario:
+    """
+    The default configuration, encrypted.
+    """
+    return Scenario(encrypted=True)
+
+
+@pytest.fixture(scope="module")
 def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall]:
     """
     Install the standard layout with encryption and a 4 GiB `/var` twice in the same ISO session, then boot from
@@ -44,33 +52,17 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
     """
     install_file = f"{LIVE_REPO}/hosts/{scenario.host}/install.yml"
     with make_vm("standard") as vm:
-        vm.start("cd", Firmware.UEFI)
-        vm.bootstrap()
-        result = vm.init_repo(
-            host=scenario.host,
-            hostname=scenario.hostname,
-            user=scenario.user,
-            password=scenario.password,
-            timezone=scenario.timezone,
-            keymap=scenario.keymap,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        vm.enable_ssh(scenario.host)
+        vm.prepare(scenario, Firmware.UEFI)
         vm.replace_in_file(install_file, "layout: lvm", "layout: standard")
         vm.replace_in_file(install_file, "var: null", "var: 4 GiB")
-        # The only `enabled` key in install.yml
-        vm.replace_in_file(install_file, "    enabled: false", "    enabled: true")
         vm.commit("Use the standard layout, encrypted, with /var")
 
-        env = {"KEYSTONE_LUKS_PASSPHRASE": scenario.luks_passphrase}
-        result = vm.install(scenario.host, env=env)
+        result = vm.install(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
-        result = vm.install(scenario.host, env=env)
+        result = vm.install(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
 
-        vm.boot_installed(
-            Firmware.UEFI, user=scenario.user, password=scenario.password, luks_passphrase=scenario.luks_passphrase
-        )
+        vm.boot_from_disk(Firmware.UEFI, scenario)
         yield StandardInstall(vm, result.stdout)
 
 
@@ -183,9 +175,7 @@ def test_second_boot(standard: StandardInstall, scenario: Scenario):
     """
     vm = standard.vm
 
-    vm.boot_installed(
-        Firmware.UEFI, user=scenario.user, password=scenario.password, luks_passphrase=scenario.luks_passphrase
-    )
+    vm.boot_from_disk(Firmware.UEFI, scenario)
 
     vm.assert_system_running()
     assert {mount: vm.mount_source(mount) for mount in _ENCRYPTED_MOUNTS} == {
