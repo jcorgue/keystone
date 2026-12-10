@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from tests.integration.conftest import Scenario, VmFactory
-from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneVM, changed_tasks
+from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneSandbox, changed_tasks
 
 pytestmark = pytest.mark.integration
 
@@ -27,7 +27,7 @@ class Installed:
     An installed system, booted from its disk, and what the install left behind.
     """
 
-    vm: KeystoneVM
+    vm: KeystoneSandbox
     firmware: Firmware
     commit: str
     """SHA of the config repo commit that was installed."""

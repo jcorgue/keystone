@@ -372,7 +372,7 @@ class Sandbox:
             (destination / name).write_text(result.stdout + result.stderr)
 
 
-class KeystoneVM(Sandbox):
+class KeystoneSandbox(Sandbox):
     """
     A `Sandbox` that runs keystone: the actions an integration test takes in it (install keystone, generate, edit and
     install the config repo, boot the installed disk) and the checks it makes on the result (`assert_system_running`,
