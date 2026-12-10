@@ -151,7 +151,7 @@ def test_crypttab_unlocks_with_the_keyfile(standard: StandardInstall):
     """
     vm = standard.vm
     entries = {}
-    for line in vm.run("cat /etc/crypttab", sudo=True).splitlines():
+    for line in vm.run("cat /etc/crypttab", sudo=True).stdout.splitlines():
         fields = line.split()
         if fields and not fields[0].startswith("#"):
             entries[fields[0]] = fields[2]
@@ -164,7 +164,7 @@ def test_keyfile_is_readable_by_root_only(standard: StandardInstall):
     Test that the keyfile, which unlocks `/var` and `/home` without a passphrase, is owned by root and readable by
     no one else.
     """
-    assert standard.vm.run(f"stat --format='%U %a' {_KEYFILE}", sudo=True).strip() == "root 400"
+    assert standard.vm.run(f"stat --format='%U %a' {_KEYFILE}", sudo=True).stdout.strip() == "root 400"
 
 
 def test_swap_is_active(standard: StandardInstall):
@@ -173,7 +173,7 @@ def test_swap_is_active(standard: StandardInstall):
 
     Compares the partition size, not the swap space: the swap header takes a page.
     """
-    devices = standard.vm.run("swapon --show=NAME --noheadings").split()
+    devices = standard.vm.run("swapon --show=NAME --noheadings").stdout.split()
 
     assert [device_size(standard.vm, device) for device in devices] == [8 * GIB]
 
