@@ -81,6 +81,47 @@ class Firmware(StrEnum):
 
 
 # ----------------------
+# Helpers
+# ----------------------
+
+
+def _read_until_prompt(monitor: socket.socket) -> bytes:
+    """
+    Read monitor output up to the next prompt.
+    """
+    output = b""
+    while not output.endswith(_MONITOR_PROMPT):
+        chunk = monitor.recv(4096)
+        if not chunk:
+            raise ConnectionError("QEMU closed the monitor connection")
+        output += chunk
+    return output
+
+
+def free_port() -> int:
+    """
+    Return a TCP port nothing listens on, for a VM's SSH forward.
+    """
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def changed_tasks(install_output: str) -> dict[str, int]:
+    """
+    Return how many tasks each host changed, read from the last PLAY RECAP of `keystone install`'s output.
+
+    Raises:
+        AssertionError: If the output has no PLAY RECAP.
+    """
+    recap = install_output.rpartition("PLAY RECAP")[2]
+    changed = {m["host"]: int(m["changed"]) for m in _RECAP_LINE.finditer(recap)}
+    if not changed:
+        raise AssertionError(f"No PLAY RECAP in the output:\n{install_output}")
+    return changed
+
+
+# ----------------------
 # Sandbox
 # ----------------------
 
@@ -224,10 +265,14 @@ class Sandbox:
         """
         remote_command = command
         if sudo and self.user != "root":
+            # Raise error if sudo is invoked without a password
             if self.sudo_password is None:
                 raise AssertionError("sudo needs the user's password: set sudo_password")
+
             remote_command = f"sudo -S -p '' sh -c {shlex.quote(command)}"
+            # Pass sudo password via stdin along with other optional stdin params
             stdin = f"{self.sudo_password}\n{stdin or ''}"
+
         env = {**self._env, "SANDBOX_SSH_USER": self.user}
         result = subprocess.run(
             [str(SANDBOX_SCRIPT), "ssh", remote_command],
@@ -245,6 +290,7 @@ class Sandbox:
             )
         return result
 
+    # TODO: Make this method private, since it's not being used outside the class
     def monitor(self, command: str) -> str:
         """
         Run a QEMU monitor command and return its output.
@@ -256,6 +302,7 @@ class Sandbox:
             monitor.sendall(f"{command}\n".encode())
             return _read_until_prompt(monitor).decode(errors="replace")
 
+    # TODO: Make this method private, since it's not being used outside the class
     def screendump(self, path: Path) -> None:
         """
         Save what the VM's screen shows as a PNG.
@@ -301,190 +348,149 @@ class Sandbox:
             (destination / name).write_text(result.stdout + result.stderr)
 
 
-def _read_until_prompt(monitor: socket.socket) -> bytes:
-    """
-    Read monitor output up to the next prompt.
-    """
-    output = b""
-    while not output.endswith(_MONITOR_PROMPT):
-        chunk = monitor.recv(4096)
-        if not chunk:
-            raise ConnectionError("QEMU closed the monitor connection")
-        output += chunk
-    return output
-
-
-def free_port() -> int:
-    """
-    Return a TCP port nothing listens on, for a VM's SSH forward.
-    """
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 # ----------------------
 # Steps
 # ----------------------
 
 
-def bootstrap(vm: Sandbox) -> None:
+class KeystoneVM(Sandbox):
     """
-    Install keystone in the live system from this checkout.
+    Virtual Machine that knows about Keystone. It exposes multiple methods to be used
+    in the subsequent integration tests.
     """
-    vm.run(f"{LIVE_SOURCE}/bootstrap.sh")
 
+    def bootstrap(self) -> None:
+        """
+        Install keystone in the live system from this checkout.
+        """
+        self.run(f"{LIVE_SOURCE}/bootstrap.sh")
 
-def init_repo(vm: Sandbox, path: str = LIVE_REPO) -> subprocess.CompletedProcess[str]:
-    """
-    Run `keystone init` in the live system, answering its prompts, and return its result.
+    def init_repo(self, path: str = LIVE_REPO) -> subprocess.CompletedProcess[str]:
+        """
+        Run `keystone init` in the live system, answering its prompts, and return its result.
 
-    The hostname is left empty to take the default (the host name); timezone and keymap aren't the defaults, so the
-    checks can tell they were applied.
-    """
-    answers = [USER, PASSWORD, PASSWORD, HOST_EMPTY, DISK_NUMBER, TIMEZONE, KEYMAP]
-    return vm.run(f"keystone init --host {HOST} {path}", stdin="\n".join(answers) + "\n", check=False)
+        The hostname is left empty to take the default (the host name); timezone and keymap aren't the defaults, so the
+        checks can tell they were applied.
+        """
+        answers = [USER, PASSWORD, PASSWORD, HOST_EMPTY, DISK_NUMBER, TIMEZONE, KEYMAP]
+        return self.run(f"keystone init --host {HOST} {path}", stdin="\n".join(answers) + "\n", check=False)
 
+    def commit(self, message: str, repo: str = LIVE_REPO) -> str:
+        """
+        Commit every change in the config repo and return the new commit's SHA.
+        """
+        self.run(
+            f"git -C {repo} -c user.name={GIT_DEFAULT_USERNAME} -c user.email={GIT_DEFAULT_EMAIL} "
+            f"commit -qam {shlex.quote(message)}"
+        )
+        return self.run(f"git -C {repo} rev-parse HEAD").stdout.strip()
 
-def replace_in_file(vm: Sandbox, path: str, old: str, new: str) -> None:
-    """
-    Replace the one occurrence of `old` in a file of the VM, failing if there isn't exactly one.
-    """
-    content = vm.run(f"cat {shlex.quote(path)}").stdout
-    count = content.count(old)
-    if count != 1:
-        raise AssertionError(f"Expected one {old!r} in {path}, found {count}")
-    vm.run(f"cat > {shlex.quote(path)}", stdin=content.replace(old, new))
+    def replace_in_file(self, path: str, old: str, new: str) -> None:
+        """
+        Replace the one occurrence of `old` in a file of the VM, failing if there isn't exactly one.
+        """
+        content = self.run(f"cat {shlex.quote(path)}").stdout
+        count = content.count(old)
+        if count != 1:
+            raise AssertionError(f"Expected one {old!r} in {path}, found {count}")
+        self.run(f"cat > {shlex.quote(path)}", stdin=content.replace(old, new))
 
+    def enable_ssh(self) -> None:
+        """
+        Let the VM's key log in to the installed system as its user.
+        """
+        self.replace_in_file(
+            f"{LIVE_REPO}/hosts/{HOST}/system.yml",
+            "  ssh:\n    enabled: false",
+            "  ssh:\n    enabled: true",
+        )
+        self.replace_in_file(
+            f"{LIVE_REPO}/hosts/{HOST}/system.yml", "    ssh_key: null", f'    ssh_key: "{self.public_key}"'
+        )
 
-def commit(vm: Sandbox, message: str, repo: str = LIVE_REPO) -> str:
-    """
-    Commit every change in the config repo and return the new commit's SHA.
-    """
-    vm.run(
-        f"git -C {repo} -c user.name={GIT_DEFAULT_USERNAME} -c user.email={GIT_DEFAULT_EMAIL} "
-        f"commit -qam {shlex.quote(message)}"
-    )
-    return vm.run(f"git -C {repo} rev-parse HEAD").stdout.strip()
+    def install(self, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """
+        Run `keystone install` on the generated repo without confirmation and return its result.
 
+        `env` values (e.g. a LUKS passphrase) are sent on stdin and exported by the remote shell, never put on a command
+        line.
+        """
+        names = list(env or {})
+        reads = "".join(f"IFS= read -r {name} && export {name} && " for name in names)
+        values = "".join(f"{(env or {})[name]}\n" for name in names)
+        result = self.run(f"{reads}keystone install --host {HOST} --no-confirm {LIVE_REPO}", stdin=values, check=False)
+        with self.install_log.open("a") as log:
+            log.write(f"{result.stdout}{result.stderr}\n")
+        return result
 
-def enable_ssh(vm: Sandbox) -> None:
-    """
-    Let the VM's key log in to the installed system as its user.
-    """
-    replace_in_file(
-        vm,
-        f"{LIVE_REPO}/hosts/{HOST}/system.yml",
-        "  ssh:\n    enabled: false",
-        "  ssh:\n    enabled: true",
-    )
-    replace_in_file(vm, f"{LIVE_REPO}/hosts/{HOST}/system.yml", "    ssh_key: null", f'    ssh_key: "{vm.public_key}"')
+    def boot_installed(self, firmware: Firmware, encrypted: bool = False) -> None:
+        """
+        Power off whatever the VM runs (the live ISO or the installed system), boot the installed disk and wait until
+        its user can log in over SSH. With `encrypted`, type the LUKS passphrase at the boot prompt first.
+        """
+        self.graceful_stop()
+        self.sudo_password = PASSWORD
+        self.start("disk", firmware, user=USER, wait=not encrypted)
+        if encrypted:
+            self._unlock()
 
+    def _unlock(self) -> None:
+        """
+        Type the passphrase at the boot prompt until SSH answers.
 
-def install(vm: Sandbox, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    """
-    Run `keystone install` on the generated repo without confirmation and return its result.
+        Nothing is typed until GRUB's menu has timed out, since letters are commands there. QEMU empties the serial log
+        on every start, so the line waited for is this boot's. The prompt itself has no output to wait for, so the
+        passphrase is typed again until the system is up; extra keys land in the console login, harmlessly.
+        """
+        deadline = time.monotonic() + _UNLOCK_TIMEOUT
+        while not _GRUB_STARTED.search(self.serial_log.read_text(errors="replace")):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"The firmware didn't start GRUB within {_UNLOCK_TIMEOUT}s")
+            time.sleep(1)
+        time.sleep(_GRUB_MENU_MARGIN)
 
-    `env` values (e.g. a LUKS passphrase) are sent on stdin and exported by the remote shell, never put on a command
-    line.
-    """
-    names = list(env or {})
-    reads = "".join(f"IFS= read -r {name} && export {name} && " for name in names)
-    values = "".join(f"{(env or {})[name]}\n" for name in names)
-    result = vm.run(f"{reads}keystone install --host {HOST} --no-confirm {LIVE_REPO}", stdin=values, check=False)
-    with vm.install_log.open("a") as log:
-        log.write(f"{result.stdout}{result.stderr}\n")
-    return result
+        while True:
+            self.type_text(f"{LUKS_PASSPHRASE}\n")
+            try:
+                if self.run("true", check=False, timeout=_RETYPE_INTERVAL).returncode == 0:
+                    return
+            except subprocess.TimeoutExpired:
+                pass
+            if time.monotonic() > deadline:
+                raise AssertionError(f"SSH didn't answer within {_UNLOCK_TIMEOUT}s of typing the passphrase")
+            time.sleep(_RETYPE_INTERVAL)
 
+    # ----------------------
+    # Checks
+    # ----------------------
 
-def boot_installed(vm: Sandbox, firmware: Firmware, encrypted: bool = False) -> None:
-    """
-    Power off whatever the VM runs (the live ISO or the installed system), boot the installed disk and wait until
-    its user can log in over SSH. With `encrypted`, type the LUKS passphrase at the boot prompt first.
-    """
-    vm.graceful_stop()
-    vm.sudo_password = PASSWORD
-    vm.start("disk", firmware, user=USER, wait=not encrypted)
-    if encrypted:
-        _unlock(vm)
+    def assert_system_running(self) -> None:
+        """
+        Fail, listing the failed units, unless systemd has started every unit and none failed.
+        """
+        state = self.run("systemctl is-system-running --wait", check=False).stdout.strip()
+        if state != "running":
+            failed_units = self.run("systemctl --failed --no-legend").stdout
+            raise AssertionError(f"The system is {state!r}. Failed units:\n{failed_units}")
 
+    def mount_source(self, target: str) -> str:
+        """
+        Return the device mounted on `target`.
+        """
+        return self.run(f"findmnt --noheadings --output SOURCE {target}").stdout.strip()
 
-def _unlock(vm: Sandbox) -> None:
-    """
-    Type the passphrase at the boot prompt until SSH answers.
+    def device_chain(self, device: str, column: str) -> list[str]:
+        """
+        Return a column of `lsblk` (e.g. `TYPE`, `SIZE`) for `device` and everything under it, down to the disk: an LV,
+        then its LUKS container, then the partition, then the disk. Sizes are in bytes.
 
-    Nothing is typed until GRUB's menu has timed out, since letters are commands there. QEMU empties the serial log
-    on every start, so the line waited for is this boot's. The prompt itself has no output to wait for, so the
-    passphrase is typed again until the system is up; extra keys land in the console login, harmlessly.
-    """
-    deadline = time.monotonic() + _UNLOCK_TIMEOUT
-    while not _GRUB_STARTED.search(vm.serial_log.read_text(errors="replace")):
-        if time.monotonic() > deadline:
-            raise AssertionError(f"The firmware didn't start GRUB within {_UNLOCK_TIMEOUT}s")
-        time.sleep(1)
-    time.sleep(_GRUB_MENU_MARGIN)
+        `--list` keeps that order: in tree mode, without the NAME column to draw the tree in,
+        lsblk lists the disk before the partition.
+        """
+        return self.run(f"lsblk --inverse --list --bytes --noheadings --output {column} {device}").stdout.split()
 
-    while True:
-        vm.type_text(f"{LUKS_PASSPHRASE}\n")
-        try:
-            if vm.run("true", check=False, timeout=_RETYPE_INTERVAL).returncode == 0:
-                return
-        except subprocess.TimeoutExpired:
-            pass
-        if time.monotonic() > deadline:
-            raise AssertionError(f"SSH didn't answer within {_UNLOCK_TIMEOUT}s of typing the passphrase")
-        time.sleep(_RETYPE_INTERVAL)
-
-
-# ----------------------
-# Checks
-# ----------------------
-
-
-def assert_system_running(vm: Sandbox) -> None:
-    """
-    Fail, listing the failed units, unless systemd has started every unit and none failed.
-    """
-    state = vm.run("systemctl is-system-running --wait", check=False).stdout.strip()
-    if state != "running":
-        failed_units = vm.run("systemctl --failed --no-legend").stdout
-        raise AssertionError(f"The system is {state!r}. Failed units:\n{failed_units}")
-
-
-def changed_tasks(install_output: str) -> dict[str, int]:
-    """
-    Return how many tasks each host changed, read from the last PLAY RECAP of `keystone install`'s output.
-
-    Raises:
-        AssertionError: If the output has no PLAY RECAP.
-    """
-    recap = install_output.rpartition("PLAY RECAP")[2]
-    changed = {m["host"]: int(m["changed"]) for m in _RECAP_LINE.finditer(recap)}
-    if not changed:
-        raise AssertionError(f"No PLAY RECAP in the output:\n{install_output}")
-    return changed
-
-
-def mount_source(vm: Sandbox, target: str) -> str:
-    """
-    Return the device mounted on `target`.
-    """
-    return vm.run(f"findmnt --noheadings --output SOURCE {target}").stdout.strip()
-
-
-def device_chain(vm: Sandbox, device: str, column: str) -> list[str]:
-    """
-    Return a column of `lsblk` (e.g. `TYPE`, `SIZE`) for `device` and everything under it, down to the disk: an LV,
-    then its LUKS container, then the partition, then the disk. Sizes are in bytes.
-
-    `--list` keeps that order: in tree mode, without the NAME column to draw the tree in, lsblk lists the disk before
-    the partition.
-    """
-    return vm.run(f"lsblk --inverse --list --bytes --noheadings --output {column} {device}").stdout.split()
-
-
-def device_size(vm: Sandbox, device: str) -> int:
-    """
-    Return the size of `device` in bytes.
-    """
-    return int(device_chain(vm, device, "SIZE")[0])
+    def device_size(self, device: str) -> int:
+        """
+        Return the size of `device` in bytes.
+        """
+        return int(self.device_chain(device, "SIZE")[0])

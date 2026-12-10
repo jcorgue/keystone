@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.sandbox import REPO_ROOT, Sandbox, free_port
+from tests.integration.sandbox import REPO_ROOT, KeystoneVM, free_port
 
 # ----------------------
 # Requirements
@@ -56,7 +56,7 @@ def artifacts_dir(vms_dir) -> Path:
     return path
 
 
-type VmFactory = Callable[[str], AbstractContextManager[Sandbox]]
+type VmFactory = Callable[[str], AbstractContextManager[KeystoneVM]]
 
 
 @pytest.fixture(scope="session")
@@ -69,11 +69,12 @@ def make_vm(kvm_host, vms_dir, artifacts_dir, request) -> VmFactory:
     ./sandbox.sh`. Otherwise the disk is deleted to free the space.
     """
 
+    # TODO: Why `_make` returns an Iterator instead of a AbstactContextManager
     @contextmanager
-    def _make(name: str) -> Iterator[Sandbox]:
+    def _make(name: str) -> Iterator[KeystoneVM]:
         directory = vms_dir / name
         directory.mkdir()
-        vm = Sandbox(directory=directory, ssh_port=free_port())
+        vm = KeystoneVM(directory=directory, ssh_port=free_port())
         failed_before = request.session.testsfailed
         failed = True
         try:
