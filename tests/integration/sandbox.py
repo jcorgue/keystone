@@ -277,6 +277,24 @@ class Sandbox:
 
         return self._script("ssh", command, timeout=timeout, stdin=stdin, check=check)
 
+    def _wait_for_serial(self, pattern: re.Pattern[str], deadline: float) -> None:
+        """
+        Wait until the VM writes a line matching `pattern` to its serial console.
+
+        QEMU empties the serial log on every start, so only the current boot's output can match.
+
+        Args:
+            pattern: What to search the serial log for.
+            deadline: The `time.monotonic()` value after which to give up.
+
+        Raises:
+            AssertionError: If nothing matches `pattern` before `deadline`.
+        """
+        while not pattern.search(self.serial_log.read_text(errors="replace")):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"`{pattern.pattern}` didn't appear in the serial log in time")
+            time.sleep(1)
+
     # ----------------------
     # QEMU monitor
     # ----------------------
@@ -453,15 +471,12 @@ class KeystoneVM(Sandbox):
         """
         Type the passphrase at the boot prompt until SSH answers.
 
-        Nothing is typed until GRUB's menu has timed out, since letters are commands there. QEMU empties the serial log
-        on every start, so the line waited for is this boot's. The prompt itself has no output to wait for, so the
-        passphrase is typed again until the system is up; extra keys land in the console login, harmlessly.
+        Nothing is typed until GRUB's menu has timed out, since letters are commands there. The prompt itself has no
+        output to wait for, so the passphrase is typed again until the system is up; extra keys land in the console
+        login, harmlessly.
         """
         deadline = time.monotonic() + _UNLOCK_TIMEOUT
-        while not _GRUB_STARTED.search(self.serial_log.read_text(errors="replace")):
-            if time.monotonic() > deadline:
-                raise AssertionError(f"The firmware didn't start GRUB within {_UNLOCK_TIMEOUT}s")
-            time.sleep(1)
+        self._wait_for_serial(_GRUB_STARTED, deadline)
         time.sleep(_GRUB_MENU_MARGIN)
 
         while True:
