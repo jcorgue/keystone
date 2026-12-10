@@ -134,14 +134,17 @@ class Sandbox:
     `user` is who `ssh` logs in as: root on the live ISO, the installed system's user once it boots from disk.
     """
 
+    _env: dict[str, str] = field(init=False, repr=False)
     directory: Path
     ssh_port: int
     user: str = "root"
     sudo_password: str | None = None
     """Password `sudo` asks the installed system's user for; root on the ISO needs none."""
-    _env: dict[str, str] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
+        """
+        Append the vars to the environment so `sandbox.sh` can read them.
+        """
         self._env = {
             **os.environ,
             "SANDBOX_DIR": str(self.directory),
@@ -290,8 +293,7 @@ class Sandbox:
             )
         return result
 
-    # TODO: Make this method private, since it's not being used outside the class
-    def monitor(self, command: str) -> str:
+    def _monitor(self, command: str) -> str:
         """
         Run a QEMU monitor command and return its output.
         """
@@ -302,14 +304,13 @@ class Sandbox:
             monitor.sendall(f"{command}\n".encode())
             return _read_until_prompt(monitor).decode(errors="replace")
 
-    # TODO: Make this method private, since it's not being used outside the class
-    def screendump(self, path: Path) -> None:
+    def _screendump(self, path: Path) -> None:
         """
         Save what the VM's screen shows as a PNG.
         """
-        self.monitor(f"screendump {path} -f png")
+        self._monitor(f"screendump {path} -f png")
 
-    def type_text(self, text: str) -> None:
+    def _type_text(self, text: str) -> None:
         """
         Type `text` on the VM's keyboard, e.g. a passphrase at a boot prompt.
 
@@ -321,7 +322,7 @@ class Sandbox:
         for char in text:
             if not ((char.isascii() and char.islower()) or char.isdigit() or char in _QCODES):
                 raise ValueError(f"Can't type {char!r} with sendkey")
-            self.monitor(f"sendkey {_QCODES.get(char, char)}")
+            self._monitor(f"sendkey {_QCODES.get(char, char)}")
 
     def collect_diagnostics(self, destination: Path) -> None:
         """
@@ -334,7 +335,7 @@ class Sandbox:
             if log.exists():
                 (destination / log.name).write_bytes(log.read_bytes())
         try:
-            self.screendump(destination / "screen.png")
+            self._screendump(destination / "screen.png")
         except OSError as e:
             (destination / "screen.error").write_text(f"{e}\n")
         # Without the user's password (e.g. a failure before it was known), the journal shows only the user's part
@@ -346,11 +347,6 @@ class Sandbox:
                 (destination / name).write_text(f"{e}\n")
                 continue
             (destination / name).write_text(result.stdout + result.stderr)
-
-
-# ----------------------
-# Steps
-# ----------------------
 
 
 class KeystoneVM(Sandbox):
@@ -450,7 +446,7 @@ class KeystoneVM(Sandbox):
         time.sleep(_GRUB_MENU_MARGIN)
 
         while True:
-            self.type_text(f"{LUKS_PASSPHRASE}\n")
+            self._type_text(f"{LUKS_PASSPHRASE}\n")
             try:
                 if self.run("true", check=False, timeout=_RETYPE_INTERVAL).returncode == 0:
                     return
