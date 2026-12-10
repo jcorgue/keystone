@@ -174,7 +174,7 @@ class Sandbox:
         """
         self._script("stop", user=self.user, timeout=60)
 
-    def shutdown(self) -> None:
+    def graceful_stop(self) -> None:
         """
         Power off the system cleanly and wait for QEMU to exit.
 
@@ -402,7 +402,7 @@ def boot_installed(vm: Sandbox, firmware: Firmware, encrypted: bool = False) -> 
     Power off whatever the VM runs (the live ISO or the installed system), boot the installed disk and wait until
     its user can log in over SSH. With `encrypted`, type the LUKS passphrase at the boot prompt first.
     """
-    vm.shutdown()
+    vm.graceful_stop()
     vm.sudo_password = PASSWORD
     vm.start("disk", firmware, user=USER, wait=not encrypted)
     if encrypted:
