@@ -84,7 +84,7 @@ def test_install_refuses_uncommitted_changes(clean_repo: Sandbox):
     assert result.returncode == UncommittedChanges.exit_code
     assert f"hosts/{HOST}/install.yml" in result.stderr
     # The disk was never touched
-    assert live.run("lsblk --noheadings --output NAME /dev/vda").split() == ["vda"]
+    assert live.run("lsblk --noheadings --output NAME /dev/vda").stdout.split() == ["vda"]
 
 
 def test_validate_reports_a_partition_larger_than_the_disk(clean_repo: Sandbox):
@@ -97,7 +97,7 @@ def test_validate_reports_a_partition_larger_than_the_disk(clean_repo: Sandbox):
     live = clean_repo
     replace_in_file(live, _INSTALL_FILE, "root: 40 GiB", "root: 500 GiB")
 
-    result = live.ssh(f"keystone validate --host {HOST} {LIVE_REPO}")
+    result = live.run(f"keystone validate --host {HOST} {LIVE_REPO}", check=False)
 
     assert result.returncode == ERROR_VALIDATION_ERROR
     assert f"hosts/{HOST}/install.yml" in result.stderr

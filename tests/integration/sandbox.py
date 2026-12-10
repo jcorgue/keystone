@@ -178,7 +178,7 @@ class Sandbox:
         """
         # The connection drops as the system goes down, so neither its exit code nor a timeout means anything
         with contextlib.suppress(subprocess.TimeoutExpired):
-            self.ssh("systemctl poweroff", sudo=True, timeout=30)
+            self.run("systemctl poweroff", sudo=True, check=False, timeout=30)
         deadline = time.monotonic() + _SHUTDOWN_TIMEOUT
         while self._qemu_running():
             if time.monotonic() > deadline:
@@ -196,26 +196,36 @@ class Sandbox:
             return False
         return True
 
-    def ssh(
-        self, command: str, stdin: str | None = None, sudo: bool = False, timeout: int = COMMAND_TIMEOUT
+    def run(
+        self,
+        command: str,
+        stdin: str | None = None,
+        sudo: bool = False,
+        check: bool = True,
+        timeout: int = COMMAND_TIMEOUT,
     ) -> subprocess.CompletedProcess[str]:
         """
-        Run a shell command in the VM and return its result, whatever its exit code.
+        Run a shell command via SSH in the VM and return its result.
 
         Args:
             command: Shell command, run by the remote user's shell.
             stdin: Text sent to the command's standard input.
             sudo: Run it as root through `sudo`, which reads `sudo_password` before `stdin`.
+            check: Fail with the command's output if it exits non-zero.
             timeout: Seconds to wait for it.
+
+        Raises:
+            AssertionError: If `check` is set and the command exits non-zero.
         """
+        remote_command = command
         if sudo and self.user != "root":
             if self.sudo_password is None:
                 raise AssertionError("sudo needs the user's password: set sudo_password")
-            command = f"sudo -S -p '' sh -c {shlex.quote(command)}"
+            remote_command = f"sudo -S -p '' sh -c {shlex.quote(command)}"
             stdin = f"{self.sudo_password}\n{stdin or ''}"
         env = {**self._env, "SANDBOX_SSH_USER": self.user}
-        return subprocess.run(
-            [str(SANDBOX_SCRIPT), "ssh", command],
+        result = subprocess.run(
+            [str(SANDBOX_SCRIPT), "ssh", remote_command],
             env=env,
             input=stdin or "",
             capture_output=True,
@@ -223,18 +233,12 @@ class Sandbox:
             timeout=timeout,
             check=False,
         )
-
-    def run(self, command: str, stdin: str | None = None, sudo: bool = False, timeout: int = COMMAND_TIMEOUT) -> str:
-        """
-        Run a shell command in the VM and return its stdout, failing with its output if it fails.
-        """
-        result = self.ssh(command, stdin=stdin, sudo=sudo, timeout=timeout)
-        if result.returncode != 0:
+        if check and result.returncode != 0:
             raise AssertionError(
                 f"`{command}` failed ({result.returncode}):\n--- stdout ---\n{result.stdout}\n"
                 f"--- stderr ---\n{result.stderr}"
             )
-        return result.stdout
+        return result
 
     def monitor(self, command: str) -> str:
         """
@@ -285,7 +289,7 @@ class Sandbox:
         sudo = self.user == "root" or self.sudo_password is not None
         for name, command in (("journal.log", "journalctl -b --no-pager"), ("failed-units.log", "systemctl --failed")):
             try:
-                result = self.ssh(command, sudo=sudo, timeout=60)
+                result = self.run(command, sudo=sudo, check=False, timeout=60)
             except subprocess.TimeoutExpired as e:
                 (destination / name).write_text(f"{e}\n")
                 continue
@@ -334,14 +338,14 @@ def init_repo(vm: Sandbox, path: str = LIVE_REPO) -> subprocess.CompletedProcess
     checks can tell they were applied.
     """
     answers = [USER, PASSWORD, PASSWORD, "", "1", TIMEZONE, KEYMAP]
-    return vm.ssh(f"keystone init --host {HOST} {path}", stdin="\n".join(answers) + "\n")
+    return vm.run(f"keystone init --host {HOST} {path}", stdin="\n".join(answers) + "\n", check=False)
 
 
 def replace_in_file(vm: Sandbox, path: str, old: str, new: str) -> None:
     """
     Replace the one occurrence of `old` in a file of the VM, failing if there isn't exactly one.
     """
-    content = vm.run(f"cat {shlex.quote(path)}")
+    content = vm.run(f"cat {shlex.quote(path)}").stdout
     count = content.count(old)
     if count != 1:
         raise AssertionError(f"Expected one {old!r} in {path}, found {count}")
@@ -353,7 +357,7 @@ def commit(vm: Sandbox, message: str, repo: str = LIVE_REPO) -> str:
     Commit every change in the config repo and return the new commit's SHA.
     """
     vm.run(f"git -C {repo} -c user.name=test -c user.email=test@localhost commit -qam {shlex.quote(message)}")
-    return vm.run(f"git -C {repo} rev-parse HEAD").strip()
+    return vm.run(f"git -C {repo} rev-parse HEAD").stdout.strip()
 
 
 def enable_ssh(vm: Sandbox) -> None:
@@ -379,7 +383,7 @@ def install(vm: Sandbox, env: dict[str, str] | None = None) -> subprocess.Comple
     names = list(env or {})
     reads = "".join(f"IFS= read -r {name} && export {name} && " for name in names)
     values = "".join(f"{(env or {})[name]}\n" for name in names)
-    result = vm.ssh(f"{reads}keystone install --host {HOST} --no-confirm {LIVE_REPO}", stdin=values)
+    result = vm.run(f"{reads}keystone install --host {HOST} --no-confirm {LIVE_REPO}", stdin=values, check=False)
     with vm.install_log.open("a") as log:
         log.write(f"{result.stdout}{result.stderr}\n")
     return result
@@ -415,7 +419,7 @@ def _unlock(vm: Sandbox) -> None:
     while True:
         vm.type_text(f"{LUKS_PASSPHRASE}\n")
         try:
-            if vm.ssh("true", timeout=_RETYPE_INTERVAL).returncode == 0:
+            if vm.run("true", check=False, timeout=_RETYPE_INTERVAL).returncode == 0:
                 return
         except subprocess.TimeoutExpired:
             pass
@@ -433,9 +437,10 @@ def assert_system_running(vm: Sandbox) -> None:
     """
     Fail, listing the failed units, unless systemd has started every unit and none failed.
     """
-    state = vm.ssh("systemctl is-system-running --wait").stdout.strip()
+    state = vm.run("systemctl is-system-running --wait", check=False).stdout.strip()
     if state != "running":
-        raise AssertionError(f"The system is {state!r}. Failed units:\n{vm.run('systemctl --failed --no-legend')}")
+        failed_units = vm.run("systemctl --failed --no-legend").stdout
+        raise AssertionError(f"The system is {state!r}. Failed units:\n{failed_units}")
 
 
 def changed_tasks(install_output: str) -> dict[str, int]:
@@ -456,7 +461,7 @@ def mount_source(vm: Sandbox, target: str) -> str:
     """
     Return the device mounted on `target`.
     """
-    return vm.run(f"findmnt --noheadings --output SOURCE {target}").strip()
+    return vm.run(f"findmnt --noheadings --output SOURCE {target}").stdout.strip()
 
 
 def device_chain(vm: Sandbox, device: str, column: str) -> list[str]:
@@ -467,7 +472,7 @@ def device_chain(vm: Sandbox, device: str, column: str) -> list[str]:
     `--list` keeps that order: in tree mode, without the NAME column to draw the tree in, lsblk lists the disk before
     the partition.
     """
-    return vm.run(f"lsblk --inverse --list --bytes --noheadings --output {column} {device}").split()
+    return vm.run(f"lsblk --inverse --list --bytes --noheadings --output {column} {device}").stdout.split()
 
 
 def device_size(vm: Sandbox, device: str) -> int:
