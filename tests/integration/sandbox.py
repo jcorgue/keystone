@@ -32,10 +32,15 @@ LIVE_REPO = "/root/keystone-config"
 """Where the tests generate the config repo in the live system."""
 
 HOST = "vm"
+HOST_EMPTY = ""  # Send a empty response to host question to ensure it takes default
 USER = "alice"
 PASSWORD = "keystone-test"  # A throwaway VM's login, not a secret
 TIMEZONE = "Europe/Madrid"
+DISK_NUMBER = "1"  # `sandbox.sh` only has 1 installable drive, response always will be '1'
 KEYMAP = "es"
+
+GIT_DEFAULT_USERNAME = "test"
+GIT_DEFAULT_EMAIL = "test@localhost"
 
 # Typed at boot with sendkey, which sends keys, not characters: the initramfs maps them with KEYMAP, so the passphrase
 # only uses keys that are the same in `us` and `es` (lowercase letters and digits)
@@ -337,7 +342,7 @@ def init_repo(vm: Sandbox, path: str = LIVE_REPO) -> subprocess.CompletedProcess
     The hostname is left empty to take the default (the host name); timezone and keymap aren't the defaults, so the
     checks can tell they were applied.
     """
-    answers = [USER, PASSWORD, PASSWORD, "", "1", TIMEZONE, KEYMAP]
+    answers = [USER, PASSWORD, PASSWORD, HOST_EMPTY, DISK_NUMBER, TIMEZONE, KEYMAP]
     return vm.run(f"keystone init --host {HOST} {path}", stdin="\n".join(answers) + "\n", check=False)
 
 
@@ -356,7 +361,10 @@ def commit(vm: Sandbox, message: str, repo: str = LIVE_REPO) -> str:
     """
     Commit every change in the config repo and return the new commit's SHA.
     """
-    vm.run(f"git -C {repo} -c user.name=test -c user.email=test@localhost commit -qam {shlex.quote(message)}")
+    vm.run(
+        f"git -C {repo} -c user.name={GIT_DEFAULT_USERNAME} -c user.email={GIT_DEFAULT_EMAIL} "
+        f"commit -qam {shlex.quote(message)}"
+    )
     return vm.run(f"git -C {repo} rev-parse HEAD").stdout.strip()
 
 
