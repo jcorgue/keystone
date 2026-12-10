@@ -235,7 +235,7 @@ In CI, the `integration-tests` workflow runs them on demand (Actions → integra
 PRs with the `integration-tests` label. Each scenario runs as its own job, and a failed one uploads its diagnostics
 as an artifact.
 
-To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps of `KeystoneVM` in
+To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps of `KeystoneSandbox` in
 `tests/integration/sandbox.py` (`bootstrap`, `init_repo`, `install`, `boot_installed`…), and write each check as its
 own test, using its shared checks (`assert_system_running`, `mount_source`, `device_chain`…).
 `docs/development/architecture.md` § Integration tests explains how they work and the pitfalls already found.
