@@ -356,7 +356,7 @@ boot a VM. How to run them: `CONTRIBUTING.md` § Testing in a VM.
 
 Each of these already broke a run once:
 
-- **Shut the VM down cleanly before booting the installed disk** (`Sandbox.shutdown`). `sandbox.sh stop` kills
+- **Shut the VM down cleanly before booting the installed disk** (`Sandbox.graceful_stop`). `sandbox.sh stop` kills
   QEMU, and what ext4 hasn't written yet is lost: recently written files come back empty, and systemd treats an
   empty unit file as masked.
 - **`sendkey` sends keys, not characters.** The initramfs maps them with the configured `KEYMAP`, so typed text
