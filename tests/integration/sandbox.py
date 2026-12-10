@@ -425,6 +425,8 @@ class KeystoneVM(Sandbox):
         line.
         """
         names = list(env or {})
+        # SSH doesn't forward the environment, and a value on the command line would show in `ps` and in `run`'s error
+        # message: send the values on stdin and let the remote shell read and export them
         reads = "".join(f"IFS= read -r {name} && export {name} && " for name in names)
         values = "".join(f"{(env or {})[name]}\n" for name in names)
         result = self.run(f"{reads}keystone install --host {host} --no-confirm {LIVE_REPO}", stdin=values, check=False)
