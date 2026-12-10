@@ -341,9 +341,10 @@ boot a VM. How to run them: `CONTRIBUTING.md` § Testing in a VM.
 
 - **One VM per scenario, many checks.** A module-scoped fixture installs once (per firmware in `test_install.py`)
   and each check is its own test, so a failure names what broke without reinstalling for every check.
-- **`sandbox.sh` is the only way to the VM.** `tests/integration/sandbox.py` wraps it (`Sandbox`), giving each VM
-  its own `SANDBOX_DIR` and SSH port under `.test_environment/integration/` (`$KEYSTONE_IT_DIR`). Not under
-  pytest's temporary directory: it is often a tmpfs, and an installed disk takes several GB there.
+- **`sandbox.sh` is the only way to the VM.** `tests/integration/sandbox.py` wraps it in a keystone-agnostic
+  `Sandbox`, which `KeystoneSandbox` extends with the scenario steps and checks. Each VM gets its own `SANDBOX_DIR`
+  and SSH port under `.test_environment/integration/` (`$KEYSTONE_IT_DIR`). Not under pytest's temporary
+  directory: it is often a tmpfs, and an installed disk takes several GB there.
 - **The live system is driven over SSH** (cloud-init sets it up). `keystone init` gets its answers on stdin. The
   installed system enables `security.ssh` with the VM's key, and checks needing root go through `sudo -S` with
   the user's password, which also proves the hash `init` generated.
