@@ -11,12 +11,11 @@ from dataclasses import dataclass
 
 import pytest
 
-from tests.integration.conftest import VmFactory
-from tests.integration.sandbox import GIB, HOST, LIVE_REPO, LUKS_PASSPHRASE, Firmware, KeystoneVM, changed_tasks
+from tests.integration.conftest import Scenario, VmFactory
+from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneVM, changed_tasks
 
 pytestmark = pytest.mark.integration
 
-_INSTALL_FILE = f"{LIVE_REPO}/hosts/{HOST}/install.yml"
 _KEYFILE = "/etc/cryptsetup-keys.d/non-root.key"
 
 _ENCRYPTED_MOUNTS = {"/": "crypt_root", "/var": "crypt_var", "/home": "crypt_home"}
@@ -38,30 +37,40 @@ class StandardInstall:
 
 
 @pytest.fixture(scope="module")
-def standard(make_vm: VmFactory) -> Iterator[StandardInstall]:
+def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall]:
     """
     Install the standard layout with encryption and a 4 GiB `/var` twice in the same ISO session, then boot from
     disk and unlock it.
     """
+    install_file = f"{LIVE_REPO}/hosts/{scenario.host}/install.yml"
     with make_vm("standard") as vm:
         vm.start("cd", Firmware.UEFI)
         vm.bootstrap()
-        result = vm.init_repo()
+        result = vm.init_repo(
+            host=scenario.host,
+            hostname=scenario.hostname,
+            user=scenario.user,
+            password=scenario.password,
+            timezone=scenario.timezone,
+            keymap=scenario.keymap,
+        )
         assert result.returncode == 0, result.stdout + result.stderr
-        vm.enable_ssh()
-        vm.replace_in_file(_INSTALL_FILE, "layout: lvm", "layout: standard")
-        vm.replace_in_file(_INSTALL_FILE, "var: null", "var: 4 GiB")
+        vm.enable_ssh(scenario.host)
+        vm.replace_in_file(install_file, "layout: lvm", "layout: standard")
+        vm.replace_in_file(install_file, "var: null", "var: 4 GiB")
         # The only `enabled` key in install.yml
-        vm.replace_in_file(_INSTALL_FILE, "    enabled: false", "    enabled: true")
+        vm.replace_in_file(install_file, "    enabled: false", "    enabled: true")
         vm.commit("Use the standard layout, encrypted, with /var")
 
-        env = {"KEYSTONE_LUKS_PASSPHRASE": LUKS_PASSPHRASE}
-        result = vm.install(env=env)
+        env = {"KEYSTONE_LUKS_PASSPHRASE": scenario.luks_passphrase}
+        result = vm.install(scenario.host, env=env)
         assert result.returncode == 0, result.stdout + result.stderr
-        result = vm.install(env=env)
+        result = vm.install(scenario.host, env=env)
         assert result.returncode == 0, result.stdout + result.stderr
 
-        vm.boot_installed(Firmware.UEFI, encrypted=True)
+        vm.boot_installed(
+            Firmware.UEFI, user=scenario.user, password=scenario.password, luks_passphrase=scenario.luks_passphrase
+        )
         yield StandardInstall(vm, result.stdout)
 
 
@@ -165,7 +174,7 @@ def test_swap_is_active(standard: StandardInstall):
 
 
 # Last in the module, since it reboots the VM the other tests share: pytest runs a module's tests in file order
-def test_second_boot(standard: StandardInstall):
+def test_second_boot(standard: StandardInstall, scenario: Scenario):
     """
     Test that the system boots a second time just as it did the first: unlocked with the passphrase, every unit
     started, and every encrypted partition mounted from its mapping again.
@@ -174,7 +183,9 @@ def test_second_boot(standard: StandardInstall):
     """
     vm = standard.vm
 
-    vm.boot_installed(Firmware.UEFI, encrypted=True)
+    vm.boot_installed(
+        Firmware.UEFI, user=scenario.user, password=scenario.password, luks_passphrase=scenario.luks_passphrase
+    )
 
     vm.assert_system_running()
     assert {mount: vm.mount_source(mount) for mount in _ENCRYPTED_MOUNTS} == {
