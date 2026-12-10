@@ -12,27 +12,7 @@ import pytest
 import yaml
 
 from tests.integration.conftest import VmFactory
-from tests.integration.sandbox import (
-    GIB,
-    HOST,
-    KEYMAP,
-    LIVE_REPO,
-    TIMEZONE,
-    USER,
-    Firmware,
-    Sandbox,
-    assert_system_running,
-    boot_installed,
-    bootstrap,
-    changed_tasks,
-    commit,
-    device_chain,
-    device_size,
-    enable_ssh,
-    init_repo,
-    install,
-    mount_source,
-)
+from tests.integration.sandbox import GIB, HOST, KEYMAP, LIVE_REPO, TIMEZONE, USER, Firmware, KeystoneVM, changed_tasks
 
 pytestmark = pytest.mark.integration
 
@@ -47,7 +27,7 @@ class Installed:
     An installed system, booted from its disk, and what the install left behind.
     """
 
-    vm: Sandbox
+    vm: KeystoneVM
     firmware: Firmware
     commit: str
     """SHA of the config repo commit that was installed."""
@@ -63,23 +43,23 @@ def installed(request, make_vm: VmFactory) -> Iterator[Installed]:
     firmware: Firmware = request.param
     with make_vm(f"install-{firmware}") as vm:
         vm.start("cd", firmware)
-        bootstrap(vm)
-        result = init_repo(vm)
+        vm.bootstrap()
+        result = vm.init_repo()
         assert result.returncode == 0, result.stdout + result.stderr
-        enable_ssh(vm)
-        sha = commit(vm, "Enable SSH")
+        vm.enable_ssh()
+        sha = vm.commit("Enable SSH")
 
-        result = install(vm)
+        result = vm.install()
         assert result.returncode == 0, result.stdout + result.stderr
 
         # Idempotency doesn't depend on the firmware: one run is enough
         second_run = None
         if firmware is Firmware.UEFI:
-            result = install(vm)
+            result = vm.install()
             assert result.returncode == 0, result.stdout + result.stderr
             second_run = result.stdout
 
-        boot_installed(vm, firmware)
+        vm.boot_installed(firmware)
         yield Installed(vm, firmware, sha, second_run)
 
 
@@ -112,7 +92,7 @@ def test_system_is_running(installed: Installed):
 
     On failure, the message lists the failed units.
     """
-    assert_system_running(installed.vm)
+    installed.vm.assert_system_running()
 
 
 def test_boots_with_the_install_firmware(installed: Installed):
@@ -211,10 +191,10 @@ def test_lvm_layout(installed: Installed):
     """
     vm = installed.vm
 
-    assert mount_source(vm, "/") == "/dev/mapper/vg0-lv_root"
-    assert mount_source(vm, "/home") == "/dev/mapper/vg0-lv_home"
-    assert device_size(vm, "/dev/mapper/vg0-lv_root") == 40 * GIB
-    assert device_chain(vm, mount_source(vm, "/boot"), "TYPE") == ["part", "disk"]
+    assert vm.mount_source("/") == "/dev/mapper/vg0-lv_root"
+    assert vm.mount_source("/home") == "/dev/mapper/vg0-lv_home"
+    assert vm.device_size("/dev/mapper/vg0-lv_root") == 40 * GIB
+    assert vm.device_chain(vm.mount_source("/boot"), "TYPE") == ["part", "disk"]
 
 
 def test_swap_is_active(installed: Installed):
@@ -225,7 +205,7 @@ def test_swap_is_active(installed: Installed):
     """
     devices = installed.vm.run("swapon --show=NAME --noheadings").stdout.split()
 
-    assert [device_size(installed.vm, device) for device in devices] == [8 * GIB]
+    assert [installed.vm.device_size(device) for device in devices] == [8 * GIB]
 
 
 # ----------------------

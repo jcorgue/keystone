@@ -12,26 +12,7 @@ from dataclasses import dataclass
 import pytest
 
 from tests.integration.conftest import VmFactory
-from tests.integration.sandbox import (
-    GIB,
-    HOST,
-    LIVE_REPO,
-    LUKS_PASSPHRASE,
-    Firmware,
-    Sandbox,
-    assert_system_running,
-    boot_installed,
-    bootstrap,
-    changed_tasks,
-    commit,
-    device_chain,
-    device_size,
-    enable_ssh,
-    init_repo,
-    install,
-    mount_source,
-    replace_in_file,
-)
+from tests.integration.sandbox import GIB, HOST, LIVE_REPO, LUKS_PASSPHRASE, Firmware, KeystoneVM, changed_tasks
 
 pytestmark = pytest.mark.integration
 
@@ -52,7 +33,7 @@ class StandardInstall:
     The installed system, booted from its disk and unlocked, and the output of the second install.
     """
 
-    vm: Sandbox
+    vm: KeystoneVM
     second_run: str
 
 
@@ -64,23 +45,23 @@ def standard(make_vm: VmFactory) -> Iterator[StandardInstall]:
     """
     with make_vm("standard") as vm:
         vm.start("cd", Firmware.UEFI)
-        bootstrap(vm)
-        result = init_repo(vm)
+        vm.bootstrap()
+        result = vm.init_repo()
         assert result.returncode == 0, result.stdout + result.stderr
-        enable_ssh(vm)
-        replace_in_file(vm, _INSTALL_FILE, "layout: lvm", "layout: standard")
-        replace_in_file(vm, _INSTALL_FILE, "var: null", "var: 4 GiB")
+        vm.enable_ssh()
+        vm.replace_in_file(_INSTALL_FILE, "layout: lvm", "layout: standard")
+        vm.replace_in_file(_INSTALL_FILE, "var: null", "var: 4 GiB")
         # The only `enabled` key in install.yml
-        replace_in_file(vm, _INSTALL_FILE, "    enabled: false", "    enabled: true")
-        commit(vm, "Use the standard layout, encrypted, with /var")
+        vm.replace_in_file(_INSTALL_FILE, "    enabled: false", "    enabled: true")
+        vm.commit("Use the standard layout, encrypted, with /var")
 
         env = {"KEYSTONE_LUKS_PASSPHRASE": LUKS_PASSPHRASE}
-        result = install(vm, env=env)
+        result = vm.install(env=env)
         assert result.returncode == 0, result.stdout + result.stderr
-        result = install(vm, env=env)
+        result = vm.install(env=env)
         assert result.returncode == 0, result.stdout + result.stderr
 
-        boot_installed(vm, Firmware.UEFI, encrypted=True)
+        vm.boot_installed(Firmware.UEFI, encrypted=True)
         yield StandardInstall(vm, result.stdout)
 
 
@@ -111,7 +92,7 @@ def test_system_is_running(standard: StandardInstall):
 
     On failure, the message lists the failed units.
     """
-    assert_system_running(standard.vm)
+    standard.vm.assert_system_running()
 
 
 # ----------------------
@@ -127,8 +108,8 @@ def test_partition_is_on_luks(standard: StandardInstall, mount: str, mapping: st
     """
     vm = standard.vm
 
-    assert mount_source(vm, mount) == f"/dev/mapper/{mapping}"
-    assert device_chain(vm, mount_source(vm, mount), "TYPE") == ["crypt", "part", "disk"]
+    assert vm.mount_source(mount) == f"/dev/mapper/{mapping}"
+    assert vm.device_chain(vm.mount_source(mount), "TYPE") == ["crypt", "part", "disk"]
 
 
 @pytest.mark.parametrize(("mount", "size_gib"), [("/", 40), ("/var", 4)])
@@ -139,7 +120,7 @@ def test_partition_size(standard: StandardInstall, mount: str, size_gib: int):
     Compares the partition under the LUKS mapping: the mapping is smaller by the LUKS header.
     """
     vm = standard.vm
-    partition_size = int(device_chain(vm, mount_source(vm, mount), "SIZE")[1])
+    partition_size = int(vm.device_chain(vm.mount_source(mount), "SIZE")[1])
 
     assert partition_size == size_gib * GIB
 
@@ -175,7 +156,7 @@ def test_swap_is_active(standard: StandardInstall):
     """
     devices = standard.vm.run("swapon --show=NAME --noheadings").stdout.split()
 
-    assert [device_size(standard.vm, device) for device in devices] == [8 * GIB]
+    assert [standard.vm.device_size(device) for device in devices] == [8 * GIB]
 
 
 # ----------------------
@@ -193,9 +174,9 @@ def test_second_boot(standard: StandardInstall):
     """
     vm = standard.vm
 
-    boot_installed(vm, Firmware.UEFI, encrypted=True)
+    vm.boot_installed(Firmware.UEFI, encrypted=True)
 
-    assert_system_running(vm)
-    assert {mount: mount_source(vm, mount) for mount in _ENCRYPTED_MOUNTS} == {
+    vm.assert_system_running()
+    assert {mount: vm.mount_source(mount) for mount in _ENCRYPTED_MOUNTS} == {
         mount: f"/dev/mapper/{mapping}" for mount, mapping in _ENCRYPTED_MOUNTS.items()
     }
