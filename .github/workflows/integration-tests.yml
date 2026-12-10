@@ -71,13 +71,13 @@ jobs:
           - scenario: errors
             tests: tests/integration/test_errors.py
           - scenario: uefi
-            tests: tests/integration/test_install.py -k uefi
+            tests: tests/integration/test_lvm_layout.py -k uefi
           - scenario: bios
-            tests: tests/integration/test_install.py -k bios
+            tests: tests/integration/test_lvm_layout.py -k bios
           - scenario: encryption
-            tests: tests/integration/test_encryption.py
+            tests: tests/integration/test_lvm_layout_encrypted.py
           - scenario: standard
-            tests: tests/integration/test_standard_layout.py
+            tests: tests/integration/test_standard_layout_encrypted.py
 
     steps:
       - name: Check out the repository

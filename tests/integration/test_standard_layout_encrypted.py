@@ -1,6 +1,6 @@
 """
 Suite of integration tests for the standard layout (one partition per mount point, no LVM), encrypted, with a
-separate `/var`, booted twice.
+separate 4 GiB `/var`, in UEFI: installed twice to check that the second install changes nothing, and booted twice.
 
 The root partition is unlocked at boot by typing the passphrase; `/var` and `/home` are unlocked from a keyfile on
 the root filesystem, through `/etc/crypttab`.
