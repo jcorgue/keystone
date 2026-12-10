@@ -4,7 +4,7 @@ Fixtures for the integration tests: virtual machines that are always stopped, wi
 
 import os
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -107,9 +107,8 @@ def make_vm(kvm_host, vms_dir, artifacts_dir, request) -> VmFactory:
     ./sandbox.sh`. Otherwise the disk is deleted to free the space.
     """
 
-    # TODO: Why `_make` returns an Iterator instead of a AbstactContextManager
     @contextmanager
-    def _make(name: str) -> Iterator[KeystoneSandbox]:
+    def _make(name: str) -> Generator[KeystoneSandbox]:
         directory = vms_dir / name
         directory.mkdir()
         vm = KeystoneSandbox(directory=directory, ssh_port=free_port())
