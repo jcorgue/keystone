@@ -194,29 +194,77 @@ class Sandbox:
         """
         return (self.directory / "id_ed25519.pub").read_text().strip()
 
-    def _script(self, *args: str, user: str, timeout: int) -> None:
+    def _script(
+        self, *args: str, timeout: int, stdin: str | None = None, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
         """
-        Run `sandbox.sh` with this VM's environment, failing with its output if it fails.
+        Run `sandbox.sh` with this VM's environment, and return its result.
+        If `check` will raise an error if command returned a non-zero return code.
         """
-        env = {**self._env, "SANDBOX_SSH_USER": user}
+        env = {**self._env, "SANDBOX_SSH_USER": self.user}
         result = subprocess.run(
-            [str(SANDBOX_SCRIPT), *args], env=env, capture_output=True, text=True, timeout=timeout, check=False
+            [str(SANDBOX_SCRIPT), *args],
+            env=env,
+            input=stdin or "",
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
         )
-        if result.returncode != 0:
-            raise AssertionError(f"sandbox.sh {' '.join(args)} failed ({result.returncode}):\n{result.stderr}")
+
+        # Only raise error on non-zero rcs when check is True
+        if check and result.returncode != 0:
+            raise AssertionError(
+                f"`sandbox.sh {' '.join(args)}` failed ({result.returncode}):\n--- stdout ---\n{result.stdout}\n"
+                f"--- stderr ---\n{result.stderr}"
+            )
+
+        return result
+
+    def run(
+        self,
+        command: str,
+        stdin: str | None = None,
+        sudo: bool = False,
+        check: bool = True,
+        timeout: int = COMMAND_TIMEOUT,
+    ) -> subprocess.CompletedProcess[str]:
+        """
+        Run a shell command via SSH in the VM and return its result.
+
+        Args:
+            command: Shell command, run by the remote user's shell.
+            stdin: Text sent to the command's standard input.
+            sudo: Run it as root through `sudo`, which reads `sudo_password` before `stdin`.
+            check: Fail with the command's output if it exits non-zero.
+            timeout: Seconds to wait for it.
+
+        Raises:
+            AssertionError: If `check` is set and the command exits non-zero.
+        """
+        if sudo and self.user != "root":
+            # Raise error if sudo is invoked without a password
+            if self.sudo_password is None:
+                raise AssertionError("sudo needs the user's password: set sudo_password")
+
+            command = f"sudo -S -p '' sh -c {shlex.quote(command)}"
+            # Pass sudo password via stdin along with other optional stdin params
+            stdin = f"{self.sudo_password}\n{stdin or ''}"
+
+        return self._script("ssh", command, timeout=timeout, stdin=stdin, check=check)
 
     def start(self, source: str, firmware: Firmware, user: str = "root", wait: bool = True) -> None:
         """
         Boot from the ISO (`cd`) or the installed disk (`disk`) and, with `wait`, wait until SSH answers as `user`.
         """
         self.user = user
-        self._script("start", "--from", source, f"--{firmware}", *(["--wait"] if wait else []), user=user, timeout=600)
+        self._script("start", "--from", source, f"--{firmware}", *(["--wait"] if wait else []), timeout=600)
 
     def stop(self) -> None:
         """
         Kill the VM at once, like pulling the plug. Does nothing if it isn't running.
         """
-        self._script("stop", user=self.user, timeout=60)
+        self._script("stop", timeout=60)
 
     def graceful_stop(self) -> None:
         """
@@ -244,54 +292,6 @@ class Sandbox:
         except (FileNotFoundError, ProcessLookupError, ValueError):
             return False
         return True
-
-    def run(
-        self,
-        command: str,
-        stdin: str | None = None,
-        sudo: bool = False,
-        check: bool = True,
-        timeout: int = COMMAND_TIMEOUT,
-    ) -> subprocess.CompletedProcess[str]:
-        """
-        Run a shell command via SSH in the VM and return its result.
-
-        Args:
-            command: Shell command, run by the remote user's shell.
-            stdin: Text sent to the command's standard input.
-            sudo: Run it as root through `sudo`, which reads `sudo_password` before `stdin`.
-            check: Fail with the command's output if it exits non-zero.
-            timeout: Seconds to wait for it.
-
-        Raises:
-            AssertionError: If `check` is set and the command exits non-zero.
-        """
-        remote_command = command
-        if sudo and self.user != "root":
-            # Raise error if sudo is invoked without a password
-            if self.sudo_password is None:
-                raise AssertionError("sudo needs the user's password: set sudo_password")
-
-            remote_command = f"sudo -S -p '' sh -c {shlex.quote(command)}"
-            # Pass sudo password via stdin along with other optional stdin params
-            stdin = f"{self.sudo_password}\n{stdin or ''}"
-
-        env = {**self._env, "SANDBOX_SSH_USER": self.user}
-        result = subprocess.run(
-            [str(SANDBOX_SCRIPT), "ssh", remote_command],
-            env=env,
-            input=stdin or "",
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        if check and result.returncode != 0:
-            raise AssertionError(
-                f"`{command}` failed ({result.returncode}):\n--- stdout ---\n{result.stdout}\n"
-                f"--- stderr ---\n{result.stderr}"
-            )
-        return result
 
     def _monitor(self, command: str) -> str:
         """
