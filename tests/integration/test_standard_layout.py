@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import pytest
 
 from tests.integration.conftest import Scenario, VmFactory
-from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneVM, changed_tasks
+from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneSandbox, changed_tasks
 
 pytestmark = pytest.mark.integration
 
@@ -32,7 +32,7 @@ class StandardInstall:
     The installed system, booted from its disk and unlocked, and the output of the second install.
     """
 
-    vm: KeystoneVM
+    vm: KeystoneSandbox
     second_run: str
 
 

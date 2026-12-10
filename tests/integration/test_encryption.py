@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import pytest
 
 from tests.integration.conftest import Scenario, VmFactory
-from tests.integration.sandbox import LIVE_REPO, Firmware, KeystoneVM
+from tests.integration.sandbox import LIVE_REPO, Firmware, KeystoneSandbox
 
 pytestmark = pytest.mark.integration
 
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture(scope="module")
-def encrypted(make_vm: VmFactory, scenario: Scenario) -> Iterator[KeystoneVM]:
+def encrypted(make_vm: VmFactory, scenario: Scenario) -> Iterator[KeystoneSandbox]:
     """
     Install with encryption on and the passphrase exported, then boot from disk and unlock it.
     """
@@ -52,7 +52,7 @@ def encrypted(make_vm: VmFactory, scenario: Scenario) -> Iterator[KeystoneVM]:
 # ----------------------
 
 
-def test_system_is_running(encrypted: KeystoneVM):
+def test_system_is_running(encrypted: KeystoneSandbox):
     """
     Test that the encrypted system, once unlocked with the passphrase, boots with every systemd unit started.
 
@@ -61,14 +61,14 @@ def test_system_is_running(encrypted: KeystoneVM):
     encrypted.assert_system_running()
 
 
-def test_root_is_on_luks(encrypted: KeystoneVM):
+def test_root_is_on_luks(encrypted: KeystoneSandbox):
     """
     Test that `/` sits on a LUKS container: its device's chain down to the disk includes a `crypt` device.
     """
     assert "crypt" in encrypted.device_chain(encrypted.mount_source("/"), "TYPE")
 
 
-def test_home_is_on_luks(encrypted: KeystoneVM):
+def test_home_is_on_luks(encrypted: KeystoneSandbox):
     """
     Test that `/home` sits on a LUKS container too: with LVM on LUKS, every logical volume is encrypted.
     """

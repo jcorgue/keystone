@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.sandbox import REPO_ROOT, KeystoneVM, free_port
+from tests.integration.sandbox import REPO_ROOT, KeystoneSandbox, free_port
 
 # ----------------------
 # Requirements
@@ -94,7 +94,7 @@ def artifacts_dir(vms_dir) -> Path:
     return path
 
 
-type VmFactory = Callable[[str], AbstractContextManager[KeystoneVM]]
+type VmFactory = Callable[[str], AbstractContextManager[KeystoneSandbox]]
 
 
 @pytest.fixture(scope="session")
@@ -109,10 +109,10 @@ def make_vm(kvm_host, vms_dir, artifacts_dir, request) -> VmFactory:
 
     # TODO: Why `_make` returns an Iterator instead of a AbstactContextManager
     @contextmanager
-    def _make(name: str) -> Iterator[KeystoneVM]:
+    def _make(name: str) -> Iterator[KeystoneSandbox]:
         directory = vms_dir / name
         directory.mkdir()
-        vm = KeystoneVM(directory=directory, ssh_port=free_port())
+        vm = KeystoneSandbox(directory=directory, ssh_port=free_port())
         failed_before = request.session.testsfailed
         failed = True
         try:
