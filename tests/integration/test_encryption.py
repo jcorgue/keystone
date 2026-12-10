@@ -6,8 +6,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from tests.integration.conftest import VmFactory
-from tests.integration.sandbox import HOST, LIVE_REPO, LUKS_PASSPHRASE, Firmware, KeystoneVM
+from tests.integration.conftest import Scenario, VmFactory
+from tests.integration.sandbox import LIVE_REPO, Firmware, KeystoneVM
 
 pytestmark = pytest.mark.integration
 
@@ -17,24 +17,33 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture(scope="module")
-def encrypted(make_vm: VmFactory) -> Iterator[KeystoneVM]:
+def encrypted(make_vm: VmFactory, scenario: Scenario) -> Iterator[KeystoneVM]:
     """
     Install with encryption on and the passphrase exported, then boot from disk and unlock it.
     """
     with make_vm("encryption") as vm:
         vm.start("cd", Firmware.UEFI)
         vm.bootstrap()
-        result = vm.init_repo()
+        result = vm.init_repo(
+            host=scenario.host,
+            hostname=scenario.hostname,
+            user=scenario.user,
+            password=scenario.password,
+            timezone=scenario.timezone,
+            keymap=scenario.keymap,
+        )
         assert result.returncode == 0, result.stdout + result.stderr
-        vm.enable_ssh()
+        vm.enable_ssh(scenario.host)
         # The only `enabled` key in install.yml
-        vm.replace_in_file(f"{LIVE_REPO}/hosts/{HOST}/install.yml", "    enabled: false", "    enabled: true")
+        vm.replace_in_file(f"{LIVE_REPO}/hosts/{scenario.host}/install.yml", "    enabled: false", "    enabled: true")
         vm.commit("Enable SSH and encryption")
 
-        result = vm.install(env={"KEYSTONE_LUKS_PASSPHRASE": LUKS_PASSPHRASE})
+        result = vm.install(scenario.host, env={"KEYSTONE_LUKS_PASSPHRASE": scenario.luks_passphrase})
         assert result.returncode == 0, result.stdout + result.stderr
 
-        vm.boot_installed(Firmware.UEFI, encrypted=True)
+        vm.boot_installed(
+            Firmware.UEFI, user=scenario.user, password=scenario.password, luks_passphrase=scenario.luks_passphrase
+        )
         yield vm
 
 

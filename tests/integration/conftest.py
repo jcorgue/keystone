@@ -6,6 +6,7 @@ import os
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,43 @@ def kvm_host() -> None:
         pytest.skip("/dev/kvm is missing or not accessible: the VMs need KVM")
     if shutil.which("qemu-system-x86_64") is None:
         pytest.skip("qemu-system-x86_64 not found")
+
+
+# ----------------------
+# Scenario
+# ----------------------
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """
+    What a test configures in the system it installs: the answers it gives `keystone init`, and the LUKS passphrase.
+
+    The tests pass these values to the VM's steps and check the installed system against them. Timezone and keymap
+    aren't keystone's defaults, so the checks can tell they were applied.
+    """
+
+    host: str = "vm"
+    """Name of the host in the config repo (`keystone init --host`)."""
+    hostname: str = ""
+    """Answer to `init`'s hostname question: empty takes the default, the host name."""
+    user: str = "alice"
+    """The user `init` creates, who logs in to the installed system."""
+    password: str = "keystone-test"
+    """The user's password, which `sudo` asks for: a throwaway VM's, not a secret."""
+    timezone: str = "Europe/Madrid"
+    keymap: str = "es"
+    luks_passphrase: str = "keystoneluks2026"
+    """Typed at boot with sendkey, which sends keys, not characters: the initramfs maps them with `keymap`, so it only
+    uses keys that are the same in `us` and `es` (lowercase letters and digits)."""
+
+
+@pytest.fixture(scope="session")
+def scenario() -> Scenario:
+    """
+    The configuration every test installs. A module can override this fixture to install a different one.
+    """
+    return Scenario()
 
 
 # ----------------------

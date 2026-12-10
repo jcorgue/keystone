@@ -31,20 +31,10 @@ LIVE_SOURCE = "/media/keystone"
 LIVE_REPO = "/root/keystone-config"
 """Where the tests generate the config repo in the live system."""
 
-HOST = "vm"
-HOST_EMPTY = ""  # Send a empty response to host question to ensure it takes default
-USER = "alice"
-PASSWORD = "keystone-test"  # A throwaway VM's login, not a secret
-TIMEZONE = "Europe/Madrid"
 DISK_NUMBER = "1"  # `sandbox.sh` only has 1 installable drive, response always will be '1'
-KEYMAP = "es"
 
 GIT_DEFAULT_USERNAME = "test"
 GIT_DEFAULT_EMAIL = "test@localhost"
-
-# Typed at boot with sendkey, which sends keys, not characters: the initramfs maps them with KEYMAP, so the passphrase
-# only uses keys that are the same in `us` and `es` (lowercase letters and digits)
-LUKS_PASSPHRASE = "keystoneluks2026"
 
 COMMAND_TIMEOUT = 1800
 """Seconds a command in the VM may run: an install downloads and installs every package."""
@@ -381,15 +371,23 @@ class KeystoneVM(Sandbox):
         """
         self.run(f"{LIVE_SOURCE}/bootstrap.sh")
 
-    def init_repo(self, path: str = LIVE_REPO) -> subprocess.CompletedProcess[str]:
+    def init_repo(
+        self,
+        *,
+        host: str,
+        hostname: str,
+        user: str,
+        password: str,
+        timezone: str,
+        keymap: str,
+        path: str = LIVE_REPO,
+    ) -> subprocess.CompletedProcess[str]:
         """
-        Run `keystone init` in the live system, answering its prompts, and return its result.
-
-        The hostname is left empty to take the default (the host name); timezone and keymap aren't the defaults, so the
-        checks can tell they were applied.
+        Run `keystone init --host <host>` in the live system, answering its prompts with these values, and return its
+        result. An empty `hostname` takes `init`'s default, the host name.
         """
-        answers = [USER, PASSWORD, PASSWORD, HOST_EMPTY, DISK_NUMBER, TIMEZONE, KEYMAP]
-        return self.run(f"keystone init --host {HOST} {path}", stdin="\n".join(answers) + "\n", check=False)
+        answers = [user, password, password, hostname, DISK_NUMBER, timezone, keymap]
+        return self.run(f"keystone init --host {host} {path}", stdin="\n".join(answers) + "\n", check=False)
 
     def commit(self, message: str, repo: str = LIVE_REPO) -> str:
         """
@@ -411,22 +409,17 @@ class KeystoneVM(Sandbox):
             raise AssertionError(f"Expected one {old!r} in {path}, found {count}")
         self.run(f"cat > {shlex.quote(path)}", stdin=content.replace(old, new))
 
-    def enable_ssh(self) -> None:
+    def enable_ssh(self, host: str) -> None:
         """
-        Let the VM's key log in to the installed system as its user.
+        Let the VM's key log in to the installed system as its user, in the system file of `host`.
         """
-        self.replace_in_file(
-            f"{LIVE_REPO}/hosts/{HOST}/system.yml",
-            "  ssh:\n    enabled: false",
-            "  ssh:\n    enabled: true",
-        )
-        self.replace_in_file(
-            f"{LIVE_REPO}/hosts/{HOST}/system.yml", "    ssh_key: null", f'    ssh_key: "{self.public_key}"'
-        )
+        system_file = f"{LIVE_REPO}/hosts/{host}/system.yml"
+        self.replace_in_file(system_file, "  ssh:\n    enabled: false", "  ssh:\n    enabled: true")
+        self.replace_in_file(system_file, "    ssh_key: null", f'    ssh_key: "{self.public_key}"')
 
-    def install(self, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    def install(self, host: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """
-        Run `keystone install` on the generated repo without confirmation and return its result.
+        Run `keystone install --host <host>` on the generated repo without confirmation and return its result.
 
         `env` values (e.g. a LUKS passphrase) are sent on stdin and exported by the remote shell, never put on a command
         line.
@@ -434,23 +427,27 @@ class KeystoneVM(Sandbox):
         names = list(env or {})
         reads = "".join(f"IFS= read -r {name} && export {name} && " for name in names)
         values = "".join(f"{(env or {})[name]}\n" for name in names)
-        result = self.run(f"{reads}keystone install --host {HOST} --no-confirm {LIVE_REPO}", stdin=values, check=False)
+        result = self.run(f"{reads}keystone install --host {host} --no-confirm {LIVE_REPO}", stdin=values, check=False)
         with self.install_log.open("a") as log:
             log.write(f"{result.stdout}{result.stderr}\n")
         return result
 
-    def boot_installed(self, firmware: Firmware, encrypted: bool = False) -> None:
+    def boot_installed(
+        self, firmware: Firmware, *, user: str, password: str, luks_passphrase: str | None = None
+    ) -> None:
         """
         Power off whatever the VM runs (the live ISO or the installed system), boot the installed disk and wait until
-        its user can log in over SSH. With `encrypted`, type the LUKS passphrase at the boot prompt first.
+        `user` can log in over SSH. From then on, `run` logs in as `user`, and `sudo` reads `password`.
+
+        With `luks_passphrase`, the root is encrypted: type it at the boot prompt first.
         """
         self.graceful_stop()
-        self.sudo_password = PASSWORD
-        self.start("disk", firmware, user=USER, wait=not encrypted)
-        if encrypted:
-            self._unlock()
+        self.sudo_password = password
+        self.start("disk", firmware, user=user, wait=luks_passphrase is None)
+        if luks_passphrase is not None:
+            self._unlock(luks_passphrase)
 
-    def _unlock(self) -> None:
+    def _unlock(self, passphrase: str) -> None:
         """
         Type the passphrase at the boot prompt until SSH answers.
 
@@ -466,7 +463,7 @@ class KeystoneVM(Sandbox):
         time.sleep(_GRUB_MENU_MARGIN)
 
         while True:
-            self._type_text(f"{LUKS_PASSPHRASE}\n")
+            self._type_text(f"{passphrase}\n")
             try:
                 if self.run("true", check=False, timeout=_RETYPE_INTERVAL).returncode == 0:
                     return
