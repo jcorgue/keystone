@@ -1,5 +1,6 @@
 """
-Suite of integration tests for an encrypted install (LVM on LUKS), unlocked at boot by typing the passphrase.
+Suite of integration tests for the default install with encryption on, in UEFI: the template's LVM layout on a
+LUKS container (LVM on LUKS), so `/` and `/home` are both encrypted, unlocked at boot by typing the passphrase.
 """
 
 from collections.abc import Iterator

@@ -1,5 +1,11 @@
 """
-Suite of integration tests for a full install: `init` and `install` on the live ISO, then the installed system.
+Suite of integration tests for the default install, in UEFI and in BIOS: the repo `keystone init` generates, with
+only SSH enabled, installed from the live ISO.
+
+That is the template's LVM layout without encryption: `/boot` and an 8 GiB swap on plain partitions, `/` (40 GiB)
+and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover the boot, the
+system config `init` asked for (hostname, user, timezone, keymap…), `machine.yml`, the working copy, and that a
+second install changes nothing (UEFI only).
 
 Each firmware gets one install, shared by every check of the module, so a failure names the check that broke
 without reinstalling for each one.
