@@ -1,6 +1,13 @@
 """
 A QEMU virtual machine driven through `sandbox.sh`, and the steps the integration tests run in it.
 
+Two layers, so that each changes for one reason only:
+
+- `Sandbox` is a keystone-agnostic VM driver: start and stop, run commands over SSH (with sudo), type on the
+  keyboard, read the serial console. It changes when `sandbox.sh` or QEMU do.
+- `KeystoneSandbox` adds what the tests do with keystone in it (bootstrap, init, install, boot the installed disk) and
+  the checks on the result. It changes when keystone's CLI or repo format do.
+
 Each `Sandbox` has its own directory and SSH port, so several can run at once; they share the cached ISO.
 """
 
@@ -112,7 +119,7 @@ def changed_tasks(install_output: str) -> dict[str, int]:
 
 
 # ----------------------
-# Sandbox
+# VM driver
 # ----------------------
 
 
@@ -370,6 +377,11 @@ class Sandbox:
                 (destination / name).write_text(f"{e}\n")
                 continue
             (destination / name).write_text(result.stdout + result.stderr)
+
+
+# ----------------------
+# Keystone steps and checks
+# ----------------------
 
 
 class KeystoneSandbox(Sandbox):
