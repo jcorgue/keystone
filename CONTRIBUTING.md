@@ -210,16 +210,16 @@ roles, disks or boot:
 
 ```bash
 poetry run pytest -m integration --no-cov tests/integration                               # every scenario
-poetry run pytest -m integration --no-cov tests/integration/test_install.py -k uefi       # one of them
+poetry run pytest -m integration --no-cov tests/integration/test_lvm_layout.py -k uefi    # one of them
 ```
 
 `--no-cov` is needed: the code under test runs in the VMs, so pytest's coverage would only measure the tests.
 
 | Module | Scenario |
 |--------|----------|
-| `test_install.py` | A full install, in UEFI and in BIOS, then checks on the installed system (boot, user, locale, disks, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. |
-| `test_encryption.py` | An install with LVM on LUKS, unlocked at boot by typing the passphrase. |
-| `test_standard_layout.py` | The standard layout (no LVM) with LUKS and a separate `/var`: root unlocked by the passphrase, `/var` and `/home` by a keyfile through `/etc/crypttab`. Also checks that a second install changes nothing, and boots the system a second time. |
+| `test_lvm_layout.py` | The default install (LVM, no encryption), in UEFI and in BIOS, then checks on the installed system (boot, user, locale, disks, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. |
+| `test_lvm_layout_encrypted.py` | The default install with encryption on (LVM on LUKS), unlocked at boot by typing the passphrase. |
+| `test_standard_layout_encrypted.py` | The standard layout (no LVM) with LUKS and a separate `/var`: root unlocked by the passphrase, `/var` and `/home` by a keyfile through `/etc/crypttab`. Also checks that a second install changes nothing, and boots the system a second time. |
 | `test_errors.py` | Errors reported on the ISO before any disk is touched. |
 
 The VMs live in `.test_environment/integration/` (or `$KEYSTONE_IT_DIR`), emptied when a run starts. When a test
