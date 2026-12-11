@@ -126,7 +126,8 @@ def changed_tasks(install_output: str) -> dict[str, int]:
 @dataclass(frozen=True)
 class Scenario:
     """
-    What a test configures in the system it installs: the answers it gives `keystone init`, and its encryption.
+    What a test configures in the system it installs: the answers it gives `keystone init`, and what `prepare` turns
+    on or off in the generated repo (encryption, Wi-Fi, paru).
 
     The tests pass these values to the VM's steps and check the installed system against them. Timezone and keymap
     aren't keystone's defaults, so the checks can tell they were applied.
@@ -148,6 +149,13 @@ class Scenario:
     luks_passphrase: str = "keystoneluks2026"
     """Typed at boot with sendkey, which sends keys, not characters: the initramfs maps them with `keymap`, so it only
     uses keys that are the same in `us` and `es` (lowercase letters and digits)."""
+    wifi: bool = False
+    """Whether `prepare` turns the Wi-Fi profile on, for `wifi_ssid`: `install` then exports `wifi_passphrase`."""
+    wifi_ssid: str = "keystone-test"
+    wifi_passphrase: str = "keystone-wifi-test"
+    install_paru: bool = False
+    """Whether `prepare` keeps `packages.install_paru` on, as the template has it. Building paru is slow, so only the
+    scenario that checks it does."""
 
 
 # ----------------------
@@ -481,10 +489,14 @@ class KeystoneSandbox(Sandbox):
         """
         Run `keystone install --host <scenario.host>` on the generated repo without confirmation and return its result.
 
-        When `scenario` is encrypted, its LUKS passphrase is sent on stdin and exported by the remote shell, never put
+        The passphrases `scenario` turns on (LUKS, Wi-Fi) are sent on stdin and exported by the remote shell, never put
         on a command line.
         """
-        env = {"KEYSTONE_LUKS_PASSPHRASE": scenario.luks_passphrase} if scenario.encrypted else {}
+        env = {}
+        if scenario.encrypted:
+            env["KEYSTONE_LUKS_PASSPHRASE"] = scenario.luks_passphrase
+        if scenario.wifi:
+            env["KEYSTONE_WIFI_PSK"] = scenario.wifi_passphrase
         # SSH doesn't forward the environment, and a value on the command line would show in `ps` and in `run`'s error
         # message: send the values on stdin and let the remote shell read and export them
         reads = "".join(f"IFS= read -r {name} && export {name} && " for name in env)
@@ -513,17 +525,23 @@ class KeystoneSandbox(Sandbox):
     def prepare(self, scenario: Scenario, firmware: Firmware) -> None:
         """
         Boot the live ISO, install keystone and generate the config repo for `scenario`, with SSH enabled for the VM's
-        key and, when `scenario` is encrypted, LUKS encryption is on.
+        key and what `scenario` turns on or off: LUKS encryption, the Wi-Fi profile, paru.
         """
         self.start("cd", firmware)
         self.bootstrap()
         result = self.init_repo(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
         self.enable_ssh(scenario.host)
+        install_file = f"{LIVE_REPO}/hosts/{scenario.host}/install.yml"
+        system_file = f"{LIVE_REPO}/hosts/{scenario.host}/system.yml"
         if scenario.encrypted:
-            install_file = f"{LIVE_REPO}/hosts/{scenario.host}/install.yml"
             # The only `enabled` key in install.yml correspond with encryption
             self.replace_in_file(install_file, "    enabled: false", "    enabled: true")
+        if scenario.wifi:
+            self.replace_in_file(system_file, "  wifi:\n    enabled: false", "  wifi:\n    enabled: true")
+            self.replace_in_file(system_file, "    ssid: null", f"    ssid: {scenario.wifi_ssid}")
+        if not scenario.install_paru:
+            self.replace_in_file(system_file, "install_paru: true", "install_paru: false")
 
     def _unlock(self, passphrase: str) -> None:
         """
