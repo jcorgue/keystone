@@ -126,14 +126,10 @@ poetry run pre-commit run --all-files  # every pre-commit hook, on the whole rep
 ### Testing in a VM
 
 Changes that touch disks, boot or the chroot must be tested on a real install. `sandbox.sh` runs one in a QEMU
-virtual machine booted from the official Arch ISO, with nothing to set up inside it.
+virtual machine booted from the official Arch ISO.
 
-**Requirements** on the host: KVM (`/dev/kvm`), QEMU, UEFI firmware, `xorriso`, OpenSSH and curl.
-
-KVM requires hardware virtualization support (Intel VT-x or AMD-V) enabled in the host firmware. The `/dev/kvm`
-device must be accessible to the executing user.
-
-The rest are packages. On Arch:
+**Requirements:** KVM (hardware virtualization enabled in the host firmware, `/dev/kvm` accessible to your user)
+and a few packages. On Arch:
 
 ```bash
 sudo pacman -S --needed qemu-base edk2-ovmf libisoburn openssh curl
@@ -141,109 +137,27 @@ sudo pacman -S --needed qemu-base edk2-ovmf libisoburn openssh curl
 
 On Debian or Ubuntu: `qemu-system-x86 qemu-utils ovmf xorriso openssh-client curl`.
 
-**What `sandbox.sh` does:**
-
-- On first use it downloads the latest Arch ISO, checks its SHA-256 and caches it in `.test_environment/`. Later
-  runs reuse it; `--refresh-iso` checks for a newer one.
-- It configures the live system at boot with [cloud-init](https://cloudinit.readthedocs.io/) (the official ISO
-  supports it). cloud-init:
-  - authorizes an SSH key generated for the VM, so you can log in without a password;
-  - mounts your checkout read-only on `/media/keystone`;
-  - sets `KEYSTONE_SOURCE`, so `bootstrap.sh` installs your working tree instead of downloading `main`.
-- The virtual disk, the key and the logs live in `.test_environment/`, which is ignored by git.
-
-**Install keystone in the VM:**
+Boot the ISO, log in, and install your working tree with a generated config:
 
 ```bash
-./sandbox.sh start --from cd --uefi --wait  # boot the ISO (or --bios) and wait until SSH answers
-./sandbox.sh ssh                            # log in as root
-```
-
-Inside the VM, install your working tree, generate a config repo (it asks a few questions and commits it) and
-install it:
-
-```bash
+./sandbox.sh start --from cd --uefi --wait  # or --bios
+./sandbox.sh ssh                            # then, inside the VM:
 /media/keystone/bootstrap.sh \
     && keystone init --host vm ~/keystone-config \
     && keystone install --host vm ~/keystone-config
 ```
 
-To change the config first, edit `~/keystone-config/hosts/vm/*.yml` and commit: `install` only accepts committed
-config.
-
-```bash
-git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -qam Config
-```
-
-**Boot the installed system:**
-
-```bash
-./sandbox.sh stop
-./sandbox.sh start --from disk --uefi --wait  # same firmware as the install
-```
-
-To log in over SSH, enable it in `hosts/vm/system.yml` before installing, with the VM's public key:
-
-```yaml
-security:
-  ssh:
-    enabled: true
-    ssh_key: "ssh-ed25519 AAAA..."  # contents of .test_environment/id_ed25519.pub
-```
-
-Then log in as the user you created with `init`: `SANDBOX_SSH_USER=<user> ./sandbox.sh ssh`. Without SSH, add
-`--display` to `start` and open the console with a SPICE client (`remote-viewer spice://127.0.0.1:5900`).
-
-**Other options** (`./sandbox.sh --help` lists them all):
-
-- `--reset-disk` starts from an empty disk, and `--disk-size` sets the size of a new one.
-- `./sandbox.sh ssh <command>` runs a single command in the VM.
-- `SANDBOX_CORES` and `SANDBOX_MEM` size the VM (default 4 cores and 8G).
-- To run several VMs at once, give each its own `SANDBOX_DIR` and `SANDBOX_SSH_PORT`. They share the cached ISO.
-
-  ```bash
-  SANDBOX_DIR=/tmp/vm-bios SANDBOX_SSH_PORT=2223 ./sandbox.sh start --from cd --bios --wait
-  SANDBOX_DIR=/tmp/vm-bios SANDBOX_SSH_PORT=2223 ./sandbox.sh ssh
-  ```
-
 ### Running the Integration Tests
 
-The integration tests do the same automatically: in VMs driven by `sandbox.sh`, they run `keystone init` and
-`keystone install` and check the installed system. They need the same host requirements, take about 30 minutes
-in all, and use 8G of RAM per VM, so the default `pytest` run leaves them out. Run them before merging changes to
-roles, disks or boot:
+They do the same automatically, in several VMs (~30 minutes, 8G of RAM per VM). Run them before merging changes
+to roles, disks or boot:
 
 ```bash
-poetry run pytest -m integration --no-cov tests/integration                               # every scenario
-poetry run pytest -m integration --no-cov tests/integration/test_lvm_layout.py -k uefi    # one of them
+poetry run pytest -m integration --no-cov tests/integration
 ```
 
-`--no-cov` is needed: the code under test runs in the VMs, so pytest's coverage would only measure the tests.
-
-| Module | Scenario |
-|--------|----------|
-| `test_lvm_layout.py` | The default install (LVM, no encryption), in UEFI and in BIOS, then checks on the installed system (boot, user, locale, disks, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. |
-| `test_lvm_layout_encrypted.py` | The default install with encryption on (LVM on LUKS), unlocked at boot by typing the passphrase. |
-| `test_standard_layout_encrypted.py` | The standard layout (no LVM) with LUKS and a separate `/var`: root unlocked by the passphrase, `/var` and `/home` by a keyfile through `/etc/crypttab`. Also checks that a second install changes nothing, and boots the system a second time. |
-| `test_errors.py` | Errors reported on the ISO before any disk is touched. |
-
-The VMs live in `.test_environment/integration/` (or `$KEYSTONE_IT_DIR`), emptied when a run starts. When a test
-fails, its VM's diagnostics (serial log, install output, screenshot, journal) go to `artifacts/` in that
-directory, or to `$KEYSTONE_IT_ARTIFACTS`, and its disk is kept. To look at the system yourself, boot it again:
-
-```bash
-SANDBOX_DIR=.test_environment/integration/install-uefi ./sandbox.sh start --from disk --uefi --wait
-SANDBOX_DIR=.test_environment/integration/install-uefi SANDBOX_SSH_USER=alice ./sandbox.sh ssh
-```
-
-In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow) and on
-PRs with the `integration-tests` label. Each scenario runs as its own job, and a failed one uploads its diagnostics
-as an artifact.
-
-To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps of `KeystoneSandbox` in
-`tests/integration/sandbox.py` (`bootstrap`, `init_repo`, `install`, `boot_from_disk`…), and write each check as its
-own test, using its shared checks (`assert_system_running`, `mount_source`, `device_chain`…).
-`docs/development/architecture.md` § Integration tests explains how they work and the pitfalls already found.
+Everything else (booting the installed system, `sandbox.sh` options, the scenarios, diagnostics of failed tests, CI,
+adding a scenario) is in [docs/development/testing.md](docs/development/testing.md).
 
 ## Architecture Decisions
 

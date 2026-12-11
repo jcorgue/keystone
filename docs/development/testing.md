@@ -1,0 +1,160 @@
+# Testing in VMs
+
+How to test keystone on real installs: by hand with `sandbox.sh`, and automatically with the integration tests.
+`CONTRIBUTING.md` has the short version; this is the full one.
+
+---
+
+## Requirements
+
+On the host:
+
+- **KVM**: hardware virtualization support (Intel VT-x or AMD-V) enabled in the host firmware, with the `/dev/kvm`
+  device accessible to the executing user. It doesn't come from a package.
+- **QEMU, UEFI firmware, `xorriso`, OpenSSH and curl**. On Arch:
+
+  ```bash
+  sudo pacman -S --needed qemu-base edk2-ovmf libisoburn openssh curl
+  ```
+
+  On Debian or Ubuntu: `qemu-system-x86 qemu-utils ovmf xorriso openssh-client curl`.
+
+## The sandbox VM
+
+Changes that touch disks, boot or the chroot must be tested on a real install. `sandbox.sh` runs one in a QEMU
+virtual machine booted from the official Arch ISO, with nothing to set up inside it.
+
+**What `sandbox.sh` does:**
+
+- On first use it downloads the latest Arch ISO, checks its SHA-256 and caches it in `.test_environment/`. Later
+  runs reuse it; `--refresh-iso` checks for a newer one.
+- It configures the live system at boot with [cloud-init](https://cloudinit.readthedocs.io/) (the official ISO
+  supports it). cloud-init:
+  - authorizes an SSH key generated for the VM, so you can log in without a password;
+  - mounts your checkout read-only on `/media/keystone`;
+  - sets `KEYSTONE_SOURCE`, so `bootstrap.sh` installs your working tree instead of downloading `main`.
+- The virtual disk, the key and the logs live in `.test_environment/`, which is ignored by git.
+
+**Install keystone in the VM:**
+
+```bash
+./sandbox.sh start --from cd --uefi --wait  # boot the ISO (or --bios) and wait until SSH answers
+./sandbox.sh ssh                            # log in as root
+```
+
+Inside the VM, install your working tree, generate a config repo (it asks a few questions and commits it) and
+install it:
+
+```bash
+/media/keystone/bootstrap.sh \
+    && keystone init --host vm ~/keystone-config \
+    && keystone install --host vm ~/keystone-config
+```
+
+To change the config first, edit `~/keystone-config/hosts/vm/*.yml` and commit: `install` only accepts committed
+config.
+
+```bash
+git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -qam Config
+```
+
+**Boot the installed system:**
+
+```bash
+./sandbox.sh stop
+./sandbox.sh start --from disk --uefi --wait  # same firmware as the install
+```
+
+To log in over SSH, enable it in `hosts/vm/system.yml` before installing, with the VM's public key:
+
+```yaml
+security:
+  ssh:
+    enabled: true
+    ssh_key: "ssh-ed25519 AAAA..."  # contents of .test_environment/id_ed25519.pub
+```
+
+Then log in as the user you created with `init`: `SANDBOX_SSH_USER=<user> ./sandbox.sh ssh`. Without SSH, add
+`--display` to `start` and open the console with a SPICE client (`remote-viewer spice://127.0.0.1:5900`).
+
+**Other options** (`./sandbox.sh --help` lists them all):
+
+- `--reset-disk` starts from an empty disk, and `--disk-size` sets the size of a new one.
+- `./sandbox.sh ssh <command>` runs a single command in the VM.
+- `SANDBOX_CORES` and `SANDBOX_MEM` size the VM (default 4 cores and 8G).
+- To run several VMs at once, give each its own `SANDBOX_DIR` and `SANDBOX_SSH_PORT`. They share the cached ISO.
+
+  ```bash
+  SANDBOX_DIR=/tmp/vm-bios SANDBOX_SSH_PORT=2223 ./sandbox.sh start --from cd --bios --wait
+  SANDBOX_DIR=/tmp/vm-bios SANDBOX_SSH_PORT=2223 ./sandbox.sh ssh
+  ```
+
+## Integration tests
+
+The integration tests do the same automatically: in VMs driven by `sandbox.sh`, they run `keystone init` and
+`keystone install` and check the installed system. They need the same host requirements, take about 30 minutes
+in all, and use 8G of RAM per VM. They carry the `integration` marker, which the default `pytest` run deselects
+(`addopts` in `pyproject.toml`), so neither the unit tests nor the pre-commit hooks boot a VM. Run them before
+merging changes to roles, disks or boot:
+
+```bash
+poetry run pytest -m integration --no-cov tests/integration                               # every scenario
+poetry run pytest -m integration --no-cov tests/integration/test_lvm_layout.py -k uefi    # one of them
+```
+
+`--no-cov` is needed: the code under test runs in the VMs, so pytest's coverage would only measure the tests.
+
+| Module | Scenario |
+|--------|----------|
+| `test_lvm_layout.py` | The default install (LVM, no encryption), in UEFI and in BIOS, then checks on the installed system (boot, user, locale, disks, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. |
+| `test_lvm_layout_encrypted.py` | The default install with encryption on (LVM on LUKS), unlocked at boot by typing the passphrase. |
+| `test_standard_layout_encrypted.py` | The standard layout (no LVM) with LUKS and a separate `/var`: root unlocked by the passphrase, `/var` and `/home` by a keyfile through `/etc/crypttab`. Also checks that a second install changes nothing, and boots the system a second time. |
+| `test_errors.py` | Errors reported on the ISO before any disk is touched. |
+
+The VMs live in `.test_environment/integration/` (or `$KEYSTONE_IT_DIR`), emptied when a run starts. When a test
+fails, its VM's diagnostics (serial log, install output, screenshot, journal) go to `artifacts/` in that
+directory, or to `$KEYSTONE_IT_ARTIFACTS`, and its disk is kept. To look at the system yourself, boot it again:
+
+```bash
+SANDBOX_DIR=.test_environment/integration/install-uefi ./sandbox.sh start --from disk --uefi --wait
+SANDBOX_DIR=.test_environment/integration/install-uefi SANDBOX_SSH_USER=alice ./sandbox.sh ssh
+```
+
+In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow) and on
+PRs with the `integration-tests` label. Each scenario runs as its own job, and a failed one uploads its diagnostics
+as an artifact.
+
+To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps of `KeystoneSandbox` in
+`tests/integration/sandbox.py` (`prepare`, `commit`, `install`, `boot_from_disk`…), and write each check as its
+own test, using its shared checks (`assert_system_running`, `mount_source`, `device_chain`…).
+
+### How they work
+
+- **One VM per scenario, many checks.** A module-scoped fixture installs once (per firmware in `test_lvm_layout.py`)
+  and each check is its own test, so a failure names what broke without reinstalling for every check.
+- **`sandbox.sh` is the only way to the VM.** `tests/integration/sandbox.py` wraps it in a keystone-agnostic
+  `Sandbox`, which `KeystoneSandbox` extends with the scenario steps and checks. Each VM gets its own `SANDBOX_DIR`
+  and SSH port under `.test_environment/integration/` (`$KEYSTONE_IT_DIR`). Not under pytest's temporary
+  directory: it is often a tmpfs, and an installed disk takes several GB there.
+- **The live system is driven over SSH** (cloud-init sets it up). `keystone init` gets its answers on stdin. The
+  installed system enables `security.ssh` with the VM's key, and checks needing root go through `sudo -S` with
+  the user's password, which also proves the hash `init` generated.
+- **QEMU's monitor** (`monitor.sock`) takes screenshots for the diagnostics and types the LUKS passphrase at boot
+  (`sendkey`). Typing waits for the line OVMF logs on the serial console as it hands over to GRUB. SeaBIOS logs
+  nothing there, so the encrypted scenarios boot in UEFI. QEMU empties the serial log on every start, so each boot
+  waits for its own line.
+- **On failure**, the serial log, the install output, a screenshot and, if SSH answers, the journal go to
+  `$KEYSTONE_IT_ARTIFACTS` (CI uploads them), and the VM's disk is kept to boot it again with `sandbox.sh`.
+
+### Pitfalls
+
+Each of these already broke a run once:
+
+- **Shut the VM down cleanly before booting the installed disk** (`Sandbox.graceful_stop`). `sandbox.sh stop` kills
+  QEMU, and what ext4 hasn't written yet is lost: recently written files come back empty, and systemd treats an
+  empty unit file as masked.
+- **`sendkey` sends keys, not characters.** The initramfs maps them with the configured `KEYMAP`, so typed text
+  only uses keys that are the same in every layout the tests use (lowercase letters and digits).
+- **Nothing may be typed while GRUB shows its menu**, where `e` and `c` are commands. GRUB logs nothing to the
+  serial console; the tests wait for the firmware's "starting … GRUB" line and let the menu time out.
+- **Error messages go to stderr**, prompts to stdout.
