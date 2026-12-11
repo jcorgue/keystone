@@ -235,7 +235,7 @@ class Sandbox:
     # Execution
     # ----------------------
 
-    def _script(
+    def _sandbox_sh(
         self, *args: str, timeout: int, stdin: str | None = None, check: bool = True
     ) -> subprocess.CompletedProcess[str]:
         """
@@ -267,13 +267,13 @@ class Sandbox:
         Boot from the ISO (`cd`) or the installed disk (`disk`) and, with `wait`, wait until SSH answers as `user`.
         """
         self.user = user
-        self._script("start", "--from", source, f"--{firmware}", *(["--wait"] if wait else []), timeout=600)
+        self._sandbox_sh("start", "--from", source, f"--{firmware}", *(["--wait"] if wait else []), timeout=600)
 
     def stop(self) -> None:
         """
         Kill the VM at once, like pulling the plug. Does nothing if it isn't running.
         """
-        self._script("stop", timeout=60)
+        self._sandbox_sh("stop", timeout=60)
 
     def graceful_stop(self) -> None:
         """
@@ -301,7 +301,7 @@ class Sandbox:
         timeout: int = _COMMAND_TIMEOUT,
     ) -> subprocess.CompletedProcess[str]:
         """
-        Run a shell command via SSH in the VM and return its result.
+        Run a shell command in the VM over SSH (`sandbox.sh ssh`) and return its result.
 
         Args:
             command: Shell command, run by the remote user's shell.
@@ -322,7 +322,7 @@ class Sandbox:
             # Pass sudo password via stdin along with other optional stdin params
             stdin = f"{self.sudo_password}\n{stdin or ''}"
 
-        return self._script("ssh", command, timeout=timeout, stdin=stdin, check=check)
+        return self._sandbox_sh("ssh", command, timeout=timeout, stdin=stdin, check=check)
 
     def _wait_for_serial(self, pattern: re.Pattern[str], deadline: float) -> None:
         """
