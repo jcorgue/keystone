@@ -106,9 +106,9 @@ poetry run pytest -m integration --no-cov tests/integration/test_lvm_layout.py -
 
 | Module | Scenario |
 |--------|----------|
-| `test_lvm_layout.py` | The default install (LVM, no encryption), in UEFI and in BIOS, then checks on the installed system (boot, user, locale, disks, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. |
+| `test_lvm_layout.py` | The default install (LVM, no encryption, paru off), in UEFI and in BIOS, then checks on the installed system (boot, user, locale, the template's defaults, disks, detected video drivers, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. |
 | `test_lvm_layout_encrypted.py` | The default install with encryption on (LVM on LUKS), unlocked at boot by typing the passphrase. |
-| `test_standard_layout_encrypted.py` | The standard layout (no LVM) with LUKS and a separate `/var`: root unlocked by the passphrase, `/var` and `/home` by a keyfile through `/etc/crypttab`. Also checks that a second install changes nothing, and boots the system a second time. |
+| `test_standard_layout_encrypted.py` | Every non-default option in one VM. The standard layout (no LVM) with LUKS and a separate `/var`: root unlocked by the passphrase, `/var` and `/home` by a keyfile through `/etc/crypttab`. Also a root password, zsh, a domain, classic interface names, a Wi-Fi profile, root SSH login with keys only, manual video drivers, extra packages and paru. Checks that a second install changes nothing, and boots the system a second time. |
 | `test_errors.py` | Errors reported on the ISO before any disk is touched. |
 
 The VMs live in `.test_environment/integration/` (or `$KEYSTONE_IT_DIR`), emptied when a run starts. When a test
@@ -127,6 +127,26 @@ as an artifact.
 To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps of `KeystoneSandbox` in
 `tests/integration/sandbox.py` (`prepare`, `commit`, `install`, `boot_from_disk`…), and write each check as its
 own test, using its shared checks (`assert_system_running`, `mount_source`, `device_chain`…).
+
+Options the template leaves at their default are checked in `test_lvm_layout.py`; the others are turned on in
+`test_standard_layout_encrypted.py`, so covering a new option rarely needs a new VM. paru is only built there: it
+compiles from the AUR and slows every install that has it.
+
+### What they don't cover
+
+A VM can't reproduce everything a real machine has:
+
+- **Connecting to a Wi-Fi network.** The tests check the profile keystone writes and, with an interface simulated by
+  `mac80211_hwsim`, that NetworkManager can drive it. There is no access point, so the connection itself isn't
+  tried.
+- **GPU detection on real hardware.** The VM only has QEMU's GPU, so `auto` is only checked against it. The
+  NVIDIA, AMD and Intel mappings are covered by the unit tests.
+- **Desktop environments** (`desktop_env`). They install fine in a VM, but download several GB: too slow for every
+  run.
+- **A non-default `ssh_port`.** The tests reach the VM through QEMU's forward to the guest's port 22.
+- **The firmware's boot entries on a real machine.** The UEFI run checks the NVRAM entry in OVMF only.
+- **Encryption under BIOS.** SeaBIOS logs nothing on the serial console, so the tests can't tell when to type the
+  passphrase (see below): the encrypted scenarios boot in UEFI.
 
 ### How they work
 
