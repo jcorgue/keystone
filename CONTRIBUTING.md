@@ -128,7 +128,12 @@ poetry run pre-commit run --all-files  # every pre-commit hook, on the whole rep
 Changes that touch disks, boot or the chroot must be tested on a real install. `sandbox.sh` runs one in a QEMU
 virtual machine booted from the official Arch ISO, with nothing to set up inside it.
 
-**Requirements** on the host: KVM (`/dev/kvm`), QEMU, UEFI firmware, `xorriso`, OpenSSH and curl. On Arch:
+**Requirements** on the host: KVM (`/dev/kvm`), QEMU, UEFI firmware, `xorriso`, OpenSSH and curl.
+
+KVM requires hardware virtualization support (Intel VT-x or AMD-V) enabled in the host firmware. The `/dev/kvm`
+device must be accessible to the executing user.
+
+The rest are packages. On Arch:
 
 ```bash
 sudo pacman -S --needed qemu-base edk2-ovmf libisoburn openssh curl
