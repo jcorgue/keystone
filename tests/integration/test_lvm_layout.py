@@ -1,11 +1,13 @@
 """
 Suite of integration tests for the default install, in UEFI and in BIOS: the repo `keystone init` generates, with
-only SSH enabled, installed from the live ISO.
+SSH enabled and paru turned off (building it is slow: `test_standard_layout_encrypted.py` checks it), installed
+from the live ISO.
 
 That is the template's LVM layout without encryption: `/boot` and an 8 GiB swap on plain partitions, `/` (40 GiB)
 and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover the boot, the
-system config `init` asked for (hostname, user, timezone, keymap…), `machine.yml`, the working copy, and that a
-second install changes nothing (UEFI only).
+system config `init` asked for (hostname, user, timezone, keymap…) and the template's defaults (root locked, no
+domain, predictable interface names, video drivers detected), `machine.yml`, the working copy, and that a second
+install changes nothing (UEFI only).
 
 Each firmware gets one install, shared by every check of the module, so a failure names the check that broke
 without reinstalling for each one.
@@ -179,6 +181,54 @@ def test_ssh_refuses_passwords(installed: Installed):
     versions.
     """
     assert "passwordauthentication no" in installed.vm.run("sshd -T", sudo=True).stdout.lower().splitlines()
+
+
+def test_root_is_locked(installed: Installed):
+    """
+    Test that root has no usable password when `root_password` is left empty, as the template recommends: nobody
+    can log in as root with a password.
+    """
+    status = installed.vm.run("passwd --status root", sudo=True).stdout.split()
+
+    assert status[1] == "L", status
+
+
+def test_default_domain(installed: Installed, scenario: Scenario):
+    """
+    Test that without a domain, `/etc/hosts` resolves the hostname under `localdomain`.
+    """
+    hostname = scenario.hostname or scenario.host
+
+    assert f"127.0.1.1 {hostname} {hostname}.localdomain" in installed.vm.run("cat /etc/hosts").stdout.splitlines()
+
+
+def test_predictable_interface_names(installed: Installed):
+    """
+    Test that without `default_if_names` the kernel keeps its predictable interface names: no `eth0`.
+    """
+    vm = installed.vm
+
+    assert "net.ifnames=0" not in vm.run("cat /proc/cmdline").stdout.split()
+    assert vm.run("test -e /sys/class/net/eth0", check=False).returncode != 0
+
+
+# ----------------------
+# Packages
+# ----------------------
+
+
+def test_video_drivers_detected(installed: Installed):
+    """
+    Test that `init` picked `auto` for QEMU's GPU, and that the install detected it and installed its driver, mesa.
+    """
+    assert installed.vm.run("pacman -Q mesa", check=False).returncode == 0
+
+
+def test_paru_is_not_installed(installed: Installed):
+    """
+    Test that `install_paru: false` skips paru.
+    """
+    assert installed.vm.run("command -v paru", check=False).returncode != 0
 
 
 # ----------------------

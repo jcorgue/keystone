@@ -1,16 +1,22 @@
 """
-Suite of integration tests for the standard layout (one partition per mount point, no LVM), encrypted, with a
-separate 4 GiB `/var`, in UEFI: installed twice to check that the second install changes nothing, and booted twice.
+Suite of integration tests for the non-default options: everything `test_lvm_layout.py` leaves as the template has
+it, this scenario changes, so one more VM covers them all. In UEFI, installed twice to check that the second install
+changes nothing, and booted twice.
 
-The root partition is unlocked at boot by typing the passphrase; `/var` and `/home` are unlocked from a keyfile on
-the root filesystem, through `/etc/crypttab`.
+- Disks: the standard layout (one partition per mount point, no LVM), encrypted, with a separate 4 GiB `/var`. The
+  root partition is unlocked at boot by typing the passphrase; `/var` and `/home` are unlocked from a keyfile on
+  the root filesystem, through `/etc/crypttab`.
+- System: a root password, zsh as the user's shell, a domain, classic interface names (`eth0`), a Wi-Fi profile,
+  root login over SSH with keys only, manual video drivers, extra packages and paru.
 """
 
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 import pytest
 
+from keystone.scaffold import hash_password
 from tests.integration.conftest import VmFactory
 from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneSandbox, Scenario, changed_tasks
 
@@ -21,6 +27,11 @@ _KEYFILE = "/etc/cryptsetup-keys.d/non-root.key"
 _ENCRYPTED_MOUNTS = {"/": "crypt_root", "/var": "crypt_var", "/home": "crypt_home"}
 """Mount point of each encrypted partition, and the name of its LUKS mapping."""
 
+_DOMAIN = "keystone.test"
+_VIDEO_DRIVER = "vulkan-swrast"
+_EXTRA_PACKAGE = "htop"
+_WIFI_TIMEOUT = 30
+
 # ----------------------
 # Fixtures
 # ----------------------
@@ -29,33 +40,50 @@ _ENCRYPTED_MOUNTS = {"/": "crypt_root", "/var": "crypt_var", "/home": "crypt_hom
 @dataclass
 class StandardInstall:
     """
-    The installed system, booted from its disk and unlocked, and the output of the second install.
+    The installed system, booted from its disk and unlocked, the output of the second install, and the root password
+    hash it was configured with.
     """
 
     vm: KeystoneSandbox
     second_run: str
+    root_password_hash: str
 
 
 @pytest.fixture(scope="module")
 def scenario() -> Scenario:
     """
-    The default configuration, encrypted.
+    The default answers, encrypted, with the Wi-Fi profile on, and paru kept on: the only scenario that builds it.
     """
-    return Scenario(encrypted=True)
+    return Scenario(encrypted=True, wifi=True, install_paru=True)
 
 
 @pytest.fixture(scope="module")
 def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall]:
     """
-    Install the standard layout with encryption and a 4 GiB `/var` twice in the same ISO session, then boot from
-    disk and unlock it.
+    Install the standard layout with encryption and a 4 GiB `/var`, and every other non-default option, twice in the
+    same ISO session, then boot from disk and unlock it.
+
+    The video drivers are set by hand over what `init` detected in the VM (QEMU's GPU, `auto`).
     """
     install_file = f"{LIVE_REPO}/hosts/{scenario.host}/install.yml"
+    system_file = f"{LIVE_REPO}/hosts/{scenario.host}/system.yml"
+    root_password_hash = hash_password("keystone-root-test")
     with make_vm("standard") as vm:
         vm.prepare(scenario, Firmware.UEFI)
         vm.replace_in_file(install_file, "layout: lvm", "layout: standard")
         vm.replace_in_file(install_file, "var: null", "var: 4 GiB")
-        vm.commit("Use the standard layout, encrypted, with /var")
+        for old, new in [
+            ("root_password: null", f'root_password: "{root_password_hash}"'),
+            ("shell: bash", "shell: zsh"),
+            ("domain: null", f"domain: {_DOMAIN}"),
+            ("default_if_names: false", "default_if_names: true"),
+            ("permit_root_login: no", "permit_root_login: prohibit-password"),
+            ("mode: auto", "mode: manual"),
+            ("    packages:  #", f"    packages: [{_VIDEO_DRIVER}]  #"),
+            ("extra: []", f"extra: [{_EXTRA_PACKAGE}]"),
+        ]:
+            vm.replace_in_file(system_file, old, new)
+        vm.commit("Use every non-default option")
 
         result = vm.install(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
@@ -64,7 +92,7 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
         assert result.returncode == 0, result.stdout + result.stderr
 
         vm.boot_from_disk(Firmware.UEFI, scenario)
-        yield StandardInstall(vm, second_run=result.stdout)
+        yield StandardInstall(vm, second_run=result.stdout, root_password_hash=root_password_hash)
 
 
 # ----------------------
@@ -159,6 +187,119 @@ def test_swap_is_active(standard: StandardInstall):
     devices = standard.vm.run("swapon --show=NAME --noheadings").stdout.split()
 
     assert [standard.vm.device_size(device) for device in devices] == [8 * GIB]
+
+
+# ----------------------
+# System config
+# ----------------------
+
+
+def test_root_password(standard: StandardInstall):
+    """
+    Test that root's password is the configured hash, as given: keystone stores it, never hashes it again.
+    """
+    shadow = standard.vm.run("getent shadow root", sudo=True).stdout
+
+    assert shadow.split(":")[1] == standard.root_password_hash
+
+
+def test_user_shell(standard: StandardInstall, scenario: Scenario):
+    """
+    Test that the user logs in with the configured shell, zsh, which keystone installs since it isn't in the base
+    system.
+    """
+    assert standard.vm.run(f"getent passwd {scenario.user}").stdout.strip().endswith(":/usr/bin/zsh")
+
+
+def test_domain(standard: StandardInstall, scenario: Scenario):
+    """
+    Test that `/etc/hosts` resolves the hostname with the configured domain.
+    """
+    hostname = scenario.hostname or scenario.host
+
+    assert f"127.0.1.1 {hostname} {hostname}.{_DOMAIN}" in standard.vm.run("cat /etc/hosts").stdout.splitlines()
+
+
+def test_classic_interface_names(standard: StandardInstall):
+    """
+    Test that with `default_if_names` the kernel names the network interface `eth0`, not a predictable name.
+    """
+    vm = standard.vm
+
+    assert "net.ifnames=0" in vm.run("cat /proc/cmdline").stdout.split()
+    assert vm.run("test -e /sys/class/net/eth0", check=False).returncode == 0
+
+
+def test_ssh_root_login_needs_a_key(standard: StandardInstall):
+    """
+    Test that the SSH server lets root in with a key only, as configured (`prohibit-password`).
+
+    `sshd -T` prints `prohibit-password` under its older name, `without-password`, in some OpenSSH versions.
+    """
+    config = standard.vm.run("sshd -T", sudo=True).stdout.lower().splitlines()
+
+    assert {"permitrootlogin prohibit-password", "permitrootlogin without-password"} & set(config)
+
+
+# ----------------------
+# Packages
+# ----------------------
+
+
+@pytest.mark.parametrize("package", [_VIDEO_DRIVER, _EXTRA_PACKAGE])
+def test_package_is_installed(standard: StandardInstall, package: str):
+    """
+    Test that the manual video drivers and the extra packages are installed.
+    """
+    assert standard.vm.run(f"pacman -Q {package}", check=False).returncode == 0
+
+
+def test_paru_runs(standard: StandardInstall):
+    """
+    Test that paru, built from the AUR during the install, runs for the user.
+    """
+    assert standard.vm.run("paru --version", check=False).returncode == 0
+
+
+# ----------------------
+# Wi-Fi
+# ----------------------
+
+
+def test_wifi_profile(standard: StandardInstall, scenario: Scenario):
+    """
+    Test that the Wi-Fi profile is written for the configured SSID, readable by root only, and without the
+    passphrase in clear: keystone stores the PSK derived from it.
+    """
+    vm = standard.vm
+    path = f"/etc/NetworkManager/system-connections/{scenario.wifi_ssid}.nmconnection"
+    profile = vm.run(f"cat {path}", sudo=True).stdout
+
+    assert f"ssid={scenario.wifi_ssid}" in profile.splitlines()
+    assert scenario.wifi_passphrase not in profile
+    assert vm.run(f"stat --format='%U %a' {path}", sudo=True).stdout.strip() == "root 600"
+
+
+def test_wifi_interface_is_usable(standard: StandardInstall, scenario: Scenario):
+    """
+    Test that NetworkManager loads the profile and can drive a Wi-Fi interface, simulated with `mac80211_hwsim`:
+    the interface becomes `disconnected` (ready, with no network in range), not `unavailable`, which would mean a
+    missing piece such as the supplicant.
+
+    No access point exists, so the connection itself isn't tested.
+    """
+    vm = standard.vm
+    vm.run("modprobe mac80211_hwsim radios=1", sudo=True)
+    # NetworkManager picks the new interface up asynchronously, through transitional states
+    deadline = time.monotonic() + _WIFI_TIMEOUT
+    devices = vm.run("nmcli --terse --fields TYPE,STATE device").stdout.splitlines()
+    while "wifi:disconnected" not in devices and time.monotonic() < deadline:
+        time.sleep(1)
+        devices = vm.run("nmcli --terse --fields TYPE,STATE device").stdout.splitlines()
+    connections = vm.run("nmcli --terse --fields NAME connection show").stdout.splitlines()
+
+    assert "wifi:disconnected" in devices, devices
+    assert scenario.wifi_ssid in connections
 
 
 # ----------------------
