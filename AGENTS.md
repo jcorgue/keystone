@@ -24,6 +24,8 @@ milestone) before assuming a feature exists or building on legacy code.
 
 - `docs/development/architecture.md`: modules, config contract conventions, execution contexts, state file, secrets, and
   ansible-runner gotchas. Read the relevant section before changing that area.
+- `docs/development/testing.md`: the sandbox VM and the integration tests, how they work and the pitfalls already
+  found. Read it before changing `sandbox.sh` or `tests/integration/`.
 - `docs/adr/`: Architecture Decision Records (ADR-0001…). Don't contradict one silently; propose a new ADR that
   supersedes it.
 - [GitHub Project #7](https://github.com/users/jcorgue/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release
@@ -46,7 +48,7 @@ poetry run ruff check --fix . && poetry run ruff format .
 poetry run pyright                          # type check keystone/ and tests/
 poetry run pytest                           # unit tests, fails under 90% coverage (no real hardware)
 poetry run pytest -m integration --no-cov tests/integration  # installs in QEMU VMs (~30 min, KVM): before merging
-                                            # role, disk or boot changes; CONTRIBUTING.md § Running the Integration Tests
+                                            # role, disk or boot changes; docs/development/testing.md
 poetry run ansible-lint keystone/ansible
 poetry run keystone validate --schema-only --host test tests/fixtures/data/repo  # CLI from the dev venv
 
@@ -69,7 +71,7 @@ git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -
 # the key in .test_environment/id_ed25519.pub before installing, then: SANDBOX_SSH_USER=<user> ./sandbox.sh ssh
 ```
 
-Host requirements, the other `sandbox.sh` options and running several VMs at once: `CONTRIBUTING.md` § Testing in a VM.
+Host requirements, the other `sandbox.sh` options and running several VMs at once: `docs/development/testing.md`.
 
 ## Definition of done
 
