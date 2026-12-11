@@ -135,6 +135,10 @@ Breaking changes get a `!`, after the scope if there is one: `feat!: Split confi
 `feat(contract)!: Rename disks.layout`. Suggest a commit message at the end
 of each logical change. Don't commit unless asked.
 
+When committing several changes in a row, make **one commit per command** and check its exit code before staging
+the next. A commit that fails a hook (e.g. a 51-character subject) leaves its files staged, and a chained next
+commit silently takes them in. Don't hide the exit code behind a pipe (`git commit … | grep`).
+
 ## Branches and PRs
 
 `main` is protected: it only changes through PRs whose `lint-and-unit-tests` workflow checks pass, and it keeps a
