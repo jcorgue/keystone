@@ -493,14 +493,18 @@ def test_disk_rest_of_disk_partition(live_system, make_install, install_data, pa
     make_install(install_data)
 
 
-def test_disk_rest_of_disk_only_once(make_install, install_data):
+@pytest.mark.parametrize("schema_only", [False, True])
+def test_disk_rest_of_disk_only_once(make_install, install_data, schema_only):
     """
-    Test that two partitions can't both take the rest of the disk.
+    Test that two partitions can't both take the rest of the disk, in schema-only validation too: the rule doesn't
+    depend on the machine.
     """
     install_data["disks"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
 
-    with pytest.raises(ValidationError, match="Only one partition can use the value '100%FREE'"):
-        make_install(install_data)
+    with pytest.raises(ValidationError, match="Only one partition can use the value '100%FREE'") as exc_info:
+        make_install(install_data, schema_only=schema_only)
+
+    assert ("disks", "partitions") in _error_locations(exc_info)
 
 
 @pytest.mark.parametrize(
@@ -528,17 +532,6 @@ def test_disk_rest_of_disk_minimum(live_system, make_install, install_data, part
     live_system.disk_usable_space.return_value = fixed + minimum - MIB
     with pytest.raises(ValidationError, match=f"Minimum size for partition '{partition}' is {minimum_text}"):
         make_install(install_data)
-
-
-def test_disk_schema_only_skips_disk_checks(live_system, make_install, install_data):
-    """
-    Test that schema-only validation doesn't look at the disk, even with two "100%FREE" partitions.
-    """
-    install_data["disks"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
-    make_install(install_data, schema_only=True)
-
-    live_system.disk_exists.assert_not_called()
-    live_system.disk_usable_space.assert_not_called()
 
 
 def test_disk_rejects_unknown_layout(make_install, install_data):

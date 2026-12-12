@@ -618,6 +618,20 @@ class PartitionsConfig(_StrictModel):
     var: SizeVar | None = None
     home: SizeHome | None = None
 
+    @model_validator(mode="after")
+    def validate_single_rest_of_disk(self) -> PartitionsConfig:
+        """
+        Check that at most one partition takes the rest of the disk. Needs no live system, so it runs in schema-only
+        validation too.
+
+        Raises:
+            ValueError: If more than one partition uses `REST_OF_DISK_KEYWORD`.
+        """
+        sizes = self.model_dump(exclude_none=True).values()
+        if list(sizes).count(REST_OF_DISK_KEYWORD) > 1:
+            raise ValueError(f"Only one partition can use the value '{REST_OF_DISK_KEYWORD}'")
+        return self
+
 
 class DiskConfig(_StrictModel):
     """
@@ -655,13 +669,10 @@ class DiskConfig(_StrictModel):
 
         # Iterate over all the partitions to calculate all the bytes
         for partition, size in partition_dict.items():
+            # At most one, by `PartitionsConfig.validate_single_rest_of_disk`
             if size == REST_OF_DISK_KEYWORD:
-                # Ensure only one partition choose `REST_OF_DISK_KEYWORD` value
-                if dynamic_partition:
-                    raise ValueError(f"Only one partition can use the value '{REST_OF_DISK_KEYWORD}'")
-                else:
-                    dynamic_partition = partition
-                    continue
+                dynamic_partition = partition
+                continue
 
             requested_bytes += convert_size_to_bytes(size)
 
