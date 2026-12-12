@@ -138,9 +138,11 @@ there: it compiles from the AUR and slows every install that has it.
 
 A VM can't reproduce everything a real machine has:
 
-- **Connecting to a Wi-Fi network.** The tests check the profile keystone writes and, with an interface simulated by
-  `mac80211_hwsim`, that NetworkManager can drive it. There is no access point, so the connection itself isn't
-  tried.
+- **Connecting to a Wi-Fi network**, in either place keystone does it:
+  - On the installed system, the tests check the NetworkManager profile and, with an interface simulated by
+    `mac80211_hwsim`, that NetworkManager can drive it. There is no access point, so no connection is made.
+  - During `install`, on the live ISO, keystone joins the configured network only when the ISO has no internet
+    (with `iwctl`). The VM always has internet through QEMU, so that step is always skipped.
 - **GPU detection on real hardware.** The VM only has QEMU's GPU, so `auto` is only checked against it. The
   NVIDIA, AMD and Intel mappings are covered by the unit tests.
 - **Desktop environments** (`desktop_env`). They install fine in a VM, but download several GB: too slow for every
