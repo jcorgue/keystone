@@ -155,8 +155,7 @@ class Scenario:
     wifi_passphrase: str = "keystone-wifi-test"
     install_paru: bool = False
     """Whether `prepare` keeps `packages.install_paru` on, as `keystone init` generates it. Building paru is slow, so
-    only the
-    scenario that checks it does."""
+    only the scenario that checks it does."""
 
 
 # ----------------------
