@@ -91,24 +91,19 @@ def test_run_install_playbook_paths(fake_run, fake_plan):
     assert Path(kwargs["inventory"]) == project_dir / "inventory.yml"
 
 
-def test_run_install_private_data_dir(fake_run, fake_plan, private_data_dir):
+@pytest.mark.parametrize("existing", [False, True])
+def test_run_install_private_data_dir(fake_run, fake_plan, private_data_dir, existing):
     """
-    Test that the stable private data dir is created with mode 0700 before ansible-runner needs it.
+    Test that the stable private data dir is created with mode 0700 before ansible-runner needs it, or reused when a
+    previous run left it.
     """
+    if existing:
+        private_data_dir.mkdir(mode=0o700)
     runner.run_install(fake_plan)
 
     assert fake_run.kwargs["private_data_dir"] == private_data_dir
     assert fake_run.private_dir_existed is True
     assert stat.S_IMODE(private_data_dir.stat().st_mode) == 0o700
-
-
-def test_run_install_existing_private_data_dir(fake_run, fake_plan, private_data_dir):
-    """
-    Test that an existing private data dir from a previous run is reused.
-    """
-    private_data_dir.mkdir(mode=0o700)
-    runner.run_install(fake_plan)
-    assert fake_run.private_dir_existed is True
 
 
 def test_run_install_artifacts_and_env_files(fake_run, fake_plan):
@@ -176,29 +171,16 @@ def test_secrets_not_in_extravars(fake_run, fake_plan):
         assert value not in dumped
 
 
-def test_secrets_file_during_run(fake_run, fake_plan):
+def test_secrets_file(fake_run, fake_plan, private_data_dir):
     """
-    Test that during the run the secrets file exists, is readable only by its owner and holds the plan's secrets.
+    Test that during the run the secrets file holds the plan's secrets, readable only by its owner, outside the
+    persistent ansible-runner artifacts, and that it is deleted once the run ends.
     """
     runner.run_install(fake_plan)
 
     assert fake_run.secrets_file.mode == 0o600
     assert fake_run.secrets_file.content == fake_plan.secrets
-
-
-def test_secrets_file_outside_private_data_dir(fake_run, fake_plan, private_data_dir):
-    """
-    Test that the secrets file isn't stored with the persistent ansible-runner artifacts.
-    """
-    runner.run_install(fake_plan)
     assert not fake_run.secrets_file.path.is_relative_to(private_data_dir)
-
-
-def test_secrets_file_removed_after_run(fake_run, fake_plan):
-    """
-    Test that the secrets file is deleted once the run ends.
-    """
-    runner.run_install(fake_plan)
     assert not fake_run.secrets_file.path.exists()
 
 
@@ -219,21 +201,18 @@ def test_secrets_file_removed_when_run_fails(monkeypatch, private_data_dir, fake
     assert not seen["path"].exists()
 
 
-def test_secret_env_vars_blanked(fake_run, fake_plan):
+@pytest.mark.parametrize(
+    "secret_env_vars, envvars",
+    [([WIFI_ENV_VAR, LUKS_ENV_VAR], {WIFI_ENV_VAR: "", LUKS_ENV_VAR: ""}), ([], {})],
+)
+def test_secret_env_vars_blanked(fake_run, fake_plan, secret_env_vars, envvars):
     """
-    Test that the env vars secrets came from are blanked for the child, so artifacts don't record them.
+    Test that the env vars secrets came from, and only those, are blanked for the child, so artifacts don't record
+    them.
     """
+    fake_plan.secret_env_vars = secret_env_vars
     runner.run_install(fake_plan)
-    assert fake_run.kwargs["envvars"] == {WIFI_ENV_VAR: "", LUKS_ENV_VAR: ""}
-
-
-def test_no_secret_env_vars(fake_run, fake_plan):
-    """
-    Test that a plan without secret env vars blanks nothing.
-    """
-    fake_plan.secret_env_vars = []
-    runner.run_install(fake_plan)
-    assert fake_run.kwargs["envvars"] == {}
+    assert fake_run.kwargs["envvars"] == envvars
 
 
 # ----------------------
