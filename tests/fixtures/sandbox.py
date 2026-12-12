@@ -53,7 +53,6 @@ _MONITOR_PROMPT = b"(qemu) "
 _QCODES = {"\n": "ret"}
 """QEMU key names of the characters that aren't their own name (`sendkey a` types `a`)."""
 
-
 _UNLOCK_TIMEOUT = 300
 _RETYPE_INTERVAL = 10
 
