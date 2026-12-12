@@ -25,7 +25,7 @@ milestone) before assuming a feature exists or building on legacy code.
 - `docs/development/architecture.md`: modules, config contract conventions, execution contexts, state file, secrets, and
   ansible-runner gotchas. Read the relevant section before changing that area.
 - `docs/development/testing.md`: the sandbox VM and the integration tests, how they work and the pitfalls already
-  found. Read it before changing `sandbox.sh` or `tests/integration/`.
+  found. Read it before changing `sandbox.sh`, `tests/fixtures/sandbox.py` or `tests/integration/`.
 - `docs/adr/`: Architecture Decision Records (ADR-0001…). Don't contradict one silently; propose a new ADR that
   supersedes it.
 - [GitHub Project #7](https://github.com/users/jcorgue/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release

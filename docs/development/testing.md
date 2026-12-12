@@ -127,7 +127,7 @@ it finishes, so look at its result before merging changes to roles, disks or boo
 job, and a failed one uploads its diagnostics as an artifact.
 
 To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps of `KeystoneSandbox` in
-`tests/integration/sandbox.py` (`prepare`, `commit`, `install`, `boot_from_disk`…), and write each check as its
+`tests/fixtures/sandbox.py` (`prepare`, `commit`, `install`, `boot_from_disk`…), and write each check as its
 own test, using its shared checks (`assert_system_running`, `mount_source`, `device_chain`…).
 
 Options `keystone init` generates with their default value are checked in `test_lvm_layout.py`; the others are
@@ -154,7 +154,7 @@ A VM can't reproduce everything a real machine has:
 
 - **One VM per scenario, many checks.** A module-scoped fixture installs once (per firmware in `test_lvm_layout.py`)
   and each check is its own test, so a failure names what broke without reinstalling for every check.
-- **`sandbox.sh` is the only way to the VM.** `tests/integration/sandbox.py` wraps it in a keystone-agnostic
+- **`sandbox.sh` is the only way to the VM.** `tests/fixtures/sandbox.py` wraps it in a keystone-agnostic
   `Sandbox`, which `KeystoneSandbox` extends with the scenario steps and checks. Each VM gets its own `SANDBOX_DIR`
   and SSH port under `.test_environment/integration/` (`$KEYSTONE_IT_DIR`). Not under pytest's temporary
   directory: it is often a tmpfs, and an installed disk takes several GB there.
