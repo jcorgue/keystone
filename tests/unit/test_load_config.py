@@ -136,39 +136,32 @@ def test_load_unreadable_file(write_config):
         load_spec_file(path, InstallSpec)
 
 
-@pytest.mark.parametrize("content", ["disks: [unclosed\n", "key: value\n  bad: indent\n", "\tdisks: {}\n"])
-def test_load_invalid_yaml(write_config, content):
-    """
-    Test that a file that isn't valid YAML raises `InvalidYAMLConfigFile`.
-    """
-    path = write_config(content)
-
-    with pytest.raises(InvalidYAMLConfigFile, match="is not valid YAML"):
-        load_spec_file(path, InstallSpec)
-
-
-@pytest.mark.parametrize("content", ["", "\n", "# only a comment\n", "---\n"])
-def test_load_empty_file(write_config, content):
-    """
-    Test that an empty file, or one with only comments, raises `InvalidYAMLConfigFile`.
-    """
-    path = write_config(content)
-
-    with pytest.raises(InvalidYAMLConfigFile, match="is empty"):
-        load_spec_file(path, InstallSpec)
-
-
 @pytest.mark.parametrize(
-    "content, type_name",
-    [("- a\n- b\n", "list"), ("just a string\n", "str"), ("42\n", "int"), ("true\n", "bool")],
+    "content, match",
+    [
+        ("disks: [unclosed\n", "is not valid YAML"),
+        ("key: value\n  bad: indent\n", "is not valid YAML"),
+        ("\tdisks: {}\n", "is not valid YAML"),
+        ("", "is empty"),
+        ("\n", "is empty"),
+        ("# only a comment\n", "is empty"),
+        ("---\n", "is empty"),
+        ("- a\n- b\n", "must contain a YAML mapping, found list"),
+        ("just a string\n", "must contain a YAML mapping, found str"),
+        ("42\n", "must contain a YAML mapping, found int"),
+        ("true\n", "must contain a YAML mapping, found bool"),
+        # A tag that would build a Python object: rejected by safe_load, never executed
+        ("disks: !!python/object/apply:os.system ['true']\n", "is not valid YAML"),
+    ],
 )
-def test_load_non_mapping(write_config, content, type_name):
+def test_load_not_a_yaml_mapping(write_config, content, match):
     """
-    Test that a YAML document that isn't a mapping raises `InvalidYAMLConfigFile`, naming what was found.
+    Test that a file that isn't valid YAML, is empty (or only has comments) or isn't a mapping raises
+    `InvalidYAMLConfigFile`, saying which (naming what was found instead of a mapping).
     """
     path = write_config(content)
 
-    with pytest.raises(InvalidYAMLConfigFile, match=f"must contain a YAML mapping, found {type_name}"):
+    with pytest.raises(InvalidYAMLConfigFile, match=match):
         load_spec_file(path, InstallSpec)
 
 
@@ -180,16 +173,6 @@ def test_load_invalid_config(live_system, write_config):
 
     with pytest.raises(ValidationError):
         load_spec_file(path, InstallSpec, schema_only=True)
-
-
-def test_load_never_executes_yaml_tags(write_config):
-    """
-    Test that YAML tags that would build Python objects are rejected (safe_load), not executed.
-    """
-    path = write_config("disks: !!python/object/apply:os.system ['true']\n")
-
-    with pytest.raises(InvalidYAMLConfigFile):
-        load_spec_file(path, InstallSpec)
 
 
 # ----------------------

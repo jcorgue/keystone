@@ -57,20 +57,20 @@ def test_checkout_local_working_tree(fake_git, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "ref, marker",
+    "ref",
     [
-        ("v1", "v1"),  # tag
-        ("main", "main"),  # default branch
-        ("dev", "dev"),  # another branch, only a remote-tracking branch in the clone
+        "v1",  # tag
+        "main",  # default branch
+        "dev",  # another branch, only a remote-tracking branch in the clone
     ],
 )
-def test_checkout_ref(config_origin: ConfigOrigin, ref, marker):
+def test_checkout_ref(config_origin: ConfigOrigin, ref):
     """
     Test that a ref is read from a clone at that ref, whatever kind of ref it is.
     """
     with repo.checkout(str(config_origin.path), ref) as path:
         assert path != config_origin.path
-        assert _marker(path) == marker
+        assert _marker(path) == ref
 
 
 @pytest.mark.parametrize("length", [40, 7])

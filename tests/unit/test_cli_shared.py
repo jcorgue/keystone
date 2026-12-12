@@ -102,26 +102,16 @@ def runner() -> CliRunner:
 # ----------------------
 
 
-def test_print_success(console):
+@pytest.mark.parametrize("print_panel, title", [(print_success, "Success"), (print_error, "Error")])
+def test_print_titled_panel(console, print_panel, title):
     """
-    Test that a success panel shows its title and message.
+    Test that the success and error panels show their title and message.
     """
-    print_success("All good", console=console)
+    print_panel("The message", console=console)
     output = console.export_text()
 
-    assert "Success" in output
-    assert "All good" in output
-
-
-def test_print_error(console):
-    """
-    Test that an error panel shows its title and message.
-    """
-    print_error("It broke", console=console)
-    output = console.export_text()
-
-    assert "Error" in output
-    assert "It broke" in output
+    assert title in output
+    assert "The message" in output
 
 
 @pytest.mark.parametrize("panel_type", ["info", "error", "warning", "result", "success"])
@@ -155,7 +145,8 @@ def test_bold_underline():
 
 def test_print_validation_errors_single(console):
     """
-    Test that a single error is counted in singular and shows its field and message.
+    Test that a single error is counted in singular and shows its field and message, without Pydantic's "Value
+    error, " prefix on custom messages.
     """
     print_validation_errors(_validation_error({"name": "a b", "port": 22}), console=console)
     output = console.export_text()
@@ -163,14 +154,7 @@ def test_print_validation_errors_single(console):
     assert "1 validation error " in output  # Singular, followed by the panel border
     assert "name" in output
     assert "must not contain spaces" in output
-
-
-def test_print_validation_errors_strip_value_error_prefix(console):
-    """
-    Test that Pydantic's "Value error, " prefix is removed from custom messages.
-    """
-    print_validation_errors(_validation_error({"name": "a b", "port": 22}), console=console)
-    assert "Value error," not in console.export_text()
+    assert "Value error," not in output
 
 
 def test_print_validation_errors_multiple(console):
