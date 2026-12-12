@@ -21,7 +21,7 @@ from keystone.contract import (
 )
 from keystone.exceptions import InvalidConfig, InvalidRepo
 from keystone.scaffold import RepoAnswers
-from tests.unit.conftest import ConfigOrigin
+from tests.fixtures import ConfigOrigin
 
 ANSWERS = RepoAnswers(
     host="laptop",

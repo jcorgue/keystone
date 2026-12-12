@@ -23,6 +23,7 @@ from tests.fixtures import (
     WIFI_ENV_VAR,
     WIFI_IFACE,
     WIFI_PASSPHRASE,
+    ConfigOrigin,
     full_install_data,
     full_system_data,
     minimal_install_data,
@@ -63,17 +64,6 @@ def no_subprocess(monkeypatch):
 # ----------------------
 # Git fixtures
 # ----------------------
-
-
-@dataclass
-class ConfigOrigin:
-    """
-    A git config repo to clone from, with a known history (see `config_origin`).
-    """
-
-    path: Path
-    v1: str
-    """Full SHA of the first commit, tagged `v1`."""
 
 
 @pytest.fixture
