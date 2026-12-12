@@ -272,10 +272,17 @@ def test_validate_ref_not_found(live_system, runner, config_origin):
 def test_install_success(install, install_env):
     """
     Test a successful first run: the config is fully validated, planned and run, and the command exits with 0.
+
+    A local repo without `--ref` is read from its working tree; only the manifest and the hosts must be committed
+    (other files in the repo don't matter); and the config is never validated schema-only, since the live-system
+    checks protect the disk.
     """
     result = install()
 
     assert result.exit_code == 0
+    install_env.checkout.assert_called_once_with(str(VALID_REPO), None)
+    install_env.uncommitted_paths.assert_called_once_with(VALID_REPO, ["keystone.yml", "hosts"])
+    install_env.load_host_config.assert_called_once_with(VALID_REPO, VALID_HOST)
     install_env.Plan.assert_called_once_with(
         install_env.install_spec,
         install_env.system_spec,
@@ -356,20 +363,25 @@ def test_install_clone_to_with_url(install, install_env):
     install_env.checkout.assert_not_called()
 
 
-def test_install_validates_fully(install, install_env):
+@pytest.mark.parametrize(
+    "repo, args, ref",
+    [
+        (str(VALID_REPO), ["--ref", "v1.0.1"], "v1.0.1"),
+        ("https://example.com/config.git", [], None),
+        ("https://example.com/config.git", ["--ref", "main"], "main"),
+    ],
+)
+def test_install_clone_skips_commit_check(install, install_env, repo, args, ref):
     """
-    Test that install never uses schema-only validation: the live-system checks protect the disk.
+    Test that a ref or a URL is installed from a clone, which is one commit by construction: the uncommitted
+    changes of a working tree don't matter.
     """
-    install()
-    install_env.load_host_config.assert_called_once_with(VALID_REPO, VALID_HOST)
+    install_env.uncommitted_paths.return_value = ["hosts/test/system.yml"]
+    result = install(*args, repo=repo)
 
-
-def test_install_checks_only_config_paths(install, install_env):
-    """
-    Test that only the manifest and the hosts are required to be committed: other files in the repo don't matter.
-    """
-    install()
-    install_env.uncommitted_paths.assert_called_once_with(VALID_REPO, ["keystone.yml", "hosts"])
+    assert result.exit_code == 0
+    install_env.checkout.assert_called_once_with(repo, ref)
+    install_env.uncommitted_paths.assert_not_called()
 
 
 def test_install_uncommitted_changes(install, install_env):
@@ -395,35 +407,6 @@ def test_install_repo_not_git(install, install_env):
     assert result.exit_code == 13
     assert "'/x' is not the root of a git repository" in result.stderr
     install_env.run_install.assert_not_called()
-
-
-def test_install_local_working_tree(install, install_env):
-    """
-    Test that a local repo without `--ref` is read from its working tree.
-    """
-    install()
-    install_env.checkout.assert_called_once_with(str(VALID_REPO), None)
-
-
-@pytest.mark.parametrize(
-    "repo, args, ref",
-    [
-        (str(VALID_REPO), ["--ref", "v1.0.1"], "v1.0.1"),
-        ("https://example.com/config.git", [], None),
-        ("https://example.com/config.git", ["--ref", "main"], "main"),
-    ],
-)
-def test_install_clone_skips_commit_check(install, install_env, repo, args, ref):
-    """
-    Test that a ref or a URL is installed from a clone, which is one commit by construction: the uncommitted
-    changes of a working tree don't matter.
-    """
-    install_env.uncommitted_paths.return_value = ["hosts/test/system.yml"]
-    result = install(*args, repo=repo)
-
-    assert result.exit_code == 0
-    install_env.checkout.assert_called_once_with(repo, ref)
-    install_env.uncommitted_paths.assert_not_called()
 
 
 def test_install_ref_not_found(install, install_env):
@@ -452,19 +435,6 @@ def test_install_outside_iso(install, install_env):
     install_env.run_install.assert_not_called()
 
 
-def test_install_from_and_skip_role_exclusive(install, install_env):
-    """
-    Test that `--from` with `--skip-role` fails before anything else, even outside the ISO and without a prompt.
-    """
-    install_env.is_archiso.return_value = False
-    result = install("--from", "boot", "--skip-role", "system_setup", confirm=None)
-
-    assert result.exit_code == 22
-    assert "mutually exclusive" in result.stderr
-    install_env.is_archiso.assert_not_called()
-    install_env.run_install.assert_not_called()
-
-
 def test_install_invalid_config(install, install_env):
     """
     Test that a config error stops the install before the prompt and the run.
@@ -475,6 +445,19 @@ def test_install_invalid_config(install, install_env):
     assert result.exit_code == 10
     assert "Are you sure" not in result.output
     install_env.uncommitted_paths.assert_not_called()
+    install_env.run_install.assert_not_called()
+
+
+def test_install_from_and_skip_role_exclusive(install, install_env):
+    """
+    Test that `--from` with `--skip-role` fails before anything else, even outside the ISO and without a prompt.
+    """
+    install_env.is_archiso.return_value = False
+    result = install("--from", "boot", "--skip-role", "system_setup", confirm=None)
+
+    assert result.exit_code == 22
+    assert "mutually exclusive" in result.stderr
+    install_env.is_archiso.assert_not_called()
     install_env.run_install.assert_not_called()
 
 
@@ -515,32 +498,20 @@ def test_install_unknown_role(install, install_env):
 
 
 @pytest.mark.parametrize(
-    "from_role, skipped",
-    [
-        ("setup_disks", None),
-        ("base_system", ["setup_disks"]),
-        ("boot", ["setup_disks", "base_system"]),
-        ("system_setup", ["setup_disks", "base_system", "boot"]),
-    ],
-)
-def test_install_from_role(install, install_env, from_role, skipped):
-    """
-    Test that `--from` skips every role before the given one, in execution order.
-    """
-    install("--from", from_role)
-    assert install_env.run_install.call_args.kwargs["skip_tags"] == skipped
-
-
-@pytest.mark.parametrize(
     "args, skipped",
     [
+        (["--from", "setup_disks"], None),
+        (["--from", "base_system"], ["setup_disks"]),
+        (["--from", "boot"], ["setup_disks", "base_system"]),
+        (["--from", "system_setup"], ["setup_disks", "base_system", "boot"]),
         (["--skip-role", "boot"], ["boot"]),
         (["--skip-role", "system_setup", "--skip-role", "setup_disks"], ["system_setup", "setup_disks"]),
     ],
 )
-def test_install_skip_roles(install, install_env, args, skipped):
+def test_install_skipped_roles(install, install_env, args, skipped):
     """
-    Test that every `--skip-role` becomes a skipped tag.
+    Test that `--from` skips every role before the given one, in execution order, and every `--skip-role` becomes a
+    skipped tag.
     """
     install(*args)
     assert install_env.run_install.call_args.kwargs["skip_tags"] == skipped
@@ -551,11 +522,20 @@ def test_install_skip_roles(install, install_env, args, skipped):
 # ----------------------
 
 
-def test_install_prompt_wipe(install, install_env):
+@pytest.mark.parametrize(
+    "rerun, args",
+    [
+        (False, []),
+        (True, ["--force-wipe"]),  # A re-run that asks to erase the disk again
+        (False, ["--skip-role", "boot"]),  # Skipping a role other than disk setup
+    ],
+)
+def test_install_prompt_wipe(install, install_env, rerun, args):
     """
-    Test that a first run warns that the disk will be erased.
+    Test that the prompt warns that the disk will be erased whenever disk setup will wipe it.
     """
-    result = install()
+    install_env.disk_setup_done.return_value = rerun
+    result = install(*args)
     assert f"WARNING! All the data in '{DISK}' will be erased" in result.output
 
 
@@ -569,15 +549,6 @@ def test_install_prompt_reused_disk(install, install_env):
     assert f"'{DISK}' is already partitioned from an earlier run, so partitioning will be skipped" in result.output
     assert "use --force-wipe for a full reinstall" in result.output
     assert "WARNING" not in result.output
-
-
-def test_install_prompt_force_wipe_on_rerun(install, install_env):
-    """
-    Test that `--force-wipe` on a re-run warns about erasing the disk again.
-    """
-    install_env.disk_setup_done.return_value = True
-    result = install("--force-wipe")
-    assert "WARNING! All the data" in result.output
 
 
 @pytest.mark.parametrize(
@@ -597,14 +568,6 @@ def test_install_prompt_disk_setup_skipped(install, install_env, args):
 
     assert f"Disk setup is skipped, '{DISK}' will be used as it is" in result.output
     assert "WARNING" not in result.output
-
-
-def test_install_prompt_skip_other_role_still_wipes(install, install_env):
-    """
-    Test that skipping a role other than disk setup still warns about the wipe.
-    """
-    result = install("--skip-role", "boot")
-    assert "WARNING! All the data" in result.output
 
 
 def test_install_declined(install, install_env):
