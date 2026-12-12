@@ -148,7 +148,8 @@ class Scenario:
     """Typed at boot with sendkey, which sends keys, not characters: the initramfs maps them with `keymap`, so it only
     uses keys that are the same in `us` and `es` (lowercase letters and digits)."""
     wifi: bool = False
-    """Whether `prepare` turns the Wi-Fi profile on, for `wifi_ssid`: `install` then exports `wifi_passphrase`."""
+    """Whether `prepare` simulates a radio in the live system (`mac80211_hwsim`) and turns the Wi-Fi profile on, for
+    `wifi_ssid`: `install` then exports `wifi_passphrase`."""
     wifi_ssid: str = "keystone-test"
     wifi_passphrase: str = "keystone-wifi-test"
     install_paru: bool = False
@@ -536,6 +537,8 @@ class KeystoneSandbox(Sandbox):
             # The only `enabled` key in install.yml correspond with encryption
             self.replace_in_file(install_file, "    enabled: false", "    enabled: true")
         if scenario.wifi:
+            # `install` refuses Wi-Fi without a wireless interface, as on a machine without one: simulate a radio
+            self.run("modprobe mac80211_hwsim radios=1")
             self.replace_in_file(system_file, "  wifi:\n    enabled: false", "  wifi:\n    enabled: true")
             self.replace_in_file(system_file, "    ssid: null", f"    ssid: {scenario.wifi_ssid}")
         if scenario.install_paru:
