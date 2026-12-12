@@ -120,9 +120,9 @@ SANDBOX_DIR=.test_environment/integration/install-uefi ./sandbox.sh start --from
 SANDBOX_DIR=.test_environment/integration/install-uefi SANDBOX_SSH_USER=alice ./sandbox.sh ssh
 ```
 
-In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow) and on
-PRs with the `integration-tests` label. Each scenario runs as its own job, and a failed one uploads its diagnostics
-as an artifact.
+In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow), on PRs
+with the `integration-tests` label, and every Monday, to catch breakage from Arch itself. Each scenario runs as its
+own job, and a failed one uploads its diagnostics as an artifact.
 
 To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps of `KeystoneSandbox` in
 `tests/integration/sandbox.py` (`prepare`, `commit`, `install`, `boot_from_disk`…), and write each check as its
