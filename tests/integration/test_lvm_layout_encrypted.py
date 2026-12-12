@@ -8,8 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from tests.integration.conftest import VmFactory
-from tests.integration.sandbox import Firmware, KeystoneSandbox, Scenario
+from tests.fixtures.sandbox import Firmware, KeystoneSandbox, Scenario, VmFactory
 
 pytestmark = pytest.mark.integration
 

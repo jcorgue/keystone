@@ -4,13 +4,13 @@ Fixtures for the integration tests: virtual machines that are always stopped, wi
 
 import os
 import shutil
-from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-from tests.integration.sandbox import REPO_ROOT, KeystoneSandbox, Scenario, free_port
+from tests.fixtures.sandbox import REPO_ROOT, KeystoneSandbox, Scenario, VmFactory, free_port
 
 # ----------------------
 # Requirements
@@ -67,9 +67,6 @@ def artifacts_dir(vms_dir) -> Path:
     path = Path(os.environ.get("KEYSTONE_IT_ARTIFACTS") or vms_dir / "artifacts")
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-type VmFactory = Callable[[str], AbstractContextManager[KeystoneSandbox]]
 
 
 @pytest.fixture(scope="session")
