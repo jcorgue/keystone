@@ -18,6 +18,8 @@ import shlex
 import socket
 import subprocess
 import time
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -53,7 +55,6 @@ _MONITOR_PROMPT = b"(qemu) "
 _QCODES = {"\n": "ret"}
 """QEMU key names of the characters that aren't their own name (`sendkey a` types `a`)."""
 
-GIB = 1024**3
 
 _UNLOCK_TIMEOUT = 300
 _RETYPE_INTERVAL = 10
@@ -600,3 +601,10 @@ class KeystoneSandbox(Sandbox):
         Return the size of `device` in bytes.
         """
         return int(self.device_chain(device, "SIZE")[0])
+
+
+type VmFactory = Callable[[str], AbstractContextManager[KeystoneSandbox]]
+"""
+What the `tests.integration.make_vm` fixture returns: given a name, a context manager
+that yields a stopped `KeystoneSandbox`.
+"""

@@ -18,8 +18,8 @@ from dataclasses import dataclass
 import pytest
 
 from keystone.scaffold import hash_password
-from tests.integration.conftest import VmFactory
-from tests.integration.sandbox import GIB, LIVE_REPO, Firmware, KeystoneSandbox, Scenario, changed_tasks
+from tests.fixtures import GIB
+from tests.fixtures.sandbox import LIVE_REPO, Firmware, KeystoneSandbox, Scenario, VmFactory, changed_tasks
 
 pytestmark = pytest.mark.integration
 
