@@ -370,7 +370,7 @@ def test_https_url_invalid(validate, value):
 @pytest.mark.parametrize(
     "enum_type, default",
     [
-        (PartitionLayout, PartitionLayoutEnum.STANDARD),
+        (PartitionLayout, PartitionLayoutEnum.LVM),
         (Shell, ShellEnum.BASH),
         (DesktopEnv, DesktopEnvEnum.NONE),
         (DriversMode, DriversModeEnum.NONE),

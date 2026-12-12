@@ -53,7 +53,7 @@ class StandardInstall:
 @pytest.fixture(scope="module")
 def scenario() -> Scenario:
     """
-    The default answers, encrypted, with the Wi-Fi profile on, and paru kept on: the only scenario that builds it.
+    The default answers, encrypted, with the Wi-Fi profile and paru on: the only scenario that builds paru.
     """
     return Scenario(encrypted=True, wifi=True, install_paru=True)
 

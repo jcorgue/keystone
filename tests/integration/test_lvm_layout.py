@@ -1,13 +1,12 @@
 """
 Suite of integration tests for the default install, in UEFI and in BIOS: the repo `keystone init` generates, with
-SSH enabled and paru turned off (building it is slow: `test_standard_layout_encrypted.py` checks it), installed from
-the live ISO.
+SSH enabled, installed from the live ISO.
 
 That is the LVM layout `keystone init` generates, without encryption: `/boot` and an 8 GiB swap on plain partitions, `/`
 (40 GiB) and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover the boot,
 the system config `init` asked for (hostname, user, timezone, keymap…) and what `init` leaves at its defaults (root
-locked, no domain, predictable interface names, video drivers detected), `machine.yml`, the working copy, and that a
-second install changes nothing (UEFI only).
+locked, no domain, predictable interface names, video drivers detected, no paru), `machine.yml`, the working copy,
+and that a second install changes nothing (UEFI only).
 
 Each firmware gets one install, shared by every check of the module, so a failure names the check that broke
 without reinstalling for each one.
@@ -227,7 +226,7 @@ def test_video_drivers_detected(installed: Installed):
 
 def test_paru_is_not_installed(installed: Installed):
     """
-    Test that `install_paru: false` skips paru.
+    Test that paru isn't installed by default (`install_paru: false`).
     """
     assert installed.vm.run("command -v paru", check=False).returncode != 0
 

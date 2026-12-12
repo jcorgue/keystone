@@ -114,7 +114,7 @@ _DEFAULT_LVM_LV_VAR = "lv_var"
 
 # System defaults
 _DEFAULT_LOCALE = "en_US.UTF-8"
-_DEFAULT_TIME_REGION = "Europe/Madrid"
+_DEFAULT_TIME_REGION = "UTC"
 _DEFAULT_KEYMAP = "us"
 
 # Security defaults
@@ -124,7 +124,7 @@ _DEFAULT_LUKS_PASSPHRASE_ENV_VAR = "KEYSTONE_LUKS_PASSPHRASE"
 _DEFAULT_PSK_PASSPHRASE_ENV_VAR = "KEYSTONE_WIFI_PSK"
 
 # Packages defaults
-_DEFAULT_INSTALL_PARU = True
+_DEFAULT_INSTALL_PARU = False
 
 # Network defaults
 _DEFAULT_HOSTNAME = "keystone"
@@ -224,7 +224,7 @@ class DriversModeEnum(StrEnum):
     NONE = "none"
 
 
-_DEFAULT_PARTITION_LAYOUT = PartitionLayoutEnum.STANDARD
+_DEFAULT_PARTITION_LAYOUT = PartitionLayoutEnum.LVM
 _DEFAULT_SHELL = ShellEnum.BASH
 _DEFAULT_SSH_PERMIT_ROOT_LOGIN = SSHPermitRootLoginEnum.NO
 _DEFAULT_DESKTOP_ENV = DesktopEnvEnum.NONE
