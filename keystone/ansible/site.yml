@@ -2,10 +2,22 @@
 - name: Configure live ISO environment
   hosts: arch_iso
   gather_facts: false
+  vars:
+    _internet_check_url: https://archlinux.org
   tasks:
-    # NOTE: WiFi tasks untested - no wireless hardware available at time of writing
-    - name: Setup WiFi connection
+    # The configured Wi-Fi is how a machine without a cable reaches the mirrors; one that is already online (e.g.
+    # through a cable) doesn't need it, and the network may not even be in range of the live ISO
+    - name: Check whether the live ISO is already online
+      ansible.builtin.uri:
+        url: '{{ _internet_check_url }}'
+        method: GET
+      register: _online
+      failed_when: false
       when: keystone.network.wifi.enabled
+
+    # NOTE: the integration tests have a cable, so they never take this path: it is untested in a VM
+    - name: Setup WiFi connection
+      when: keystone.network.wifi.enabled and _online.status != 200
       block:
         - name: Write iwd network profile
           ansible.builtin.copy:
@@ -22,14 +34,14 @@
           register: _iwctl
           changed_when: _iwctl.rc == 0
 
+    - name: Check internet connectivity
+      ansible.builtin.uri:
+        url: '{{ _internet_check_url }}'
+        method: GET
+
 - name: Install the base system
   hosts: arch_iso
   pre_tasks:
-    - name: Check internet connectivity
-      ansible.builtin.uri:
-        url: https://archlinux.org
-        method: GET
-
     - name: Ensure clock is synced
       ansible.builtin.service:
         name: systemd-timesyncd
