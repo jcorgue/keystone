@@ -1,7 +1,8 @@
 """
-Suite of integration tests for the non-default options: everything `test_lvm_layout.py` leaves as the template has
-it, this scenario changes, so one more VM covers them all. In UEFI, installed twice to check that the second install
-changes nothing, and booted twice.
+Suite of integration tests for the non-default options: everything `test_lvm_layout.py` leaves as `keystone init`
+generates it, this scenario changes, so one more VM covers them all. `keystone init` generates the LVM layout, so this
+scenario uses the standard layout and turns on every other non-default option too. In UEFI, installed twice to check
+that the second install changes nothing, and booted twice.
 
 - Disks: the standard layout (one partition per mount point, no LVM), encrypted, with a separate 4 GiB `/var`. The
   root partition is unlocked at boot by typing the passphrase; `/var` and `/home` are unlocked from a keyfile on
@@ -180,7 +181,8 @@ def test_keyfile_is_readable_by_root_only(standard: StandardInstall):
 
 def test_swap_is_active(standard: StandardInstall):
     """
-    Test that exactly one swap device is in use at boot, and that it is the template's 8 GiB partition.
+    Test that exactly one swap device is in use at boot, and that it is the 8 GiB partition `keystone init`
+    configures.
 
     Compares the partition size, not the swap space: the swap header takes a page.
     """
