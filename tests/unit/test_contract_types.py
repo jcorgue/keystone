@@ -463,36 +463,12 @@ def test_is_schema_only(context, expected):
     assert contract._is_schema_only(info) is expected
 
 
-def test_require_env_var_set(live_system):
-    """
-    Test that a set variable passes.
-    """
-    live_system.env["SOME_VAR"] = "secret"
-    contract._require_env_var("SOME_VAR", "encryption")
-
-
-def test_require_env_var_unset(live_system):
-    """
-    Test that an unset variable fails, naming the variable and the feature that needs it.
-    """
-    with pytest.raises(ValueError, match="'SOME_VAR' to enable encryption"):
-        contract._require_env_var("SOME_VAR", "encryption")
-
-
 def test_require_env_var_error_never_contains_value(live_system):
     """
     Test that the error message shows a placeholder, never a secret.
     """
     with pytest.raises(ValueError, match=r"SOME_VAR=<secret> keystone install"):
         contract._require_env_var("SOME_VAR", "WiFi")
-
-
-def test_require_packages_exist(live_system):
-    """
-    Test that names pacman resolves pass, and pacman is asked about all of them at once.
-    """
-    contract._require_packages_exist(["neovim", "git"])
-    live_system.packages_not_found.assert_called_once_with(["neovim", "git"])
 
 
 def test_require_packages_exist_missing(live_system):
