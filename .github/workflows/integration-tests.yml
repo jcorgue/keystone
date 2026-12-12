@@ -1,14 +1,13 @@
 name: integration-tests
 
-# Installs Arch Linux in QEMU VMs from the official ISO: slow and costly in Actions minutes, so it only runs on demand
-# and on PRs labelled `integration-tests`. The weekly schedule, which catches breakage from Arch itself (a rolling
-# release), stays off until the first release.
+# Installs Arch Linux in QEMU VMs from the official ISO: slow, so it only runs on demand, on PRs labelled
+# `integration-tests`, and weekly, to catch breakage from Arch itself (a rolling release).
 on:
   workflow_dispatch:
   pull_request:
     types: [labeled, synchronize, reopened]
-  # schedule:
-  #   - cron: "0 4 * * 1"  # Mondays at 04:00 UTC
+  schedule:
+    - cron: "0 4 * * 1"  # Mondays at 04:00 UTC
 
 permissions:
   contents: read
@@ -27,6 +26,8 @@ env:
 jobs:
   iso:
     name: Fetch the Arch ISO
+    # On PRs, only when labelled `integration-tests`; manual and scheduled runs always go ahead. The matrix needs this
+    # job, so this condition decides whether the whole workflow runs
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'integration-tests')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -37,20 +38,22 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v7
 
-      # Any cached ISO: sandbox.sh only downloads when a newer one is out
       - name: Restore the cached ISO
         id: restore
         uses: actions/cache/restore@v6
         with:
           path: ${{ env.SANDBOX_ISO_DIR }}
           key: arch-iso-
+          # The key above never matches exactly: restore the most recently cached ISO, whichever it is
           restore-keys: arch-iso-
 
       - name: Fetch the latest ISO
         id: fetch
+        # `sandbox.sh fetch-iso` only downloads the ISO if the restored one isn't the latest released
         run: echo "name=$(basename "$(./sandbox.sh fetch-iso)")" >> "$GITHUB_OUTPUT"
 
       - name: Cache the ISO
+        # Only if the restored ISO isn't this one: nothing was cached, or an older ISO was
         if: steps.restore.outputs.cache-matched-key != format('arch-iso-{0}', steps.fetch.outputs.name)
         uses: actions/cache/save@v6
         with:
@@ -124,8 +127,9 @@ jobs:
         env:
           KEYSTONE_IT_ARTIFACTS: ${{ runner.temp }}/artifacts
         run: |
-          export SANDBOX_CORES="$(nproc)"
-          export SANDBOX_MEM="$(( $(free --mebi | awk '/^Mem:/ {print $2}') * 2 / 3 ))M"
+          SANDBOX_CORES="$(nproc)"
+          SANDBOX_MEM="$(( $(free --mebi | awk '/^Mem:/ {print $2}') * 2 / 3 ))M"
+          export SANDBOX_CORES SANDBOX_MEM
           poetry run pytest -m integration --no-cov -v ${{ matrix.tests }}
 
       - name: Upload the diagnostics
