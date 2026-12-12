@@ -1,13 +1,13 @@
 """
 Suite of integration tests for the default install, in UEFI and in BIOS: the repo `keystone init` generates, with
-SSH enabled and paru turned off (building it is slow: `test_standard_layout_encrypted.py` checks it), installed
-from the live ISO.
+SSH enabled and paru turned off (building it is slow: `test_standard_layout_encrypted.py` checks it), installed from
+the live ISO.
 
-That is the template's LVM layout without encryption: `/boot` and an 8 GiB swap on plain partitions, `/` (40 GiB)
-and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover the boot, the
-system config `init` asked for (hostname, user, timezone, keymap…) and the template's defaults (root locked, no
-domain, predictable interface names, video drivers detected), `machine.yml`, the working copy, and that a second
-install changes nothing (UEFI only).
+That is the LVM layout `keystone init` generates, without encryption: `/boot` and an 8 GiB swap on plain partitions, `/`
+(40 GiB) and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover the boot,
+the system config `init` asked for (hostname, user, timezone, keymap…) and what `init` leaves at its defaults (root
+locked, no domain, predictable interface names, video drivers detected), `machine.yml`, the working copy, and that a
+second install changes nothing (UEFI only).
 
 Each firmware gets one install, shared by every check of the module, so a failure names the check that broke
 without reinstalling for each one.
@@ -168,7 +168,7 @@ def test_keymap(installed: Installed, scenario: Scenario):
 
 def test_locale(installed: Installed):
     """
-    Test that the system locale is the template's default, `en_US.UTF-8`.
+    Test that the system locale is the default `keystone init` generates, `en_US.UTF-8`.
     """
     assert "LANG=en_US.UTF-8" in installed.vm.run("cat /etc/locale.conf").stdout.splitlines()
 
@@ -185,7 +185,8 @@ def test_ssh_refuses_passwords(installed: Installed):
 
 def test_root_is_locked(installed: Installed):
     """
-    Test that root has no usable password when `root_password` is left empty, as the template recommends: nobody
+    Test that root has no usable password when `root_password` is left empty, as `keystone init`
+    generates it: nobody
     can log in as root with a password.
     """
     status = installed.vm.run("passwd --status root", sudo=True).stdout.split()
@@ -238,8 +239,8 @@ def test_paru_is_not_installed(installed: Installed):
 
 def test_lvm_layout(installed: Installed):
     """
-    Test that the template's LVM layout is mounted as configured: `/` and `/home` on logical volumes of `vg0`, root
-    sized 40 GiB exactly, and `/boot` on a plain partition of the disk.
+    Test that the LVM layout `keystone init` generates is mounted as configured: `/` and `/home` on logical volumes of
+    `vg0`, root sized 40 GiB exactly, and `/boot` on a plain partition of the disk.
     """
     vm = installed.vm
 
@@ -251,7 +252,8 @@ def test_lvm_layout(installed: Installed):
 
 def test_swap_is_active(installed: Installed):
     """
-    Test that exactly one swap device is in use at boot, and that it is the template's 8 GiB partition.
+    Test that exactly one swap device is in use at boot, and that it is the 8 GiB partition `keystone init`
+    configures.
 
     Compares the partition size, not the swap space: the swap header takes a page.
     """
