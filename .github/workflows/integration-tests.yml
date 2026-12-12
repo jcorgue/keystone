@@ -1,11 +1,20 @@
 name: integration-tests
 
-# Installs Arch Linux in QEMU VMs from the official ISO: slow, so it only runs on demand, on PRs labelled
-# `integration-tests`, and weekly, to catch breakage from Arch itself (a rolling release).
+# Installs Arch Linux in QEMU VMs from the official ISO (about 30 minutes): on demand, on PRs to main that change what
+# an install runs, and weekly, to catch breakage from Arch itself (a rolling release). Not a required check: a PR can
+# merge before it finishes.
 on:
   workflow_dispatch:
   pull_request:
-    types: [labeled, synchronize, reopened]
+    branches: [main]
+    paths:
+      - keystone/**
+      - bootstrap.sh
+      - sandbox.sh
+      - pyproject.toml
+      - poetry.lock
+      - tests/integration/**
+      - .github/workflows/integration-tests.yml
   schedule:
     - cron: "0 4 * * 1"  # Mondays at 04:00 UTC
 
@@ -26,9 +35,6 @@ env:
 jobs:
   iso:
     name: Fetch the Arch ISO
-    # On PRs, only when labelled `integration-tests`; manual and scheduled runs always go ahead. The matrix needs this
-    # job, so this condition decides whether the whole workflow runs
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'integration-tests')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
