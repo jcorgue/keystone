@@ -78,7 +78,7 @@ def full_system_data() -> dict[str, Any]:
         "packages": {
             "video_drivers": {"mode": "manual", "packages": ["mesa"]},
             "desktop_env": "kde",
-            "install_paru": False,
+            "install_paru": True,
             "extra": ["neovim", "base-devel"],
         },
         "extras": {

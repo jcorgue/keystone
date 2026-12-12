@@ -154,7 +154,7 @@ class Scenario:
     wifi_ssid: str = "keystone-test"
     wifi_passphrase: str = "keystone-wifi-test"
     install_paru: bool = False
-    """Whether `prepare` keeps `packages.install_paru` on, as `keystone init` generates it. Building paru is slow, so
+    """Whether `prepare` turns `packages.install_paru` on (`keystone init` leaves it off). Building paru is slow, so
     only the scenario that checks it does."""
 
 
@@ -540,8 +540,8 @@ class KeystoneSandbox(Sandbox):
         if scenario.wifi:
             self.replace_in_file(system_file, "  wifi:\n    enabled: false", "  wifi:\n    enabled: true")
             self.replace_in_file(system_file, "    ssid: null", f"    ssid: {scenario.wifi_ssid}")
-        if not scenario.install_paru:
-            self.replace_in_file(system_file, "install_paru: true", "install_paru: false")
+        if scenario.install_paru:
+            self.replace_in_file(system_file, "install_paru: false", "install_paru: true")
 
     def _unlock(self, passphrase: str) -> None:
         """

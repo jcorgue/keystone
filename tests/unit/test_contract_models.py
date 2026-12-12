@@ -78,7 +78,7 @@ def test_minimal_install_defaults(make_install, install_data):
     """
     install = make_install(install_data)
 
-    assert install.disks.layout == PartitionLayoutEnum.STANDARD
+    assert install.disks.layout == PartitionLayoutEnum.LVM
     assert install.disks.encryption.enabled is False
     assert install.disks.encryption.passphrase_env_var == LUKS_ENV_VAR
     assert install.disks.lvm_config == LVMConfig()
@@ -101,7 +101,7 @@ def test_minimal_system_defaults(make_system, system_data):
     assert config.system.user.shell == ShellEnum.BASH
     assert (config.system.locale, config.system.time_region, config.system.keymap) == (
         "en_US.UTF-8",
-        "Europe/Madrid",
+        "UTC",
         "us",
     )
     assert config.security.ssh.enabled is False
@@ -109,7 +109,7 @@ def test_minimal_system_defaults(make_system, system_data):
     assert config.security.ssh.permit_root_login == SSHPermitRootLoginEnum.NO
     assert config.packages.video_drivers.mode == DriversModeEnum.NONE
     assert config.packages.desktop_env == DesktopEnvEnum.NONE
-    assert config.packages.install_paru is True
+    assert config.packages.install_paru is False
     assert config.packages.extra == []
     assert config.extras.dotfiles_repo is None
 
@@ -612,7 +612,7 @@ def test_user_root_password_must_be_a_hash(make_system, system_data):
     "probe, field, message",
     [
         ("locale_exists", "locale", "Locale 'en_US.UTF-8' is not available"),
-        ("timezone_exists", "time_region", "Time region 'Europe/Madrid' does not exist"),
+        ("timezone_exists", "time_region", "Time region 'UTC' does not exist"),
         ("keymap_exists", "keymap", "Keymap 'us' is not available"),
     ],
 )

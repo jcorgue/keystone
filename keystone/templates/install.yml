@@ -13,7 +13,7 @@
 disks:
   disk: $disk  # Required - must be a valid disk. ALL ITS DATA IS ERASED on install
 
-  layout: lvm  # Optional - Choose one of: standard | lvm - Default: standard
+  layout: lvm  # Optional - Choose one of: standard | lvm - Default: lvm
 
   # Partition sizes format: integer + unit, e.g. "40 GiB", "512 MiB". MiB or GiB only.
   # One partition may use "100%FREE" instead of a size to claim all remaining space.
