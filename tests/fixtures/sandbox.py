@@ -24,11 +24,12 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from tests.fixtures.constants import LIVE_REPO, REPO_ROOT
+
 # ----------------------
 # Constants
 # ----------------------
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 _SANDBOX_SCRIPT = REPO_ROOT / "sandbox.sh"
 
 _ISO_DIR = Path(os.environ.get("SANDBOX_ISO_DIR", REPO_ROOT / ".test_environment"))
@@ -36,9 +37,6 @@ _ISO_DIR = Path(os.environ.get("SANDBOX_ISO_DIR", REPO_ROOT / ".test_environment
 
 _LIVE_SOURCE = "/media/keystone"
 """Where cloud-init mounts this checkout in the live system."""
-
-LIVE_REPO = "/root/keystone-config"
-"""Where the tests generate the config repo in the live system."""
 
 _DISK_NUMBER = "1"  # `sandbox.sh` only has 1 installable drive, response always will be '1'
 

@@ -10,6 +10,12 @@ from keystone.contract import MachineConfig
 # Paths
 # ----------------------
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+"""This checkout's root."""
+
+LIVE_REPO = "/root/keystone-config"
+"""Where the integration tests generate the config repo in the live system."""
+
 _ROOT = Path(__file__).parent.resolve() / "data"
 
 LSBLK_OUTPUT = _ROOT / "lsblk.json"
