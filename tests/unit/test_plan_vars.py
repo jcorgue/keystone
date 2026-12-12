@@ -189,21 +189,20 @@ def test_extra_base_packages(plan_for, install_data, system_data, shell, expecte
     assert plan_for(install_data, system_data).ansible_vars["extra_base_packages"] == expected
 
 
-def test_gpu_drivers_none(secrets_env, plan_for, install_data, system_data):
+@pytest.mark.parametrize(
+    "video_drivers, expected",
+    [
+        ({"mode": "none"}, []),
+        ({"mode": "manual", "packages": ["nvidia-open", "nvidia-utils"]}, ["nvidia-open", "nvidia-utils"]),
+    ],
+)
+def test_gpu_drivers_without_detection(secrets_env, plan_for, install_data, system_data, video_drivers, expected):
     """
-    Test that mode "none" installs no drivers and never detects GPUs.
+    Test that mode "none" installs no drivers and manual mode exactly the listed packages, neither detecting GPUs.
     """
-    assert plan_for(install_data, system_data).ansible_vars["gpu_drivers_packages"] == []
-    secrets_env.detect_gpus.assert_not_called()
+    system_data["packages"] = {"video_drivers": video_drivers}
 
-
-def test_gpu_drivers_manual(secrets_env, plan_for, install_data, system_data):
-    """
-    Test that manual mode installs exactly the listed packages, without detecting GPUs.
-    """
-    system_data["packages"] = {"video_drivers": {"mode": "manual", "packages": ["nvidia-open", "nvidia-utils"]}}
-
-    assert plan_for(install_data, system_data).ansible_vars["gpu_drivers_packages"] == ["nvidia-open", "nvidia-utils"]
+    assert plan_for(install_data, system_data).ansible_vars["gpu_drivers_packages"] == expected
     secrets_env.detect_gpus.assert_not_called()
 
 
@@ -278,20 +277,11 @@ def test_wifi_disabled_skips_interface(secrets_env, plan_for, install_data, syst
 
 def test_derive_wifi_psk_ieee_test_vector():
     """
-    Test the PSK derivation against the IEEE 802.11i-2004 test vector (passphrase "password", SSID "IEEE").
+    Test the PSK derivation against the IEEE 802.11i-2004 test vector (passphrase "password", SSID "IEEE"): 64 hex
+    characters (256 bits), as iwd and NetworkManager expect.
     """
     psk = plan_module._derive_wifi_psk("IEEE", "password")
     assert psk == "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"
-
-
-def test_derive_wifi_psk_shape():
-    """
-    Test that the PSK is 64 hex characters (256 bits), as iwd and NetworkManager expect.
-    """
-    psk = plan_module._derive_wifi_psk(WIFI_SSID, WIFI_PASSPHRASE)
-
-    assert len(psk) == 64
-    int(psk, 16)
 
 
 # ----------------------

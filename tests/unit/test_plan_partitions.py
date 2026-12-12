@@ -276,12 +276,11 @@ def test_nvme_device_names(make_plan, all_partitions):
     assert [p["device"] for p in partitions] == [f"{NVME_DISK}p{n}" for n in range(1, 6)]
 
 
-@pytest.mark.parametrize("partitions, expected", [({"boot": "512 MiB", "root": "40 GiB"}, ["boot", "root"])])
-def test_optional_partitions_omitted(make_plan, partitions, expected):
+def test_optional_partitions_omitted(make_plan):
     """
     Test that unset optional partitions don't appear in the plan.
     """
-    assert _names(make_plan(partitions)) == expected
+    assert _names(make_plan({"boot": "512 MiB", "root": "40 GiB"})) == ["boot", "root"]
 
 
 # ----------------------
@@ -386,25 +385,27 @@ def test_lvm_vars_only_with_lvm(make_plan, all_partitions):
 # ----------------------
 
 
-def test_standard_encryption_plan(make_plan, all_partitions):
+@pytest.mark.parametrize(
+    "layout, containers",
+    [
+        (
+            "standard",
+            [
+                {"device": "/dev/vda3", "name": "crypt_root"},
+                {"device": "/dev/vda4", "name": "crypt_var"},
+                {"device": "/dev/vda5", "name": "crypt_home"},
+            ],
+        ),
+        ("lvm", [{"device": "/dev/vda3", "name": "crypt_lvm_pv"}]),
+    ],
+)
+def test_encryption_plan(make_plan, all_partitions, layout, containers):
     """
-    Test that every standard partition except boot and swap gets its own LUKS container.
+    Test which LUKS containers each layout creates: in the standard layout, every partition except boot and swap gets
+    its own; in the LVM layout, only the LVM partition is encrypted.
     """
-    plan = make_plan(all_partitions, encrypted=True)
-
-    assert plan.ansible_vars["encryption_plan"] == [
-        {"device": "/dev/vda3", "name": "crypt_root"},
-        {"device": "/dev/vda4", "name": "crypt_var"},
-        {"device": "/dev/vda5", "name": "crypt_home"},
-    ]
-
-
-def test_lvm_encryption_plan(make_plan, all_partitions):
-    """
-    Test that the LVM layout encrypts only the LVM partition.
-    """
-    plan = make_plan(all_partitions, "lvm", encrypted=True)
-    assert plan.ansible_vars["encryption_plan"] == [{"device": "/dev/vda3", "name": "crypt_lvm_pv"}]
+    plan = make_plan(all_partitions, layout, encrypted=True)
+    assert plan.ansible_vars["encryption_plan"] == containers
 
 
 def test_encrypted_active_devices(make_plan, all_partitions):
@@ -469,10 +470,10 @@ def test_standard_mount_plan(make_plan, all_partitions, encrypted):
     Test that the standard layout mounts every partition but swap, root first, from its active device.
     """
     plan = make_plan(all_partitions, encrypted=encrypted)
-    device = "/dev/mapper/crypt_{}" if encrypted else None
-    root, var, home = (
-        (device.format(n) for n in ("root", "var", "home")) if device else ("/dev/vda3", "/dev/vda4", "/dev/vda5")
-    )
+    if encrypted:
+        root, var, home = "/dev/mapper/crypt_root", "/dev/mapper/crypt_var", "/dev/mapper/crypt_home"
+    else:
+        root, var, home = "/dev/vda3", "/dev/vda4", "/dev/vda5"
 
     assert plan.ansible_vars["mount_plan"] == [
         {"path": "/mnt", "src": root, "fstype": "ext4"},
