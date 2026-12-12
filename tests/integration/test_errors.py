@@ -9,7 +9,8 @@ from collections.abc import Iterator
 import pytest
 
 from keystone.exceptions import ERROR_VALIDATION_ERROR, RepoPathNotEmpty, UncommittedChanges
-from tests.fixtures.sandbox import LIVE_REPO, Firmware, KeystoneSandbox, Scenario, VmFactory
+from tests.fixtures import LIVE_REPO
+from tests.fixtures.sandbox import Firmware, KeystoneSandbox, Scenario, VmFactory
 
 pytestmark = pytest.mark.integration
 

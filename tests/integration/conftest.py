@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.fixtures.sandbox import REPO_ROOT, KeystoneSandbox, Scenario, VmFactory, free_port
+from tests.fixtures import REPO_ROOT
+from tests.fixtures.sandbox import KeystoneSandbox, Scenario, VmFactory, free_port
 
 # ----------------------
 # Requirements
