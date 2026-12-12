@@ -2,7 +2,7 @@
 Fixtures used in the tests: constants, config builders and files with test data.
 """
 
-from .configs import full_install_data, full_system_data, minimal_install_data, minimal_system_data
+from .configs import ConfigOrigin, full_install_data, full_system_data, minimal_install_data, minimal_system_data
 from .constants import (
     DISK,
     DISK_USABLE_BYTES,

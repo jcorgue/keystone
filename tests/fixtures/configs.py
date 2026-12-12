@@ -2,9 +2,12 @@
 Builders for raw config data, as `yaml.safe_load` would return it: one pair per host file (`install.yml`,
 `system.yml`).
 
-Each call returns a fresh dict, so tests can mutate it freely.
+Each call returns a fresh dict, so tests can mutate it freely. Also the shape of the git config repo the
+`config_origin` fixture builds.
 """
 
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .constants import DISK, PASSWORD_HASH, ROOT_PASSWORD_HASH, SSH_KEY, WIFI_SSID
@@ -85,3 +88,14 @@ def full_system_data() -> dict[str, Any]:
             "dotfiles_repo": "https://github.com/example/dotfiles",
         },
     }
+
+
+@dataclass
+class ConfigOrigin:
+    """
+    A git config repo to clone from, with a known history (see `config_origin`).
+    """
+
+    path: Path
+    v1: str
+    """Full SHA of the first commit, tagged `v1`."""
