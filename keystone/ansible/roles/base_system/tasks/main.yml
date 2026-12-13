@@ -11,8 +11,3 @@
   block:
     - ansible.builtin.import_tasks: create_user.yml
     - ansible.builtin.import_tasks: edit_sudoers.yml
-
-# After the user exists, as the working copy is theirs
-- name: Clone a local config repo as the user's working copy
-  when: keystone.working_copy is defined
-  ansible.builtin.import_tasks: working_copy.yml
