@@ -1,5 +1,5 @@
 ---
-- name: Add needed HOOKS in initramfs (only for encrypted and/or LVM layouts)
+- name: Ensure the initramfs hooks match the disk layout
   ansible.builtin.lineinfile:
     path: '{{ _mkinitcpio_path }}'
     regexp: '^HOOKS='
