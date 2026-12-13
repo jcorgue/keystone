@@ -4,14 +4,9 @@
     "**/keystone/ansible/**/*.yml": "ansible",
   },
 
-  // pylance
-  "python.analysis.typeCheckingMode": "basic",
+  // pylance: type checking is configured in pyproject.toml ([tool.pyright]), shared with the CLI and CI
   "python.analysis.inlayHints.functionReturnTypes": true,
-  "python.analysis.typeEvaluation.strictDictionaryInference": true,
-  "python.analysis.typeEvaluation.strictListInference": true,
-  "python.analysis.typeEvaluation.strictSetInference": true,
   "python.terminal.activateEnvInCurrentTerminal": true,
-  "python.analysis.typeEvaluation.deprecateTypingAliases": false,
   "python.testing.unittestEnabled": false,
   "python.testing.pytestEnabled": true,
   "python-envs.defaultEnvManager": "ms-python.python:system",
@@ -26,10 +21,16 @@
       "source.unusedImports": "never",
       "source.fixAll": "always",
   },
+  "[ansible]": {
+    "editor.defaultFormatter": "redhat.vscode-yaml",
+  },
+  "yaml.format.singleQuote": true,
+  "yaml.format.printWidth": 120,
 
   // tests
   "python.testing.pytestArgs": [
       "tests",
       "-v"
   ],
+
 }
