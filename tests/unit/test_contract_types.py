@@ -18,7 +18,6 @@ from keystone.contract import (
     DriversModeEnum,
     ExtraPackages,
     Hostname,
-    HttpsUrl,
     LVMName,
     PackageName,
     PartitionLayout,
@@ -340,26 +339,6 @@ def test_package_name_invalid(validate, value):
     """
     with pytest.raises(ValidationError, match="is not a valid package name"):
         validate(PackageName, value)
-
-
-@pytest.mark.parametrize("value", ["https://github.com/u/dotfiles", "https://example.com/a.git"])
-def test_https_url_valid(validate, value):
-    """
-    Test that https URLs are accepted.
-    """
-    assert validate(HttpsUrl, value) == value
-
-
-@pytest.mark.parametrize(
-    "value",
-    ["http://github.com/u/d", "git@github.com:u/d.git", "ssh://git@github.com/u/d", "https://", "https://a b", ""],
-)
-def test_https_url_invalid(validate, value):
-    """
-    Test that plain http, SSH clone URLs and malformed URLs are rejected.
-    """
-    with pytest.raises(ValidationError, match="must be an https:// URL"):
-        validate(HttpsUrl, value)
 
 
 # ----------------------

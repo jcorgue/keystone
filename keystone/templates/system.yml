@@ -43,6 +43,3 @@ packages:
   desktop_env: none  # Optional - Default: none - Choose one of: gnome | kde | none
   install_paru: false  # Optional - Default: false - If true, builds paru (an AUR helper) during the install
   extra: []  # Optional - Default: empty - Extra packages to install, e.g. [neovim, htop]
-
-extras:
-  dotfiles_repo: null  # Optional - Default: null - https:// URL only

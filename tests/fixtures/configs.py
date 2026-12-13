@@ -84,9 +84,6 @@ def full_system_data() -> dict[str, Any]:
             "install_paru": True,
             "extra": ["neovim", "base-devel"],
         },
-        "extras": {
-            "dotfiles_repo": "https://github.com/example/dotfiles",
-        },
     }
 
 

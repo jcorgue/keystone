@@ -103,7 +103,7 @@ def test_minimal_system_defaults(make_system, system_data):
     Test that every optional key of `system.yml` falls back to its documented default, with the optional sections
     left out.
     """
-    assert {"network", "security", "packages", "extras"}.isdisjoint(system_data)
+    assert {"network", "security", "packages"}.isdisjoint(system_data)
     config = make_system(system_data)
 
     assert config.network.hostname == "keystone"
@@ -125,7 +125,6 @@ def test_minimal_system_defaults(make_system, system_data):
     assert config.packages.desktop_env == DesktopEnvEnum.NONE
     assert config.packages.install_paru is False
     assert config.packages.extra == []
-    assert config.extras.dotfiles_repo is None
 
 
 @pytest.mark.parametrize("kind, section", [("install", "disks"), ("system", "system")])
@@ -176,7 +175,6 @@ def test_config_required_keys(request, kind, path):
         ("install", ("disks", "layout")),
         ("system", ("security",)),
         ("system", ("packages",)),
-        ("system", ("extras",)),
         ("system", ("packages", "desktop_env")),
         ("system", ("packages", "video_drivers", "mode")),
         ("system", ("packages", "extra")),
@@ -206,7 +204,7 @@ def test_config_null_values_fall_back_to_defaults(request, kind, path):
         ("system", ("packages", "extar")),
         ("system", ("system", "user", "passwd")),
         ("system", ("disks",)),  # Belongs in install.yml
-        ("system", ("extras", "post_install_script")),  # Removed key
+        ("system", ("extras",)),  # Not a section
     ],
 )
 def test_unknown_keys_rejected(request, kind, path):
@@ -905,21 +903,6 @@ def test_extra_packages_bad_name_not_sent_to_pacman(live_system, make_system, sy
     with pytest.raises(ValidationError):
         make_system(system_data)
     live_system.packages_not_found.assert_not_called()
-
-
-# ----------------------
-# Tests - ExtrasConfig
-# ----------------------
-
-
-def test_extras_dotfiles_repo_must_be_https(make_system, system_data):
-    """
-    Test that the dotfiles repository must be an https URL.
-    """
-    system_data["extras"] = {"dotfiles_repo": "git@github.com:user/dotfiles.git"}
-
-    with pytest.raises(ValidationError, match="must be an https:// URL"):
-        make_system(system_data, schema_only=True)
 
 
 # ----------------------
