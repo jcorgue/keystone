@@ -198,11 +198,30 @@ Consequences for system roles:
 - Hardware detection (`probe.py`) runs on the machine being configured. On the ISO that's the same hardware as
   the target, so the result is valid for both.
 - Handlers run at the end of the play, and the system roles share one play. A role whose handlers the next roles
-  rely on flushes them at its end (`meta: flush_handlers`), as `base_system` does for the locale and the initramfs.
+  rely on flushes them at its end (`meta: flush_handlers`). None does today: the locale, NetworkManager, the display
+  manager and the initramfs are all ready once the play ends.
 
 `site.yml` runs four plays in order: the live ISO's network, the ISO-only roles, the system roles through the
 chroot, and "Finalize the installation" back on the ISO, for what needs both the ISO and the installed system (the
 working copy, below).
+
+### Roles
+
+Roles follow the config, except where there is no config to follow:
+
+- **Each section of `system.yml` has one role**, named after it: `system`, `network`, `packages`, `desktop`,
+  `security`. These are the system roles, the ones `apply` runs. A new setting goes in the role of its section, and
+  someone reading `system.yml` knows which role to look at. A section that grows a lot may split its role into more
+  task files, or into a role of its own.
+- **Installing and booting have roles named for what they do**: `setup_disks` and `pacstrap` on the ISO, `boot` on
+  the target (GRUB, kernel parameters, the `mkinitcpio` hooks). They aren't user configuration: they derive from
+  `install.yml`, the firmware or the command line, and need no declaration of their own.
+
+The system play runs `system` → `network` → `packages` → `desktop` → `security` → `boot`. `system` comes first
+because `packages` (paru is built as the user) and `security` (`authorized_keys` is theirs) need the user; `packages`
+before `desktop`, for the drivers; `boot` last, so that `grub-mkconfig` sees every kernel the other roles installed.
+
+Each role has one tag, its name: `install --from` and `--skip-role` take the roles in this order.
 
 ---
 

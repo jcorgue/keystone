@@ -114,7 +114,7 @@ Conventional Commits:
 
 - Subject: imperative, capitalized, no trailing period, **≤ 50 characters including the type prefix**.
 - Optional scope after the type: the one area the commit touches, lowercase, e.g. a module (`plan`, `repo`,
-  `contract`), a role (`base_system`), or `adr`, `bootstrap`, `vscode`. Omit it when the change spans several
+  `contract`), a role (`pacstrap`), or `adr`, `bootstrap`, `vscode`. Omit it when the change spans several
   areas or is project-wide.
 - Blank line, then a body wrapped at **72 columns** explaining *what* and *why*, not *how*. Keep it short; omit
   it when the subject says everything.
@@ -126,7 +126,7 @@ Conventional Commits:
 ```
 feat: Add install snapshot comparison to apply
 fix(contract): Gate env var checks behind schema_only
-refactor(base_system): Make hostname task portable
+refactor(network): Make hostname task portable
 test(plan): Cover LVM + LUKS partition plan
 docs(adr): Record managed-only removal decision
 ```
