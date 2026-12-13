@@ -35,6 +35,7 @@ class _Role(StrEnum):
     """
 
     SETUP_DISKS = "setup_disks"
+    PACSTRAP = "pacstrap"
     BASE_SYSTEM = "base_system"
     BOOT = "boot"
     SYSTEM_SETUP = "system_setup"

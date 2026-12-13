@@ -501,9 +501,10 @@ def test_install_unknown_role(install, install_env):
     "args, skipped",
     [
         (["--from", "setup_disks"], None),
-        (["--from", "base_system"], ["setup_disks"]),
-        (["--from", "boot"], ["setup_disks", "base_system"]),
-        (["--from", "system_setup"], ["setup_disks", "base_system", "boot"]),
+        (["--from", "pacstrap"], ["setup_disks"]),
+        (["--from", "base_system"], ["setup_disks", "pacstrap"]),
+        (["--from", "boot"], ["setup_disks", "pacstrap", "base_system"]),
+        (["--from", "system_setup"], ["setup_disks", "pacstrap", "base_system", "boot"]),
         (["--skip-role", "boot"], ["boot"]),
         (["--skip-role", "system_setup", "--skip-role", "setup_disks"], ["system_setup", "setup_disks"]),
     ],

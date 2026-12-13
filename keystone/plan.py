@@ -535,8 +535,8 @@ class Plan:
 
     def _build_base_extra_packages(self) -> list[str]:
         """
-        Builds the extra packages needed for the `base_system`. For now it will only add the selected user's shell
-        if not equal to Bash.
+        Builds the extra packages `pacstrap` installs with the base system. For now it will only add the selected
+        user's shell if not equal to Bash.
         """
         packages = []
         if self._system.system.user.shell != ShellEnum.BASH:

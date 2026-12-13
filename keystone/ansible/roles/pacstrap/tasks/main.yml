@@ -1,0 +1,13 @@
+---
+- name: Bootstrap the base system
+  block:
+    - ansible.builtin.import_tasks: sync_clock.yml
+    - ansible.builtin.import_tasks: update_keyring.yml
+    - ansible.builtin.import_tasks: pacstrap.yml
+    - ansible.builtin.import_tasks: genfstab.yml
+    - ansible.builtin.import_tasks: machine_file.yml
+
+- name: Configure automatic mount on non-root encrypted partitions
+  # Only the standard layout has containers besides root's: in LVM, one container holds every volume
+  when: keystone.disks.encryption.enabled and keystone.non_root_encryption_plan | length > 0
+  ansible.builtin.import_tasks: decrypt_non_root_partitions.yml

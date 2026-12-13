@@ -21,23 +21,22 @@
     device: '{{ item.device }}'
     passphrase: '{{ keystone_secrets.luks_passphrase }}'
     new_keyfile: '{{ _luks_keyfile_path }}'
-  # Filter out root partition
-  loop: "{{ keystone.encryption_plan | rejectattr('name', 'equalto', 'crypt_root') | list }}"
+  loop: '{{ keystone.non_root_encryption_plan }}'
   no_log: true
 
 - name: Get UUID of non-root encrypted partitions
-  ansible.builtin.command: "blkid -s UUID -o value {{ item.device }}"
+  ansible.builtin.command: 'blkid -s UUID -o value {{ item.device }}'
   register: _non_root_luks_devices_uuids
   changed_when: false
-  loop: "{{ keystone.encryption_plan | rejectattr('name', 'equalto', 'crypt_root') | list }}"
+  loop: '{{ keystone.non_root_encryption_plan }}'
 
-- name: Configure /etc/crypttab for non-root encrypted partitions
+- name: Ensure crypttab unlocks the non-root encrypted partitions at boot
   community.general.crypttab:
     name: '{{ item.item.name }}'
+    path: '{{ _crypttab_path }}'
     backing_device: 'UUID={{ item.stdout }}'
-    password: "{{ _luks_keyfile_path | regex_replace('^/mnt', '') }}"
+    password: '{{ _luks_keyfile_target_path }}'
     opts: 'luks'
     state: present
   loop: '{{ _non_root_luks_devices_uuids.results }}'
-  delegate_to: arch_chroot
   no_log: true

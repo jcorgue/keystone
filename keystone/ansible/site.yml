@@ -43,9 +43,11 @@
   hosts: arch_iso
   roles:
     - role: setup_disks
-      tags: [setup_disks, destructive, base_only]
+      tags: [setup_disks]
+    - role: pacstrap
+      tags: [pacstrap]
     - role: base_system
-      tags: [base_system, base_only]
+      tags: [base_system]
 
 # TODO: Improve this playbook name and change system_setup role name
 - name: Configure boot and desktop desktop environment
@@ -53,6 +55,6 @@
     - arch_chroot
   roles:
     - role: boot
-      tags: [boot, chroot_only]
+      tags: [boot]
     - role: system_setup
-      tags: [system_setup, chroot_only]
+      tags: [system_setup]

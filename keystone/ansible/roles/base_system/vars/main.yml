@@ -1,6 +1,4 @@
 ---
-_release_file_path: '{{ system_root }}/etc/arch-release'
-_fstab_path: '{{ system_root }}/etc/fstab'
 _localtime_path: '{{ system_root }}/etc/localtime'
 _hardware_clock_path: '{{ system_root }}/etc/adjtime'
 _hostname_path: '{{ system_root }}/etc/hostname'
@@ -12,31 +10,15 @@ _sudoers_path: '{{ system_root }}/etc/sudoers'
 # Target of the /etc/localtime link, resolved by the installed system: no system_root
 _timezone_file_path: '/usr/share/zoneinfo/{{ keystone.system.time_region }}'
 _etc_hosts_path: '{{ system_root }}/etc/hosts'
-_machine_file_path: '{{ system_root }}{{ keystone.machine_file.path }}'
 _working_copy_path: '{{ system_root }}{{ keystone.working_copy.dest }}'
-
-_base_system_packages:
-  - base
-  - base-devel
-  - linux
-  - linux-firmware
-  - lvm2
-  - python
-  - git
 
 _network_manager_pkg: networkmanager
 _network_manager_service: NetworkManager
 _network_manager_wifi_config_path: '{{ system_root }}/etc/NetworkManager/system-connections/{{ keystone.network.wifi.ssid }}.nmconnection'
 
-_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ (_base_system_packages + keystone.extra_base_packages) | join(" ") }}'
-_genfstab_cmd: 'genfstab -U {{ system_root }}'
 _hwclock_cmd: '{{ chroot_command }} hwclock --systohc'
 _locale_gen_cmd: '{{ chroot_command }} locale-gen'
 _mkinitcpio_cmd: '{{ chroot_command }} mkinitcpio -P'
-
-_luks_keyfile_size: 512B
-_luks_keystore_path: '{{ system_root }}/etc/cryptsetup-keys.d'
-_luks_keyfile_path: '{{ system_root }}/etc/cryptsetup-keys.d/non-root.key'
 
 _default_user_groups:
   - wheel

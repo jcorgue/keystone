@@ -1,10 +1,4 @@
 ---
-- name: Bootstrap the base system
-  block:
-    - ansible.builtin.import_tasks: update_keyring.yml
-    - ansible.builtin.import_tasks: pacstrap.yml
-    - ansible.builtin.import_tasks: genfstab.yml
-
 - name: Configure base system
   block:
     - ansible.builtin.import_tasks: hostname.yml
@@ -12,7 +6,6 @@
     - ansible.builtin.import_tasks: locale_gen.yml
     - ansible.builtin.import_tasks: configure_network.yml
     - ansible.builtin.import_tasks: mkinitcpio.yml
-    - ansible.builtin.import_tasks: machine_file.yml
 
 - name: Create main user and set 'wheel' as super-users group
   block:
@@ -23,7 +16,3 @@
 - name: Clone a local config repo as the user's working copy
   when: keystone.working_copy is defined
   ansible.builtin.import_tasks: working_copy.yml
-
-- name: Configure automatic mount on non-root encrypted partitions
-  when: keystone.disks.encryption.enabled and keystone.disks.layout == "standard"
-  ansible.builtin.import_tasks: decrypt_non_root_partitions.yml
