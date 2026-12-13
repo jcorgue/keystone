@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
 
+from keystone.__version__ import __issues_url__
 from keystone.exceptions import (
     ERROR_KEYBOARD_INTERRUPTED,
     ERROR_UNEXPECTED,
@@ -20,7 +21,6 @@ from keystone.exceptions import (
     KeystoneException,
 )
 
-_ISSUES_URL = "https://github.com/jcorgue/keystone/issues"
 REPO_DIR_NAME = "keystone-config"
 """Default directory name of a config repo: where `init` creates it, and where `install` clones a local one."""
 
@@ -203,7 +203,7 @@ def handle_exceptions[**P](func: Callable[P, None]) -> Callable[P, None]:
             # show_locals stays False on purpose: frame locals may contain secrets.
             console.print_exception(show_locals=False, suppress=[typer, click])
             print_error(
-                f"Unexpected error: this is a keystone bug. Please report it at {_ISSUES_URL} "
+                f"Unexpected error: this is a keystone bug. Please report it at {__issues_url__} "
                 "with the traceback above.",
                 console=console,
             )

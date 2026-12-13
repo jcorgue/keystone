@@ -15,6 +15,7 @@ from typing import Any
 
 import ansible_runner
 
+from .__version__ import __issues_url__
 from .plan import Plan
 
 _MAX_ARTIFACTS = 3
@@ -120,6 +121,7 @@ def _run_playbook(
         extravars = {
             "keystone": plan.ansible_vars,
             "keystone_lifecycle": lifecycle,
+            "keystone_issues_url": __issues_url__,
             "keystone_secrets_path": secrets.name,
             **lifecycle_extravars,
         }

@@ -12,6 +12,7 @@ import ansible_runner
 import pytest
 
 from keystone import runner
+from keystone.__version__ import __issues_url__
 from tests.fixtures import LUKS_ENV_VAR, LUKS_PASSPHRASE, PASSWORD_HASH, WIFI_ENV_VAR
 
 # ----------------------
@@ -149,14 +150,22 @@ def test_run_install_defaults(fake_run, fake_plan):
 @pytest.mark.parametrize("force_wipe", [True, False])
 def test_run_install_extravars(fake_run, fake_plan, force_wipe):
     """
-    Test that extravars carry the plan under `keystone`, the lifecycle, the wipe flag and only the path to the secrets.
+    Test that extravars carry the plan under `keystone`, the lifecycle, the issues URL, the wipe flag and only the path
+    to the secrets.
     """
     runner.run_install(fake_plan, force_wipe=force_wipe)
     extravars = fake_run.kwargs["extravars"]
 
-    assert set(extravars) == {"keystone", "keystone_lifecycle", "keystone_force_wipe", "keystone_secrets_path"}
+    assert set(extravars) == {
+        "keystone",
+        "keystone_lifecycle",
+        "keystone_issues_url",
+        "keystone_force_wipe",
+        "keystone_secrets_path",
+    }
     assert extravars["keystone"] is fake_plan.ansible_vars
     assert extravars["keystone_lifecycle"] == "install"
+    assert extravars["keystone_issues_url"] == __issues_url__
     assert extravars["keystone_force_wipe"] is force_wipe
 
 
