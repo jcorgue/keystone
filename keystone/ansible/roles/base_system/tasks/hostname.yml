@@ -1,7 +1,7 @@
 ---
-- name: Set the hostname
-  ansible.builtin.lineinfile:
-    path: '{{ _hostname_path }}'
-    line: '{{ keystone.network.hostname }}'
-    create: true
+# The whole file is the hostname: a changed hostname replaces it instead of adding a line
+- name: Ensure the hostname is set
+  ansible.builtin.copy:
+    content: "{{ keystone.network.hostname }}\n"
+    dest: '{{ _hostname_path }}'
     mode: '0644'
