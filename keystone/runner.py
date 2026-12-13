@@ -8,6 +8,7 @@ This is the only module that interacts directly with Ansible.
 import json
 import tempfile
 from collections.abc import Callable
+from enum import StrEnum
 from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Any
@@ -18,23 +19,76 @@ from .plan import Plan
 
 _MAX_ARTIFACTS = 3
 _PLAYBOOK = "site.yml"
-_INVENTORY = "inventory.yml"
 _PRIVATE_DATA_DIR = Path("/tmp/keystone-private-data-dir")
 
 
-def run_install(
+class _Lifecycle(StrEnum):
+    """
+    The command that runs the playbook: `keystone install` or `keystone apply`.
+    """
+
+    INSTALL = "install"
+    APPLY = "apply"
+
+
+def _inventory(plan: Plan, lifecycle: _Lifecycle) -> dict[str, Any]:
+    """
+    Build the inventory for a lifecycle: where each play of `site.yml` runs.
+
+    `target` is the system being configured: reached through `arch-chroot` while installing, the machine itself
+    afterwards. The roles never know which; only the connection changes. `iso` is the live ISO, which only `install`
+    has.
+
+    Args:
+        plan: The execution plan, whose values fill the variables every play shares.
+        lifecycle: The command that runs the playbook.
+
+    Returns:
+        dict[str, Any]: The inventory, in the YAML/JSON inventory structure ansible-runner accepts as a dict.
+    """
+    is_install = lifecycle == _Lifecycle.INSTALL
+
+    # Shared by every host. ansible-runner writes the inventory into the private data dir, so it must hold no secret.
+    common_vars = {
+        "disk": plan.ansible_vars["disks"]["disk"],
+        "system_root": plan.ansible_vars["system_root"],
+        "boot_mode": "efi" if plan.ansible_vars["is_boot_efi"] else "bios",
+        "ansible_python_interpreter": "/usr/bin/python",
+        # Secrets stay out of extravars and of this inventory: keystone writes them to a temporary 0600 file, which
+        # this template reads when a task uses them. Consuming tasks set no_log
+        "keystone_secrets": "{{ lookup('file', keystone_secrets_path) | from_json }}",
+    }
+    chroot = {
+        "ansible_host": plan.ansible_vars["system_root"],
+        "ansible_chroot_exe": "arch-chroot",
+        "ansible_chroot_disable_root_check": True,
+        "ansible_connection": "community.general.chroot",
+    }
+    local = {"ansible_host": "localhost", "ansible_connection": "local"}
+
+    hosts = {"target": chroot if is_install else local}
+
+    # Without an `iso` host, the ISO-only plays match nothing and are skipped
+    if is_install:
+        hosts["iso"] = local
+
+    return {"all": {"hosts": hosts, "vars": common_vars}}
+
+
+def _run_playbook(
     plan: Plan,
     *,
-    quiet: bool = True,
-    skip_tags: list[str] | None = None,
-    force_wipe: bool = False,
-    event_handler: Callable[[dict[str, Any]], bool] | None = None,
+    lifecycle: _Lifecycle,
+    lifecycle_extravars: dict[str, Any],
+    quiet: bool,
+    skip_tags: list[str] | None,
+    event_handler: Callable[[dict[str, Any]], bool] | None,
 ) -> ansible_runner.runner.Runner:
     """
-    Run the bundled `site.yml` against a validated config.
+    Run the bundled `site.yml` against a validated config, for one lifecycle.
 
-    Resolves the playbook and roles shipped inside keystone/ansible/
-    and hands them to ansible-runner along with the config as extravars.
+    Resolves the playbook and roles shipped inside keystone/ansible/ and hands them to ansible-runner, with the
+    inventory of the lifecycle and the config as extravars.
 
     ansible-runner records the command line (extravars included) and the child's full environment in
     `artifacts/<id>/command`, so secrets travel in a temporary 0600 file, read in Ansible as `keystone_secrets`,
@@ -42,10 +96,11 @@ def run_install(
 
     Args:
         plan: The formatted execution plan.
-        event_handler: Optional callback invoked for every Ansible event.
+        lifecycle: The command running the playbook: picks the inventory and reaches Ansible as `keystone_lifecycle`.
+        lifecycle_extravars: Extravars only this lifecycle passes, added to the ones every run has.
         quiet: Omit Ansible's output.
         skip_tags: Tags to be omitted.
-        force_wipe: Force disk wipe even if a previous setup is detected.
+        event_handler: Callback invoked for every Ansible event, if any.
 
     Returns:
         ansible_runner.runner.Runner: The `Runner` object.
@@ -53,7 +108,6 @@ def run_install(
     Raises:
         TypeError: If ansible-runner returns something other than a `Runner`.
     """
-    # ansible-runner refuses a missing private_data_dir; it only creates the subdirectories itself
     _PRIVATE_DATA_DIR.mkdir(mode=0o700, exist_ok=True)
 
     with (
@@ -65,15 +119,17 @@ def run_install(
 
         extravars = {
             "keystone": plan.ansible_vars,
-            "keystone_force_wipe": force_wipe,
+            "keystone_lifecycle": lifecycle,
             "keystone_secrets_path": secrets.name,
+            **lifecycle_extravars,
         }
+
         result = ansible_runner.run(
             private_data_dir=_PRIVATE_DATA_DIR,
             project_dir=str(ansible_root),
             playbook=_PLAYBOOK,
             roles_path=str(ansible_root / "roles"),
-            inventory=str(ansible_root / _INVENTORY),
+            inventory=_inventory(plan, lifecycle),
             extravars=extravars,
             envvars=dict.fromkeys(plan.secret_env_vars, ""),
             # Otherwise extravars/envvars are written once to `env/` and that stale file is reused on every run
@@ -88,3 +144,37 @@ def run_install(
     if not isinstance(result, ansible_runner.runner.Runner):
         raise TypeError(f"ansible_runner.run() returned {type(result).__name__}, expected Runner")
     return result
+
+
+def run_install(
+    plan: Plan,
+    *,
+    quiet: bool = True,
+    skip_tags: list[str] | None = None,
+    force_wipe: bool = False,
+    event_handler: Callable[[dict[str, Any]], bool] | None = None,
+) -> ansible_runner.runner.Runner:
+    """
+    Run the bundled `site.yml` to install the system from the live ISO.
+
+    Args:
+        plan: The formatted execution plan.
+        quiet: Omit Ansible's output.
+        skip_tags: Tags to be omitted.
+        force_wipe: Force disk wipe even if a previous setup is detected.
+        event_handler: Optional callback invoked for every Ansible event.
+
+    Returns:
+        ansible_runner.runner.Runner: The `Runner` object.
+
+    Raises:
+        TypeError: If ansible-runner returns something other than a `Runner`.
+    """
+    return _run_playbook(
+        plan,
+        lifecycle=_Lifecycle.INSTALL,
+        lifecycle_extravars={"keystone_force_wipe": force_wipe},
+        quiet=quiet,
+        skip_tags=skip_tags,
+        event_handler=event_handler,
+    )
