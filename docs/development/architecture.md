@@ -180,11 +180,15 @@ keystone: ">=0.3,<0.4"   # PEP 440 specifier: keystone versions whose features a
 An Arch install runs in two places; `apply` adds a third. **(target)** The same system roles serve all
 contexts that touch the installed system; only the connection changes.
 
-| Context | Connection | Roles | When |
-|---------|-----------|-------|------|
-| Live ISO | `local` | `setup_disks`, `pacstrap` | `install` only |
-| Target via chroot | `community.general.chroot` (`arch-chroot`) | system roles | `install` |
-| Target, booted | `local` | system roles | `apply` |
+| Context | Host | Connection | Roles | When |
+|---------|------|-----------|-------|------|
+| Live ISO | `iso` | `local` | `setup_disks`, `pacstrap` | `install` only |
+| Target via chroot | `target` | `community.general.chroot` (`arch-chroot`) | system roles | `install` |
+| Target, booted | `target` | `local` | system roles | `apply` |
+
+`runner.py` builds the inventory for each lifecycle (`_inventory`), so the plays pick a host, never a context:
+`install` has `iso` and a chrooted `target`, `apply` only a local `target`. Without an `iso` host, the ISO plays
+match nothing and Ansible skips them. The lifecycle also reaches Ansible as `keystone_lifecycle`.
 
 Consequences for system roles:
 
@@ -201,9 +205,17 @@ Consequences for system roles:
   rely on flushes them at its end (`meta: flush_handlers`). None does today: the locale, NetworkManager, the display
   manager and the initramfs are all ready once the play ends.
 
-`site.yml` runs four plays in order: the live ISO's network, the ISO-only roles, the system roles through the
-chroot, and "Finalize the installation" back on the ISO, for what needs both the ISO and the installed system (the
-working copy, below).
+`site.yml` runs five plays in order:
+
+1. A guard on `iso` that stops the whole run (`any_errors_fatal`) unless `keystone_lifecycle` is `install`. Only a
+   wrong inventory can trip it, so its message asks the user to report a keystone bug (`keystone_issues_url`, from
+   `__issues_url__` in `keystone/__version__.py`, the URL the CLI shows for unexpected errors). Tagged `always`,
+   so `install --from` and `--skip-role` never skip it.
+2. The live ISO's network.
+3. The ISO-only roles.
+4. The system roles on `target`.
+5. "Finalize the installation" back on the ISO, for what needs both the ISO and the installed system (the working
+   copy, below).
 
 ### Roles
 
@@ -292,8 +304,9 @@ So secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) never travel in
 1. `plan.py` keeps them in `Plan.secrets`, apart from `Plan.ansible_vars`.
 2. `runner.py` writes them to a temporary `0600` JSON file, deleted when the run ends, and passes only its path
    (`keystone_secrets_path`).
-3. `inventory.yml` exposes the file as `keystone_secrets` (`lookup('file', ...) | from_json`). Every task that
-   consumes it sets `no_log: true`.
+3. The inventory exposes the file as `keystone_secrets` (`lookup('file', ...) | from_json`). Every task that
+   consumes it sets `no_log: true`. The inventory itself holds no secret: ansible-runner writes it to the private
+   data dir.
 4. The environment variables the secrets came from (`Plan.secret_env_vars`) are blanked in the child's
    environment, so `artifacts/*/command` doesn't record them.
 
@@ -303,9 +316,9 @@ So secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) never travel in
 
 Each of these already caused a bug once:
 
-- `inventory=` must be an **absolute path**. A bare `"inventory.yml"` resolves against
-  `private_data_dir/inventory/`, silently loads an empty inventory, skips every host, and still reports
-  `status: successful`.
+- `inventory=` is a **dict**, which ansible-runner writes to `private_data_dir/inventory/hosts.json` (rewritten
+  when it changes). A string is a path, and a relative one resolves against `private_data_dir/inventory/`: a wrong
+  one silently loads an empty inventory, skips every host, and still reports `status: successful`.
 - `private_data_dir` must be a **stable named path**, not `tempfile.mkdtemp()`. `rotate_artifacts` only prunes
   inside one `private_data_dir`; a fresh directory per run means orphaned directories pile up in the ISO's tmpfs.
 - `ansible_runner.run()` is typed as `Transmitter | Worker | Processor | Runner` because of the `streamer=` kwarg,
