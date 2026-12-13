@@ -1,5 +1,5 @@
 ---
-- ansible.builtin.import_tasks: mkinitcpio.yml
+- ansible.builtin.import_tasks: initramfs_hooks.yml
 
 - name: Check if grub is installed already
   ansible.builtin.stat:
