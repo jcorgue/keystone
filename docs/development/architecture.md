@@ -233,7 +233,11 @@ The system play runs `system` → `network` → `packages` → `desktop` → `se
 because `packages` (paru is built as the user) and `security` (`authorized_keys` is theirs) need the user; `packages`
 before `desktop`, for the drivers; `boot` last, so that `grub-mkconfig` sees every kernel the other roles installed.
 
-Each role has one tag, its name: `install --from` and `--skip-role` take the roles in this order.
+Each role has one tag, its name, set in `site.yml` and inherited by all its tasks: `install --from` and
+`--skip-role` take the roles in this order. The guard play is tagged `always`, so no filter skips it. There are no
+other tags: a tag no CLI flag reads is a contract nobody checks. A partial `apply` would also contradict the model,
+since the plan would show changes the run doesn't make. If one is ever needed, its unit is a section of
+`system.yml`, which the role tags already cover.
 
 ---
 

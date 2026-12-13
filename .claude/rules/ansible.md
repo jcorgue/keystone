@@ -32,6 +32,13 @@ See `docs/development/architecture.md` § Execution contexts.
   real target paths (`/etc/...`), never `{{ system_root }}`, and never shell out through `arch-chroot`.
 - Disk partitioning is the only destructive step and stays confined to the `setup_disks` role.
 
+## Tags
+
+- Each role has one tag, its name, set on the role in `site.yml`, never inside the role. `install --from` and
+  `--skip-role` read them.
+- `always` only for guards that no filter may skip.
+- No other tags until a CLI flag reads them. See `docs/development/architecture.md` § Roles.
+
 ## Variables
 
 - The config arrives as a single namespaced extravar, `keystone`. Read user values from it. Don't re-derive in
