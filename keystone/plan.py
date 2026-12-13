@@ -588,7 +588,7 @@ class Plan:
         plan["swap_device"] = swap_part["device"] if swap_part else None
 
         # Desktop environment selection
-        selected_de = self._system.packages.desktop_env
+        selected_de = self._system.desktop.environment
         if selected_de != DesktopEnvEnum.NONE:
             plan["de_packages"] = _DESKTOP_ENV_PACKAGES[selected_de]
             plan["dm_service"] = _DESKTOP_ENV_SERVICE[selected_de]

@@ -909,11 +909,10 @@ class VideoDrivers(_StrictModel):
 
 class PackagesConfig(_StrictModel):
     """
-    Driver overrides, display server, desktop environment, and extra packages.
+    Video drivers, the AUR helper and extra packages.
     """
 
     video_drivers: VideoDrivers = Field(default_factory=VideoDrivers)
-    desktop_env: DesktopEnv = _DEFAULT_DESKTOP_ENV
     install_paru: bool = _DEFAULT_INSTALL_PARU
     extra: ExtraPackages = Field(default_factory=list)
 
@@ -932,6 +931,14 @@ class PackagesConfig(_StrictModel):
         if value and not _is_schema_only(info):
             _require_packages_exist(value)
         return value
+
+
+class DesktopConfig(_StrictModel):
+    """
+    The graphical environment.
+    """
+
+    environment: DesktopEnv = _DEFAULT_DESKTOP_ENV
 
 
 class MachineConfig(_StrictModel):
@@ -1013,6 +1020,7 @@ class SystemSpec(_StrictModel):
     system: SystemConfig
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     packages: PackagesConfig = Field(default_factory=PackagesConfig)
+    desktop: DesktopConfig = Field(default_factory=DesktopConfig)
 
 
 # ----------------------

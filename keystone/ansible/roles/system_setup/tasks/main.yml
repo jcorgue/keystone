@@ -19,7 +19,7 @@
   ansible.builtin.import_tasks: configure_ssh.yml
 
 - name: Install desktop environment and enable desktop manager
-  when: keystone.packages.desktop_env != 'none'
+  when: keystone.desktop.environment != 'none'
   ansible.builtin.import_tasks: install_desktop_env.yml
 
 - name: Install extra packages

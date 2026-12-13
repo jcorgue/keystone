@@ -103,7 +103,7 @@ def test_minimal_system_defaults(make_system, system_data):
     Test that every optional key of `system.yml` falls back to its documented default, with the optional sections
     left out.
     """
-    assert {"network", "security", "packages"}.isdisjoint(system_data)
+    assert {"network", "security", "packages", "desktop"}.isdisjoint(system_data)
     config = make_system(system_data)
 
     assert config.network.hostname == "keystone"
@@ -122,9 +122,9 @@ def test_minimal_system_defaults(make_system, system_data):
     assert config.security.ssh.ssh_port == 22
     assert config.security.ssh.permit_root_login == SSHPermitRootLoginEnum.NO
     assert config.packages.video_drivers.mode == DriversModeEnum.NONE
-    assert config.packages.desktop_env == DesktopEnvEnum.NONE
     assert config.packages.install_paru is False
     assert config.packages.extra == []
+    assert config.desktop.environment == DesktopEnvEnum.NONE
 
 
 @pytest.mark.parametrize("kind, section", [("install", "disks"), ("system", "system")])
@@ -175,7 +175,8 @@ def test_config_required_keys(request, kind, path):
         ("install", ("disks", "layout")),
         ("system", ("security",)),
         ("system", ("packages",)),
-        ("system", ("packages", "desktop_env")),
+        ("system", ("desktop",)),
+        ("system", ("desktop", "environment")),
         ("system", ("packages", "video_drivers", "mode")),
         ("system", ("packages", "extra")),
         ("system", ("security", "ssh", "permit_root_login")),

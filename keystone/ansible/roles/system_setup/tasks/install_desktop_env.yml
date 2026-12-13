@@ -1,5 +1,5 @@
 ---
-- name: Install desktop environment ('{{ keystone.packages.desktop_env }}')
+- name: Install desktop environment ('{{ keystone.desktop.environment }}')
   community.general.pacman:
     name: "{{ keystone.de_packages }}"
     state: present
