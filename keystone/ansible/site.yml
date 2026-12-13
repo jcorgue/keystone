@@ -46,14 +46,14 @@
       tags: [setup_disks]
     - role: pacstrap
       tags: [pacstrap]
-    - role: base_system
-      tags: [base_system]
 
-# TODO: Improve this playbook name and change system_setup role name
-- name: Configure boot and desktop desktop environment
+# TODO: Split and rename the system_setup role (#36)
+- name: Configure the installed system
   hosts:
     - arch_chroot
   roles:
+    - role: base_system
+      tags: [base_system]
     - role: boot
       tags: [boot]
     - role: system_setup

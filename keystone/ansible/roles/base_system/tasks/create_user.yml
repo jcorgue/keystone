@@ -7,7 +7,6 @@
     groups: '{{ _default_user_groups }}'
     append: true
     update_password: on_create
-  delegate_to: arch_chroot
   no_log: true
 
 - name: Set root password
@@ -15,6 +14,5 @@
     name: root
     password: '{{ keystone_secrets.root_password }}'
     update_password: always
-  delegate_to: arch_chroot
   when: keystone_secrets.root_password is defined
   no_log: true

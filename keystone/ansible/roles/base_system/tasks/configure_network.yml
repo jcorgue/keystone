@@ -14,7 +14,6 @@
     state: present
     update_cache: true
   notify: Enable network manager
-  delegate_to: arch_chroot
 
 - name: Write NetworkManager WiFi connection profile
   ansible.builtin.template:

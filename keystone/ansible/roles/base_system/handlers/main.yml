@@ -13,4 +13,3 @@
   ansible.builtin.service:
     name: '{{ _network_manager_service }}'
     enabled: true
-  delegate_to: arch_chroot
