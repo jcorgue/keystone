@@ -184,7 +184,7 @@ contexts that touch the installed system; only the connection changes.
 
 | Context | Connection | Roles | When |
 |---------|-----------|-------|------|
-| Live ISO | `local` | disks, pacstrap, genfstab | `install` only |
+| Live ISO | `local` | `setup_disks`, `pacstrap` | `install` only |
 | Target via chroot | `community.general.chroot` (`arch-chroot`) | system roles | `install` |
 | Target, booted | `local` | system roles | `apply` |
 
@@ -213,7 +213,7 @@ clones may be a URL or a local working copy: after an install from a local repo 
 (ADR-0009). `install` doesn't seed the mirror: the first `sync` clones it.
 
 `machine.yml` is written today (`MachineConfig` in `contract.py`). Python renders it and passes it to Ansible
-as `keystone.machine_file`; the `base_system` role only copies it into place (root, `0644`). The fields record
+as `keystone.machine_file`; the `pacstrap` role only copies it into place (root, `0644`). The fields record
 what `install` was given:
 
 - `repo`: a URL exactly as given. A local repo is on the live ISO and gone after reboot, so `install` clones it

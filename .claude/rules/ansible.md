@@ -22,7 +22,7 @@ Code must pass `ansible-lint` (config: `.ansible-lint`).
 
 See `docs/development/architecture.md` § Execution contexts.
 
-- ISO-only roles (disks, pacstrap, genfstab) may use `system_root`.
+- ISO-only roles (`setup_disks`, `pacstrap`) may use `system_root`.
 - System roles must run unchanged through the chroot connection (install) and the local connection (apply): use
   real target paths (`/etc/...`), never `{{ system_root }}`, and never shell out through `arch-chroot`.
 - Disk partitioning is the only destructive step and stays confined to the disks role.
