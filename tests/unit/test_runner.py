@@ -25,7 +25,12 @@ def fake_plan() -> SimpleNamespace:
     Stand-in for a `Plan` with variables, secrets and the env vars they came from.
     """
     return SimpleNamespace(
-        ansible_vars={"network": {"hostname": "box"}},
+        ansible_vars={
+            "disks": {"disk": "/dev/vda"},
+            "system_root": "/mnt",
+            "is_boot_efi": True,
+            "network": {"hostname": "box"},
+        },
         secrets={"user_password": PASSWORD_HASH, "luks_passphrase": LUKS_PASSPHRASE},
         secret_env_vars=[WIFI_ENV_VAR, LUKS_ENV_VAR],
     )
@@ -78,7 +83,7 @@ def test_run_install_returns_runner(fake_run, fake_plan):
 
 def test_run_install_playbook_paths(fake_run, fake_plan):
     """
-    Test that the bundled playbook, roles and inventory are passed, the inventory as an absolute path.
+    Test that the bundled playbook and roles are passed, with the install inventory.
     """
     runner.run_install(fake_plan)
     kwargs = fake_run.kwargs
@@ -87,8 +92,7 @@ def test_run_install_playbook_paths(fake_run, fake_plan):
     assert kwargs["playbook"] == "site.yml"
     assert fake_run.playbook_existed is True  # The bundled content may only exist for the duration of the run
     assert Path(kwargs["roles_path"]) == project_dir / "roles"
-    assert Path(kwargs["inventory"]).is_absolute()
-    assert Path(kwargs["inventory"]) == project_dir / "inventory.yml"
+    assert kwargs["inventory"] == runner._inventory(fake_plan, runner._Lifecycle.INSTALL)
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -145,13 +149,14 @@ def test_run_install_defaults(fake_run, fake_plan):
 @pytest.mark.parametrize("force_wipe", [True, False])
 def test_run_install_extravars(fake_run, fake_plan, force_wipe):
     """
-    Test that extravars carry the plan under `keystone`, the wipe flag and only the path to the secrets.
+    Test that extravars carry the plan under `keystone`, the lifecycle, the wipe flag and only the path to the secrets.
     """
     runner.run_install(fake_plan, force_wipe=force_wipe)
     extravars = fake_run.kwargs["extravars"]
 
-    assert set(extravars) == {"keystone", "keystone_force_wipe", "keystone_secrets_path"}
+    assert set(extravars) == {"keystone", "keystone_lifecycle", "keystone_force_wipe", "keystone_secrets_path"}
     assert extravars["keystone"] is fake_plan.ansible_vars
+    assert extravars["keystone_lifecycle"] == "install"
     assert extravars["keystone_force_wipe"] is force_wipe
 
 
