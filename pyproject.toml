@@ -95,3 +95,7 @@ convention = "google"
 [tool.pyright]
 include = ["keystone", "tests"]
 pythonVersion = "3.12"
+typeCheckingMode = "basic"
+strictListInference = true
+strictDictionaryInference = true
+strictSetInference = true
