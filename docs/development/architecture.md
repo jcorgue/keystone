@@ -50,7 +50,7 @@ One root model per repo file (ADR-0002, ADR-0003):
 |-------|------|-------|
 | `RepoManifest` | `keystone.yml` | Schema version and keystone requirement (see [Versioning](#versioning)) |
 | `InstallSpec` | `hosts/<host>/install.yml` | `disks`: disk, layout, partitions, LVM names, encryption |
-| `SystemSpec` | `hosts/<host>/system.yml` | `network`, `system` (user, locale, time region, keymap), `security`, `packages` |
+| `SystemSpec` | `hosts/<host>/system.yml` | `network`, `system` (user, locale, time region, keymap), `security`, `packages`, `desktop` |
 
 A setting belongs in `install.yml` when keystone can't converge it on a running system, not because it is
 destructive: `apply` refuses to run when `install.yml` differs from the snapshot taken at install time (ADR-0003),
