@@ -199,8 +199,12 @@ Consequences for system roles:
   `register` or a persistent path.
 - Hardware detection (`probe.py`) runs on the machine being configured. On the ISO that's the same hardware as
   the target, so the result is valid for both.
+- Handlers run at the end of the play, and the system roles share one play. A role whose handlers the next roles
+  rely on flushes them at its end (`meta: flush_handlers`), as `base_system` does for the locale and the initramfs.
 
-Today `base_system` still runs ISO-side with `system_root`-prefixed paths; moving it is tracked in [#35](https://github.com/jcorgue/keystone/issues/35).
+`site.yml` runs four plays in order: the live ISO's network, the ISO-only roles, the system roles through the
+chroot, and "Finalize the installation" back on the ISO, for what needs both the ISO and the installed system (the
+working copy, below).
 
 ---
 

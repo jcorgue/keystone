@@ -12,9 +12,11 @@ Code must pass `ansible-lint` (config: `.ansible-lint`).
 - Tasks are idempotent **by design**: a second run with the same config reports zero changes.
 - Prefer a proper module over `command:`/`shell:` whenever one exists (`community.general.pacman`,
   `ansible.builtin.lineinfile`, `ansible.posix.mount`, `community.crypto.luks_device`, ...).
-- Every `command:`/`shell:` task sets an explicit `changed_when:`. Set `failed_when:` whenever the return code
-  alone is not the right signal. `changed_when: true` is only acceptable behind a guard that skips the task
-  once its effect exists (`stat` + `when:`).
+- Every `command:`/`shell:` task sets an explicit `changed_when:`, unless it is guarded by `creates:`/`removes:`:
+  a command whose effect is a file uses `creates:`, which skips it once the file exists and reports a change only
+  when it runs. Set `failed_when:` whenever the return code alone is not the right signal. `changed_when: true` is
+  only acceptable behind a guard that skips the task once its effect exists (`stat` + `when:`), where `creates:`
+  doesn't fit.
 - Never swallow failures with a `rescue:` that only prints. A declared resource that can't be applied fails
   the run.
 
