@@ -192,7 +192,7 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
   without a trailing period and at most **50 characters** including the type and scope. Breaking changes add a `!`
   before the colon (`feat!: ...`, `feat(contract)!: ...`).
 - **Scope** (optional): the one area the commit touches, in lowercase: a module (`plan`, `repo`, `contract`), an
-  Ansible role (`base_system`) or another part of the project (`adr`, `bootstrap`). Leave it out when the change
+  Ansible role (`pacstrap`) or another part of the project (`adr`, `bootstrap`). Leave it out when the change
   spans several areas or affects the whole project: `fix(repo): Resolve tags before branches`, but
   `style: Apply new ruff rules`.
 - **Body** (optional): after a blank line, wrapped at 72 columns, explaining *what* changed and *why*. Reference the
