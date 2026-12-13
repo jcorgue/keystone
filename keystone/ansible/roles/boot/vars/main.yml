@@ -1,4 +1,7 @@
 ---
+_mkinitcpio_path: /etc/mkinitcpio.conf
+_mkinitcpio_cmd: mkinitcpio -P
+
 _boot_path: /boot
 _grub_dir_path: '{{ _boot_path }}/grub'
 _grub_cfg_path: '{{ _grub_dir_path }}/grub.cfg'

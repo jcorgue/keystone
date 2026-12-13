@@ -453,7 +453,7 @@ def test_install_from_and_skip_role_exclusive(install, install_env):
     Test that `--from` with `--skip-role` fails before anything else, even outside the ISO and without a prompt.
     """
     install_env.is_archiso.return_value = False
-    result = install("--from", "boot", "--skip-role", "system_setup", confirm=None)
+    result = install("--from", "boot", "--skip-role", "desktop", confirm=None)
 
     assert result.exit_code == 22
     assert "mutually exclusive" in result.stderr
@@ -502,11 +502,14 @@ def test_install_unknown_role(install, install_env):
     [
         (["--from", "setup_disks"], None),
         (["--from", "pacstrap"], ["setup_disks"]),
-        (["--from", "base_system"], ["setup_disks", "pacstrap"]),
-        (["--from", "boot"], ["setup_disks", "pacstrap", "base_system"]),
-        (["--from", "system_setup"], ["setup_disks", "pacstrap", "base_system", "boot"]),
+        (["--from", "system"], ["setup_disks", "pacstrap"]),
+        (["--from", "packages"], ["setup_disks", "pacstrap", "system", "network"]),
+        (
+            ["--from", "boot"],
+            ["setup_disks", "pacstrap", "system", "network", "packages", "desktop", "security"],
+        ),
         (["--skip-role", "boot"], ["boot"]),
-        (["--skip-role", "system_setup", "--skip-role", "setup_disks"], ["system_setup", "setup_disks"]),
+        (["--skip-role", "desktop", "--skip-role", "setup_disks"], ["desktop", "setup_disks"]),
     ],
 )
 def test_install_skipped_roles(install, install_env, args, skipped):
@@ -555,7 +558,7 @@ def test_install_prompt_reused_disk(install, install_env):
 @pytest.mark.parametrize(
     "args",
     [
-        ["--from", "base_system"],
+        ["--from", "system"],
         ["--from", "boot"],
         ["--skip-role", "setup_disks"],
         ["--skip-role", "setup_disks", "--force-wipe"],  # Skipping the role wins: nothing would wipe the disk

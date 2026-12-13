@@ -1,0 +1,4 @@
+---
+- name: Install desktop environment and enable desktop manager
+  when: keystone.desktop.environment != 'none'
+  ansible.builtin.import_tasks: install_desktop_env.yml

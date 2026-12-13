@@ -1,4 +1,6 @@
 ---
+- ansible.builtin.import_tasks: mkinitcpio.yml
+
 - name: Check if grub is installed already
   ansible.builtin.stat:
     path: '{{ _grub_dir_path }}'

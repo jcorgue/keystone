@@ -1,0 +1,4 @@
+---
+- name: Install and configure SSH
+  when: keystone.security.ssh.enabled
+  ansible.builtin.import_tasks: configure_ssh.yml
