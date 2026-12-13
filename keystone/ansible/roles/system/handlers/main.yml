@@ -1,0 +1,5 @@
+---
+- name: Generate locale
+  ansible.builtin.command:
+    cmd: '{{ _locale_gen_cmd }}'
+  changed_when: true

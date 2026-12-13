@@ -1,0 +1,5 @@
+---
+- name: Generate the initramfs image
+  ansible.builtin.command:
+    cmd: '{{ _mkinitcpio_cmd }}'
+  changed_when: true

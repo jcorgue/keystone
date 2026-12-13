@@ -117,7 +117,7 @@ def test_run_install_artifacts_and_env_files(fake_run, fake_plan):
 
 
 @pytest.mark.parametrize("quiet", [True, False])
-@pytest.mark.parametrize("skip_tags", [None, ["setup_disks", "base_system"]])
+@pytest.mark.parametrize("skip_tags", [None, ["setup_disks", "pacstrap"]])
 def test_run_install_passes_options(fake_run, fake_plan, quiet, skip_tags):
     """
     Test that the output and skipped-tags options reach ansible-runner unchanged.

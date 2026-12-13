@@ -1,0 +1,8 @@
+---
+- ansible.builtin.import_tasks: timezone.yml
+- ansible.builtin.import_tasks: locale_gen.yml
+
+- name: Create main user and set 'wheel' as super-users group
+  block:
+    - ansible.builtin.import_tasks: create_user.yml
+    - ansible.builtin.import_tasks: edit_sudoers.yml

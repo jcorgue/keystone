@@ -36,9 +36,12 @@ class _Role(StrEnum):
 
     SETUP_DISKS = "setup_disks"
     PACSTRAP = "pacstrap"
-    BASE_SYSTEM = "base_system"
+    SYSTEM = "system"
+    NETWORK = "network"
+    PACKAGES = "packages"
+    DESKTOP = "desktop"
+    SECURITY = "security"
     BOOT = "boot"
-    SYSTEM_SETUP = "system_setup"
 
 
 _ROLE_ORDER: list[_Role] = list(_Role)
