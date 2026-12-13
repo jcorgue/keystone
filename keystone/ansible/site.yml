@@ -41,11 +41,6 @@
 
 - name: Install the base system
   hosts: arch_iso
-  pre_tasks:
-    - name: Ensure clock is synced
-      ansible.builtin.service:
-        name: systemd-timesyncd
-        state: started
   roles:
     - role: setup_disks
       tags: [setup_disks, destructive, base_only]
