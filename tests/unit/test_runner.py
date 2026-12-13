@@ -1,5 +1,5 @@
 """
-Suite of tests for `runner.run_install`, the wrapper around ansible-runner.
+Suite of tests for `runner`: the inventory per lifecycle and `run_install`, the wrapper around ansible-runner.
 """
 
 import json
@@ -158,6 +158,61 @@ def test_run_install_extravars(fake_run, fake_plan, force_wipe):
     assert extravars["keystone"] is fake_plan.ansible_vars
     assert extravars["keystone_lifecycle"] == "install"
     assert extravars["keystone_force_wipe"] is force_wipe
+
+
+# ----------------------
+# Tests - inventory
+# ----------------------
+
+
+def test_inventory_install(fake_plan):
+    """
+    Test that the install inventory has the live ISO, run locally, and the target, reached through arch-chroot at
+    the system root.
+    """
+    hosts = runner._inventory(fake_plan, runner._Lifecycle.INSTALL)["all"]["hosts"]
+
+    assert set(hosts) == {"iso", "target"}
+    assert hosts["iso"] == {"ansible_host": "localhost", "ansible_connection": "local"}
+    assert hosts["target"]["ansible_connection"] == "community.general.chroot"
+    assert hosts["target"]["ansible_chroot_exe"] == "arch-chroot"
+    assert hosts["target"]["ansible_host"] == "/mnt"
+
+
+def test_inventory_apply(fake_plan):
+    """
+    Test that the apply inventory has no ISO host, so the ISO-only plays are skipped, and runs the target locally.
+    """
+    hosts = runner._inventory(fake_plan, runner._Lifecycle.APPLY)["all"]["hosts"]
+
+    assert set(hosts) == {"target"}
+    assert hosts["target"] == {"ansible_host": "localhost", "ansible_connection": "local"}
+
+
+@pytest.mark.parametrize("lifecycle", list(runner._Lifecycle))
+@pytest.mark.parametrize(("is_boot_efi", "boot_mode"), [(True, "efi"), (False, "bios")])
+def test_inventory_common_vars(fake_plan, lifecycle, is_boot_efi, boot_mode):
+    """
+    Test that every lifecycle shares the disk, system root, boot mode and secrets lookup across hosts.
+    """
+    fake_plan.ansible_vars["is_boot_efi"] = is_boot_efi
+    common_vars = runner._inventory(fake_plan, lifecycle)["all"]["vars"]
+
+    assert common_vars["disk"] == "/dev/vda"
+    assert common_vars["system_root"] == "/mnt"
+    assert common_vars["boot_mode"] == boot_mode
+    assert "keystone_secrets_path" in common_vars["keystone_secrets"]
+
+
+@pytest.mark.parametrize("lifecycle", list(runner._Lifecycle))
+def test_inventory_holds_no_secret(fake_plan, lifecycle):
+    """
+    Test that no secret value reaches the inventory, which ansible-runner writes into the private data dir.
+    """
+    dumped = json.dumps(runner._inventory(fake_plan, lifecycle))
+
+    for value in fake_plan.secrets.values():
+        assert value not in dumped
 
 
 # ----------------------
