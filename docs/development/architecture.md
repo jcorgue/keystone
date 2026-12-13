@@ -219,10 +219,10 @@ what `install` was given:
 - `repo`: a URL exactly as given. A local repo is on the live ISO and gone after reboot, so `install` clones it
   to the target as the user's working copy, `/home/<user>/keystone-config` or `--clone-to`, and `repo` points
   there. Python passes `keystone.working_copy` (source as an absolute path, dest = `repo`, version = `ref`) only
-  for a local repo; `base_system` clones it ISO-side with `ansible.builtin.git` (the chroot can't see the ISO),
-  after the user exists, then sets the user as owner from inside the chroot. The clone keeps the full history and
-  all branches. Its `origin` still points to the ISO path: removing it would drop the branches never checked out,
-  and keystone never uses the working copy's remotes.
+  for a local repo; the last play of `site.yml` ("Finalize the installation") clones it ISO-side with
+  `ansible.builtin.git` (the chroot can't see the ISO), after the user exists, then sets the user as owner from
+  inside the chroot. The clone keeps the full history and all branches. Its `origin` still points to the ISO path:
+  removing it would drop the branches never checked out, and keystone never uses the working copy's remotes.
 - `ref`: `--ref` as given. Without it, the branch that HEAD of the checkout was on (the default branch of a URL,
   the current branch of a local working tree), or its full commit if HEAD was detached.
 - `host`: `--host`.
