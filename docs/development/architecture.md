@@ -50,7 +50,7 @@ One root model per repo file (ADR-0002, ADR-0003):
 |-------|------|-------|
 | `RepoManifest` | `keystone.yml` | Schema version and keystone requirement (see [Versioning](#versioning)) |
 | `InstallSpec` | `hosts/<host>/install.yml` | `disks`: disk, layout, partitions, LVM names, encryption |
-| `SystemSpec` | `hosts/<host>/system.yml` | `network`, `system` (user, locale, time region, keymap), `security`, `packages`, `extras` |
+| `SystemSpec` | `hosts/<host>/system.yml` | `network`, `system` (user, locale, time region, keymap), `security`, `packages` |
 
 A setting belongs in `install.yml` when keystone can't converge it on a running system, not because it is
 destructive: `apply` refuses to run when `install.yml` differs from the snapshot taken at install time (ADR-0003),
@@ -104,12 +104,11 @@ The documented repo format lives only in [keystone/templates/](../../keystone/te
   abbreviated. A fresh clone resolves `<ref>` first (tags, commits, the default branch), then `origin/<ref>` (the
   other branches); a tag wins over a branch with the same name, as in git. The clone lives in a temporary directory
   and is removed as soon as the specs are loaded: the `Plan` carries everything the run needs.
-- **URLs.** `https://` only, like `dotfiles_repo`: SSH would need keys on the ISO. Any `<scheme>://` and git's
-  scp-like syntax (`git@github.com:me/config.git`) count as URLs, so they get this error instead of being read as
-  a path that doesn't exist. A URL with credentials
-  (`https://user:token@…`) is rejected, because they would end up on git's command line and in logs, and the error
-  never repeats it. git runs with `GIT_TERMINAL_PROMPT=0`, so a private repo fails instead of waiting for a
-  password. Private repos are not supported yet (ADR-0008, Later).
+- **URLs.** `https://` only: SSH would need keys on the ISO. Any `<scheme>://` and git's scp-like syntax
+  (`git@github.com:me/config.git`) count as URLs, so they get this error instead of being read as a path that doesn't
+  exist. A URL with credentials (`https://user:token@…`) is rejected, because they would end up on git's command line
+  and in logs, and the error never repeats it. git runs with `GIT_TERMINAL_PROMPT=0`, so a private repo fails instead of
+  waiting for a password. Private repos are not supported yet (ADR-0008, Later).
 - **Committed config.** A clone is one commit by construction. A local working tree is not, so `install` without
   `--ref` also requires a git working tree with no uncommitted changes under `keystone.yml` and `hosts/`, ignored
   and untracked files included (ADR-0002, ADR-0009). Other files in the repo (README, `.gitignore`) don't matter.
@@ -132,7 +131,6 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
   and filesystem are derived from the detected boot mode.
 - **Passwords** are SHA-512 crypt hashes only (`$6$...`). Plaintext is rejected.
 - **LUKS and Wi-Fi passphrases** come from environment variables (ADR-0005).
-- **`dotfiles_repo`** accepts `https://` URLs only, to avoid provisioning SSH keys on the live ISO.
 - **`packages.extra`** and manual **`packages.video_drivers.packages`** must resolve in the official
   repositories. Semantic validation checks them with `pacman -Sp` (packages, groups and providers) before any
   disk is touched. It needs the sync databases, which `bootstrap.sh` downloads on the ISO.
