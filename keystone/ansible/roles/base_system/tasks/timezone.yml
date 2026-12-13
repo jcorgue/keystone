@@ -5,13 +5,7 @@
     dest: '{{ _localtime_path }}'
     state: link
 
-- name: Check if the hardware clock was already synchronized
-  ansible.builtin.stat:
-    path: '{{ _hardware_clock_path }}'
-  register: _hardware_clock_stat
-
-- name: Set the hardware clock
+- name: Ensure the hardware clock is set from the system clock
   ansible.builtin.command:
     cmd: '{{ _hwclock_cmd }}'
-  when: not _hardware_clock_stat.stat.exists
-  changed_when: true
+    creates: '{{ _hardware_clock_path }}'

@@ -11,3 +11,9 @@
   block:
     - ansible.builtin.import_tasks: create_user.yml
     - ansible.builtin.import_tasks: edit_sudoers.yml
+
+# Handlers run at the end of the play, and base_system shares its play with the roles that follow it. Flushing here
+# keeps the locale and the initramfs generated (and NetworkManager enabled) before those roles run, so they never
+# depend on whether this role's changes are still pending.
+- name: Apply the base system changes before the next roles
+  ansible.builtin.meta: flush_handlers
