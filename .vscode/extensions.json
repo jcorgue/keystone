@@ -1,0 +1,19 @@
+{
+  "recommendations": [
+    // Python: language server, type checking (reads [tool.pyright] in pyproject.toml), tests, environments
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-python.vscode-python-envs",
+    // Lint and format on save, with the [tool.ruff] config in pyproject.toml
+    "charliermarsh.ruff",
+    // Ansible content: syntax, ansible-lint diagnostics; YAML formats it
+    "redhat.ansible",
+    "redhat.vscode-yaml",
+    // pyproject.toml
+    "tamasfe.even-better-toml",
+    // .editorconfig
+    "editorconfig.editorconfig",
+    // bootstrap.sh and sandbox.sh
+    "timonwong.shellcheck",
+  ],
+}
