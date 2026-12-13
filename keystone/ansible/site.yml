@@ -1,6 +1,22 @@
 ---
+# The ISO host only exists in the inventory `keystone install` builds. If it ever reaches another lifecycle, stop
+# before anything touches the target.
+- name: Check the live ISO only runs under install
+  hosts: iso
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Ensure only `keystone install` runs on the live ISO
+      ansible.builtin.assert:
+        that: keystone_lifecycle == 'install'
+        fail_msg: >-
+          The live ISO plays ran under `keystone {{ keystone_lifecycle }}`, but only `keystone install` runs them.
+          This is a keystone bug: please report it at {{ keystone_issues_url }}
+        quiet: true
+      tags: [always]
+
 - name: Configure live ISO environment
-  hosts: arch_iso
+  hosts: iso
   gather_facts: false
   vars:
     _internet_check_url: https://archlinux.org
@@ -40,7 +56,7 @@
         method: GET
 
 - name: Install the base system
-  hosts: arch_iso
+  hosts: iso
   roles:
     - role: setup_disks
       tags: [setup_disks]
@@ -50,7 +66,7 @@
 # One role per section of system.yml, then boot: last, so that grub-mkconfig sees every installed kernel
 - name: Configure the installed system
   hosts:
-    - arch_chroot
+    - target
   roles:
     - role: system
       tags: [system]
@@ -66,7 +82,7 @@
       tags: [boot]
 
 - name: Finalize the installation
-  hosts: arch_iso
+  hosts: iso
   gather_facts: false
   vars:
     _working_copy_path: '{{ system_root }}{{ keystone.working_copy.dest }}'
@@ -94,4 +110,4 @@
             owner: '{{ keystone.system.user.name }}'
             group: '{{ keystone.system.user.name }}'
             recurse: true
-          delegate_to: arch_chroot
+          delegate_to: target
