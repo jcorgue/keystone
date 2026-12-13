@@ -65,8 +65,7 @@
 
 # One role per section of system.yml, then boot: last, so that grub-mkconfig sees every installed kernel
 - name: Configure the installed system
-  hosts:
-    - target
+  hosts: target
   roles:
     - role: system
       tags: [system]
