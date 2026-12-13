@@ -145,7 +145,7 @@ A VM can't reproduce everything a real machine has:
     (with `iwctl`). The VM always has internet through QEMU, so that step is always skipped.
 - **GPU detection on real hardware.** The VM only has QEMU's GPU, so `auto` is only checked against it. The
   NVIDIA, AMD and Intel mappings are covered by the unit tests.
-- **Desktop environments** (`desktop_env`). They install fine in a VM, but download several GB: too slow for every
+- **Desktop environments** (`desktop.environment`). They install fine in a VM, but download several GB: too slow for every
   run.
 - **A non-default `ssh_port`.** The tests reach the VM through QEMU's forward to the guest's port 22.
 - **The firmware's boot entries on a real machine.** The UEFI run checks the NVRAM entry in OVMF only.
