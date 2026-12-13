@@ -612,8 +612,13 @@ class Plan:
         # Crypt-specific variables
         if self._is_encrypt:
             encryption_plan = self._build_encryption_plan()
+            root_device = self._build_encrypted_root_device(encryption_plan)
             plan["encryption_plan"] = encryption_plan
-            plan["encryption_root_device"] = self._build_encrypted_root_device(encryption_plan)
+            plan["encryption_root_device"] = root_device
+            # The initramfs opens the root container; the others are opened at boot from crypttab, with a keyfile
+            plan["non_root_encryption_plan"] = [
+                entry for entry in encryption_plan if entry["name"] != root_device["container_name"]
+            ]
 
         # LVM-specific variables
         if self._is_lvm:
