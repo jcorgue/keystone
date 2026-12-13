@@ -452,11 +452,33 @@ def test_encryption_root_device(make_plan, all_partitions, layout, expected):
     assert plan.ansible_vars["encryption_root_device"] == expected
 
 
+@pytest.mark.parametrize(
+    "layout, containers",
+    [
+        (
+            "standard",
+            [
+                {"device": "/dev/vda4", "name": "crypt_var"},
+                {"device": "/dev/vda5", "name": "crypt_home"},
+            ],
+        ),
+        ("lvm", []),  # The only container holds root
+    ],
+)
+def test_non_root_encryption_plan(make_plan, all_partitions, layout, containers):
+    """
+    Test that the containers unlocked from crypttab are every encrypted one except the root's.
+    """
+    plan = make_plan(all_partitions, layout, encrypted=True)
+    assert plan.ansible_vars["non_root_encryption_plan"] == containers
+
+
 def test_encryption_vars_only_when_encrypted(make_plan, all_partitions):
     """
     Test that the encryption variables are only present when encryption is enabled.
     """
-    assert not {"encryption_plan", "encryption_root_device"} & make_plan(all_partitions).ansible_vars.keys()
+    encryption_vars = {"encryption_plan", "encryption_root_device", "non_root_encryption_plan"}
+    assert not encryption_vars & make_plan(all_partitions).ansible_vars.keys()
 
 
 # ----------------------
