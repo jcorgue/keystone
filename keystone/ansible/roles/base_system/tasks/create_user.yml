@@ -1,4 +1,10 @@
 ---
+# Installed with the user, not with the base system: a shell changed in system.yml is installed by the next run
+- name: Ensure the user's shell is installed
+  community.general.pacman:
+    name: '{{ keystone.system.user.shell }}'
+    state: present
+
 - name: Create the main user
   ansible.builtin.user:
     name: '{{ keystone.system.user.name }}'

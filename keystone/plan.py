@@ -17,7 +17,6 @@ from .contract import (
     DriversModeEnum,
     InstallSpec,
     MachineConfig,
-    ShellEnum,
     SystemSpec,
     convert_size_to_bytes,
 )
@@ -533,16 +532,6 @@ class Plan:
 
         return {"physical_device": physical_device, "logical_device": logical_device, "container_name": container_name}
 
-    def _build_base_extra_packages(self) -> list[str]:
-        """
-        Builds the extra packages `pacstrap` installs with the base system. For now it will only add the selected
-        user's shell if not equal to Bash.
-        """
-        packages = []
-        if self._system.system.user.shell != ShellEnum.BASH:
-            packages.append(self._system.system.user.shell.value)
-        return packages
-
     def _build_gpu_driver_packages(self) -> list[str]:
         """
         Builds the list of packages needed for GPU drivers depending on the user hardware.
@@ -592,7 +581,6 @@ class Plan:
         plan["mkinitcpio_hooks"] = self._build_mkinitcpio_hooks()
         plan["partition_plan"] = self._partition_plan
         plan["mount_plan"] = self._build_mount_plan()
-        plan["extra_base_packages"] = self._build_base_extra_packages()
         plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
 
         # Swap-related vars

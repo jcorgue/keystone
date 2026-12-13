@@ -178,15 +178,6 @@ def test_mkinitcpio_hooks(plan_for, install_data, system_data, layout, encrypted
 # ----------------------
 
 
-@pytest.mark.parametrize("shell, expected", [("bash", []), ("zsh", ["zsh"]), ("fish", ["fish"]), (None, [])])
-def test_extra_base_packages(plan_for, install_data, system_data, shell, expected):
-    """
-    Test that a shell other than bash (already in base) is installed with the base system.
-    """
-    system_data["system"]["user"]["shell"] = shell
-    assert plan_for(install_data, system_data).ansible_vars["extra_base_packages"] == expected
-
-
 @pytest.mark.parametrize(
     "video_drivers, expected",
     [

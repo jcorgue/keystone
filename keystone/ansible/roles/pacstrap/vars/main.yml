@@ -12,7 +12,7 @@ _base_system_packages:
   - python
   - git
 
-_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ (_base_system_packages + keystone.extra_base_packages) | join(" ") }}'
+_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ _base_system_packages | join(" ") }}'
 _genfstab_cmd: "genfstab -U {{ system_root }}"
 
 _luks_keyfile_size: 512B
