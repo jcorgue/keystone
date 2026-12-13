@@ -1,0 +1,5 @@
+---
+- name: Ensure clock is synced
+  ansible.builtin.service:
+    name: systemd-timesyncd
+    state: started
