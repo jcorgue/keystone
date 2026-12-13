@@ -10,7 +10,6 @@ _sudoers_path: '{{ system_root }}/etc/sudoers'
 # Target of the /etc/localtime link, resolved by the installed system: no system_root
 _timezone_file_path: '/usr/share/zoneinfo/{{ keystone.system.time_region }}'
 _etc_hosts_path: '{{ system_root }}/etc/hosts'
-_working_copy_path: '{{ system_root }}{{ keystone.working_copy.dest }}'
 
 _network_manager_pkg: networkmanager
 _network_manager_service: NetworkManager
