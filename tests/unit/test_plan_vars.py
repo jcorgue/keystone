@@ -222,14 +222,14 @@ def test_gpu_drivers_auto(secrets_env, plan_for, install_data, system_data, gpus
 
 
 @pytest.mark.parametrize(
-    "desktop_env, service, sample_package",
+    "environment, service, sample_package",
     [("gnome", "gdm", "gnome"), ("kde", "sddm", "plasma")],
 )
-def test_desktop_environment(plan_for, install_data, system_data, desktop_env, service, sample_package):
+def test_desktop_environment(plan_for, install_data, system_data, environment, service, sample_package):
     """
     Test that a desktop environment brings its packages and display manager service.
     """
-    system_data["packages"] = {"desktop_env": desktop_env}
+    system_data["desktop"] = {"environment": environment}
     ansible_vars = plan_for(install_data, system_data).ansible_vars
 
     assert ansible_vars["dm_service"] == service
