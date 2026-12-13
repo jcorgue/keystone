@@ -107,7 +107,6 @@ def test_config_values_reach_ansible(full_plan):
     assert ansible_vars["network"]["hostname"] == "box"
     assert ansible_vars["system"]["user"]["name"] == "tester"
     assert ansible_vars["security"]["ssh"]["ssh_port"] == 2222
-    assert ansible_vars["extras"]["dotfiles_repo"] == "https://github.com/example/dotfiles"
 
 
 def test_unset_values_are_left_out(plan_for, install_data, system_data):
@@ -117,7 +116,6 @@ def test_unset_values_are_left_out(plan_for, install_data, system_data):
     ansible_vars = plan_for(install_data, system_data).ansible_vars
 
     assert "domain" not in ansible_vars["network"]
-    assert "dotfiles_repo" not in ansible_vars["extras"]
     assert "swap" not in ansible_vars["disks"]["partitions"]
 
 

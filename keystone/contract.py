@@ -167,9 +167,6 @@ _SSH_PUBKEY_PATTERN = re.compile(
 _PACKAGE_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._+-]*$")
 """Legal Arch package name characters (pacman's own naming rules)"""
 
-_HTTPS_URL_PATTERN = re.compile(r"^https://[^\s]+$")
-"""URL pattern."""
-
 _SIZE_PATTERN = re.compile(r"^(?P<size>\d+)\s+(?P<unit>MiB|GiB)$", re.IGNORECASE)
 """Size pattern. The size and the unit will be captured independently in `size` and `unit` named-groups. E.g: 512 MiB"""
 
@@ -524,17 +521,6 @@ SSHPublicKey = Annotated[
 PackageName = Annotated[
     str,
     AfterValidator(_pattern_validator(pattern=_PACKAGE_NAME_PATTERN, err_msg="'{value}' is not a valid package name")),
-]
-
-HttpsUrl = Annotated[
-    str,
-    AfterValidator(
-        _pattern_validator(
-            pattern=_HTTPS_URL_PATTERN,
-            err_msg="must be an https:// URL (git@ / SSH clone is not supported, to avoid "
-            "requiring SSH key provisioning on the live ISO)",
-        )
-    ),
 ]
 
 SSHPermitRootLogin = Annotated[
@@ -948,14 +934,6 @@ class PackagesConfig(_StrictModel):
         return value
 
 
-class ExtrasConfig(_StrictModel):
-    """
-    Optional extras.
-    """
-
-    dotfiles_repo: HttpsUrl | None = None
-
-
 class MachineConfig(_StrictModel):
     """
     Machine-local config (`/etc/keystone/machine.yml`, ADR-0008): the repo, ref and host this machine follows.
@@ -1035,7 +1013,6 @@ class SystemSpec(_StrictModel):
     system: SystemConfig
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     packages: PackagesConfig = Field(default_factory=PackagesConfig)
-    extras: ExtrasConfig = Field(default_factory=ExtrasConfig)
 
 
 # ----------------------
