@@ -1,7 +1,9 @@
 ---
-- name: Add hostname to '{{ _etc_hosts_path }}'
+# Matched by address, so a changed hostname or domain replaces the entry instead of adding another
+- name: Ensure /etc/hosts maps the hostname to 127.0.1.1
   ansible.builtin.lineinfile:
     path: '{{ _etc_hosts_path }}'
+    regexp: '^127\.0\.1\.1\s'
     line: '127.0.1.1 {{ keystone.network.hostname }} {{ keystone.network.hostname }}.{{ _domain }}'
     state: present
     mode: '0644'
