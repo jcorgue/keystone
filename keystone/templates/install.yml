@@ -25,7 +25,7 @@ disks:
     home: 100%FREE  # Optional - Default: null (no separate /home) - Min 1 GiB
 
   encryption:  # Optional - omit if don't want encryption
-    enabled: false  # Optional - Default: false - If true, export the env var below before `keystone install`
+    enabled: false  # Optional - Default: false - Encrypts every partition but boot, swap included - If true, export the env var below before `keystone install`
     passphrase_env_var: KEYSTONE_LUKS_PASSPHRASE  # Optional - Default: KEYSTONE_LUKS_PASSPHRASE - Read from this env var, never stored here
 
   lvm_config:  # Optional - Only used if disks.layout = lvm
