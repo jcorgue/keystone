@@ -496,10 +496,18 @@ class Plan:
 
         return lvm_plan
 
-    def _build_mkinitcpio_hooks(self) -> list[str]:
+    def _build_mkinitcpio_hooks(self, enable_resume: bool) -> list[str]:
         """
         Builds the ordered list of mkinitcpio hooks for a busybox-based initramfs.
-        Order is critical: block -> encrypt (optional) -> lvm2 (optional) -> filesystems.
+        Order is critical: block -> encrypt (optional) -> lvm2 (optional) -> resume (optional) -> filesystems.
+        `resume` must find the swap device, so it runs once encrypt and lvm2 have created it, and before root is
+        mounted.
+
+        Args:
+            enable_resume: Whether the initramfs resumes from a hibernation image in swap.
+
+        Returns:
+            list[str]: The hooks, in order.
         """
         hooks = [
             "base",
@@ -519,6 +527,9 @@ class Plan:
 
         if self._is_lvm:
             hooks.append("lvm2")
+
+        if enable_resume:
+            hooks.append("resume")
 
         hooks.extend(["filesystems", "fsck"])
 
@@ -596,14 +607,20 @@ class Plan:
                 "version": self._machine.ref,
             }
 
+        # Swap-related vars
+        swap_device = self._get_swap_device()
+        plan["swap_device"] = swap_device
+        # Resume from hibernation wherever the initramfs can reach swap before mounting root. Not in an encrypted
+        # standard layout: crypt_swap is unlocked from a keyfile on root through crypttab, and the busybox initramfs
+        # only unlocks root's container (https://github.com/jcorgue/keystone/issues/97)
+        enable_resume = swap_device is not None and (self._is_lvm or not self._is_encrypt)
+        plan["enable_resume"] = enable_resume
+
         # Dynamic calculations
-        plan["mkinitcpio_hooks"] = self._build_mkinitcpio_hooks()
+        plan["mkinitcpio_hooks"] = self._build_mkinitcpio_hooks(enable_resume)
         plan["partition_plan"] = self._partition_plan
         plan["mount_plan"] = self._build_mount_plan()
         plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
-
-        # Swap-related vars
-        plan["swap_device"] = self._get_swap_device()
 
         # Desktop environment selection
         selected_de = self._system.desktop.environment

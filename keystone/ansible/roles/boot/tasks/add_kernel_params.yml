@@ -5,8 +5,14 @@
 
 - name: Get UUID of root encrypted physical device
   when: keystone.disks.encryption.enabled
-  ansible.builtin.command: "blkid -s UUID -o value {{ keystone.encryption_root_device.physical_device }}"
+  ansible.builtin.command: 'blkid -s UUID -o value {{ keystone.encryption_root_device.physical_device }}'
   register: root_physical_device_uuid
+  changed_when: false
+
+- name: Get UUID of swap device
+  when: keystone.enable_resume
+  ansible.builtin.command: 'blkid -s UUID -o value {{ keystone.swap_device }}'
+  register: swap_device_uuid
   changed_when: false
 
 - name: Add encryption kernel parameters
@@ -20,6 +26,11 @@
           'root=' ~ keystone.encryption_root_device.logical_device
         ]
       }}
+
+- name: Add resume kernel parameters
+  when: keystone.enable_resume
+  ansible.builtin.set_fact:
+    kernel_params: "{{ kernel_params + ['resume=UUID=' ~ swap_device_uuid.stdout] }}"
 
 - name: Disable predictable network interface names
   when: keystone.network.default_if_names
