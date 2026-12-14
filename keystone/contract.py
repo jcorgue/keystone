@@ -109,6 +109,7 @@ _DEFAULT_ENCRYPTION_ENABLED = False
 # LVM default config
 _DEFAULT_LVM_VG = "vg0"
 _DEFAULT_LVM_LV_ROOT = "lv_root"
+_DEFAULT_LVM_LV_SWAP = "lv_swap"
 _DEFAULT_LVM_LV_HOME = "lv_home"
 _DEFAULT_LVM_LV_VAR = "lv_var"
 
@@ -578,6 +579,7 @@ class LVMConfig(_StrictModel):
 
     vg_name: LVMName = _DEFAULT_LVM_VG
     lv_root_name: LVMName = _DEFAULT_LVM_LV_ROOT
+    lv_swap_name: LVMName = _DEFAULT_LVM_LV_SWAP
     lv_home_name: LVMName = _DEFAULT_LVM_LV_HOME
     lv_var_name: LVMName = _DEFAULT_LVM_LV_VAR
 
@@ -602,6 +604,7 @@ class LVMConfig(_StrictModel):
         """Return the configured LV name for a given partition."""
         mapping = {
             "root": self.lv_root_name,
+            "swap": self.lv_swap_name,
             "var": self.lv_var_name,
             "home": self.lv_home_name,
         }

@@ -32,7 +32,7 @@ _BOOT_FSTYPE = "vfat"
 # LVM-related constants
 _PESIZE_MIB = 4
 _LVM_PARTITION_NAME = "lvm_pv"
-_LVM_PARTITIONS = ("root", "var", "home")
+_LVM_PARTITIONS = ("root", "var", "home", "swap")
 """List of partitions that will live inside of the LVM's VG (if layout is lvm)."""
 
 # Encryption-related constants
@@ -337,15 +337,33 @@ class Plan:
     def _get_active_device(self, part_name: str, part_number: int) -> str:
         """
         Returns the final block device path for a given partition.
-        Resolves to the LUKS mapper device if encryption is enabled for this partition,
-        otherwise returns the raw partition device path.
+        Resolves to the LUKS mapper device when encryption is enabled, for every partition except /boot (swap
+        included); otherwise returns the raw partition device path.
         """
         raw_device = _partition_device_name(self._disk, part_number)
 
-        if self._is_encrypt and part_name not in ("boot", "swap"):
+        if self._is_encrypt and part_name != "boot":
             return _encrypted_device_name(part_name)
 
         return raw_device
+
+    def _get_swap_device(self) -> str | None:
+        """
+        Resolve the device swap is created and activated on.
+
+        In an LVM layout, swap is a logical volume of the VG, so it is encrypted along with the PV. In a standard
+        layout, it is its own partition, or its LUKS mapping when encryption is enabled.
+
+        Returns:
+            str | None: The swap device, or None if the config declares no swap.
+        """
+        if "swap" not in self._partition_size_map:
+            return None
+
+        if self._is_lvm:
+            return _lvm_device_name(self._lvm_config.vg_name, self._lvm_config.get_lv_name("swap"))
+
+        return self._partition_plan_map["swap"]["active_device"]
 
     def _build_partition_plan(self) -> _PartitionPlan:
         """
@@ -384,8 +402,8 @@ class Plan:
 
     def _build_encryption_plan(self) -> _EncryptionPlan:
         """
-        Build the list of disk partitions that will be encrypted using LUKS.
-        Neither /boot or swap will be encrypted.
+        Build the list of disk partitions that will be encrypted using LUKS: every partition except /boot.
+        In an LVM layout, that is the PV, and with it every logical volume, swap included.
         """
         encryption_plan: _EncryptionPlan = [
             {
@@ -393,7 +411,7 @@ class Plan:
                 "name": _encrypted_container_name(p["name"]),
             }
             for p in self._partition_plan_map.values()
-            if p["name"] not in ("boot", "swap")
+            if p["name"] != "boot"
         ]
 
         return encryption_plan
@@ -423,6 +441,7 @@ class Plan:
         - LVM members (root, var, home): virtual devices under /dev/mapper, sourced
             from `_partitions_size_map` - which still holds the original names, unlike
             `_partition_plan_map` where they collapsed into a single `lvm_pv` entry.
+            Swap is an LVM member too, but it is activated, not mounted.
         - boot: a real partition; device path derived from its number in
             `_partition_plan_map`.
         """
@@ -436,7 +455,7 @@ class Plan:
                 "fstype": _STANDARD_FSTYPE,
             }
             for partition in _LVM_PARTITIONS
-            if partition in self._partition_size_map
+            if partition in self._partition_size_map and partition != "swap"
         ]
 
         # /boot is always a real partition, outside the VG (`PartitionsConfig.boot` is required)
@@ -584,8 +603,7 @@ class Plan:
         plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
 
         # Swap-related vars
-        swap_part = self._partition_plan_map.get("swap")
-        plan["swap_device"] = swap_part["device"] if swap_part else None
+        plan["swap_device"] = self._get_swap_device()
 
         # Desktop environment selection
         selected_de = self._system.desktop.environment
