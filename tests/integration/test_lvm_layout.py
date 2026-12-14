@@ -2,11 +2,11 @@
 Suite of integration tests for the default install, in UEFI and in BIOS: the repo `keystone init` generates, with
 SSH enabled, installed from the live ISO.
 
-That is the LVM layout `keystone init` generates, without encryption: `/boot` and an 8 GiB swap on plain partitions, `/`
-(40 GiB) and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover the boot,
-the system config `init` asked for (hostname, user, timezone, keymap…) and what `init` leaves at its defaults (root
-locked, no domain, predictable interface names, video drivers detected, no paru), `machine.yml`, the working copy,
-and that a second install changes nothing (UEFI only).
+That is the LVM layout `keystone init` generates, without encryption: `/boot` on a plain partition, and an 8 GiB
+swap, `/` (40 GiB) and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover
+the boot, the system config `init` asked for (hostname, user, timezone, keymap…) and what `init` leaves at its
+defaults (root locked, no domain, predictable interface names, video drivers detected, no paru), `machine.yml`, the
+working copy, and that a second install changes nothing (UEFI only).
 
 Each firmware gets one install, shared by every check of the module, so a failure names the check that broke
 without reinstalling for each one.
@@ -251,14 +251,16 @@ def test_lvm_layout(installed: Installed):
 
 def test_swap_is_active(installed: Installed):
     """
-    Test that exactly one swap device is in use at boot, and that it is the 8 GiB partition `keystone init`
-    configures.
+    Test that exactly one swap device is in use at boot, and that it is the 8 GiB logical volume `keystone init`
+    configures, inside the LVM partition.
 
-    Compares the partition size, not the swap space: the swap header takes a page.
+    Compares the LV size, not the swap space: the swap header takes a page.
     """
-    devices = installed.vm.run("swapon --show=NAME --noheadings").stdout.split()
+    vm = installed.vm
+    devices = vm.run("swapon --show=NAME --noheadings").stdout.split()
 
-    assert [installed.vm.device_size(device) for device in devices] == [8 * GIB]
+    assert [vm.device_chain(device, "TYPE") for device in devices] == [["lvm", "part", "disk"]]
+    assert vm.device_size(devices[0]) == 8 * GIB
 
 
 # ----------------------

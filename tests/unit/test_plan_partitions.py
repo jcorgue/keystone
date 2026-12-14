@@ -347,7 +347,8 @@ def test_lvm_volumes_fit_in_pv(make_plan, all_partitions):
 
 def test_lvm_custom_names(make_plan, all_partitions):
     """
-    Test that custom VG and LV names reach the volume and mount plans, with hyphens escaped in device paths.
+    Test that custom VG and LV names reach the volume and mount plans and the swap device, with hyphens escaped in
+    device paths.
     """
     lvm_config = {
         "vg_name": "vg-main",
@@ -359,6 +360,7 @@ def test_lvm_custom_names(make_plan, all_partitions):
     plan = make_plan(all_partitions, "lvm", lvm_config=lvm_config)
 
     assert [lv["lv"] for lv in plan.ansible_vars["lvm_volumes_plan"]] == ["root", "var", "home", "swap"]
+    assert plan.ansible_vars["swap_device"] == "/dev/mapper/vg--main-swap"
     assert {m["src"] for m in plan.ansible_vars["mount_plan"]} >= {
         "/dev/mapper/vg--main-root",
         "/dev/mapper/vg--main-var",
@@ -541,10 +543,29 @@ def test_mount_plan_parents_first(make_plan, all_partitions, layout, encrypted, 
     assert [len(m["path"]) for m in mounts] == sorted(len(m["path"]) for m in mounts)
 
 
-def test_swap_device(make_plan, all_partitions):
+@pytest.mark.parametrize(
+    "layout, encrypted, expected",
+    [
+        ("standard", False, "/dev/vda2"),
+        ("standard", True, "/dev/mapper/crypt_swap"),
+        ("lvm", False, "/dev/mapper/vg0-lv_swap"),
+        ("lvm", True, "/dev/mapper/vg0-lv_swap"),
+    ],
+)
+def test_swap_device(make_plan, all_partitions, layout, encrypted, expected):
     """
-    Test that the swap device is its raw partition, its LUKS mapping when encrypted, or None without swap.
+    Test that swap is created on its partition, on its LUKS mapping when encrypted, or on its LV in the LVM layout,
+    which is encrypted along with the PV.
     """
-    assert make_plan(all_partitions).ansible_vars["swap_device"] == "/dev/vda2"
-    assert make_plan(all_partitions, encrypted=True).ansible_vars["swap_device"] == "/dev/mapper/crypt_swap"
-    assert make_plan({"boot": "512 MiB", "root": "40 GiB"}).ansible_vars["swap_device"] is None
+    assert make_plan(all_partitions, layout, encrypted).ansible_vars["swap_device"] == expected
+
+
+@pytest.mark.parametrize("layout, encrypted", product(["standard", "lvm"], [False, True]))
+def test_no_swap_device(make_plan, layout, encrypted):
+    """
+    Test that without swap in the config there is no swap device, in either layout.
+    """
+    plan = make_plan({"boot": "512 MiB", "root": "40 GiB"}, layout, encrypted)
+
+    assert plan.ansible_vars["swap_device"] is None
+    assert "lv_swap" not in [lv["lv"] for lv in plan.ansible_vars.get("lvm_volumes_plan", [])]
