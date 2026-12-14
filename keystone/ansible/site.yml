@@ -104,7 +104,7 @@
         # `origin` keeps pointing to the ISO path: removing it would drop the branches never checked out (`origin/*`),
         # and keystone never uses the working copy's remotes. An existing working copy is left as it is
         # (`update: false`).
-        - name: Ensure the user's working copy of the config repo exists
+        - name: Ensure the user working copy of the config repo exists
           ansible.builtin.git:
             repo: '{{ keystone.working_copy.source }}'
             dest: '{{ _working_copy_path }}'
@@ -120,3 +120,9 @@
             group: '{{ keystone.system.user.name }}'
             recurse: true
           delegate_to: target
+
+    # Last: the install leaves the target mounted, and its last writes may still be in the page cache. A reboot or
+    # poweroff unmounts it first, which flushes them; a hard power-off right after the install would lose them
+    - name: Ensure the target disk is flushed
+      ansible.builtin.command: sync
+      changed_when: false
