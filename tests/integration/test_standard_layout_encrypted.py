@@ -5,8 +5,8 @@ scenario uses the standard layout and turns on every other non-default option to
 that the second install changes nothing, and booted twice.
 
 - Disks: the standard layout (one partition per mount point, no LVM), encrypted, with a separate 4 GiB `/var`. The
-  root partition is unlocked at boot by typing the passphrase; `/var` and `/home` are unlocked from a keyfile on
-  the root filesystem, through `/etc/crypttab`.
+  root partition is unlocked at boot by typing the passphrase; swap, `/var` and `/home` are unlocked from a keyfile
+  on the root filesystem, through `/etc/crypttab`.
 - System: a root password, zsh as the user's shell, a domain, classic interface names (`eth0`), a Wi-Fi profile,
   root login over SSH with keys only, manual video drivers, extra packages and paru.
 """
@@ -158,8 +158,8 @@ def test_partition_size(standard: StandardInstall, mount: str, size_gib: int):
 
 def test_crypttab_unlocks_with_the_keyfile(standard: StandardInstall):
     """
-    Test that `/etc/crypttab` unlocks `/var` and `/home`, and only them, with the keyfile; root is unlocked by the
-    initramfs, not by crypttab.
+    Test that `/etc/crypttab` unlocks swap, `/var` and `/home`, and only them, with the keyfile; root is unlocked by
+    the initramfs, not by crypttab.
     """
     vm = standard.vm
     entries = {}
@@ -168,7 +168,7 @@ def test_crypttab_unlocks_with_the_keyfile(standard: StandardInstall):
         if fields and not fields[0].startswith("#"):
             entries[fields[0]] = fields[2]
 
-    assert entries == {"crypt_var": _KEYFILE, "crypt_home": _KEYFILE}
+    assert entries == {"crypt_swap": _KEYFILE, "crypt_var": _KEYFILE, "crypt_home": _KEYFILE}
 
 
 def test_keyfile_is_readable_by_root_only(standard: StandardInstall):
@@ -181,14 +181,16 @@ def test_keyfile_is_readable_by_root_only(standard: StandardInstall):
 
 def test_swap_is_active(standard: StandardInstall):
     """
-    Test that exactly one swap device is in use at boot, and that it is the 8 GiB partition `keystone init`
-    configures.
+    Test that exactly one swap device is in use at boot, and that it is the LUKS mapping of the 8 GiB partition
+    `keystone init` configures, so memory paged out to it is never written to the disk in plaintext.
 
-    Compares the partition size, not the swap space: the swap header takes a page.
+    Compares the partition under the mapping: the mapping is smaller by the LUKS header.
     """
-    devices = standard.vm.run("swapon --show=NAME --noheadings").stdout.split()
+    vm = standard.vm
+    devices = vm.run("swapon --show=NAME --noheadings").stdout.split()
 
-    assert [standard.vm.device_size(device) for device in devices] == [8 * GIB]
+    assert [vm.device_chain(device, "TYPE") for device in devices] == [["crypt", "part", "disk"]]
+    assert int(vm.device_chain(devices[0], "SIZE")[1]) == 8 * GIB
 
 
 # ----------------------

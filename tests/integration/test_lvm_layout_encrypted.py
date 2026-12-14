@@ -1,7 +1,7 @@
 """
 Suite of integration tests for the default install with encryption on, in UEFI: the LVM layout `keystone init`
-generates, on a LUKS container (LVM on LUKS), so `/` and `/home` are both encrypted, unlocked at boot by typing the
-passphrase.
+generates, on a LUKS container (LVM on LUKS), so `/`, `/home` and swap are all encrypted, unlocked at boot by typing
+the passphrase.
 """
 
 from collections.abc import Iterator
@@ -67,3 +67,13 @@ def test_home_is_on_luks(encrypted: KeystoneSandbox):
     Test that `/home` sits on a LUKS container too: with LVM on LUKS, every logical volume is encrypted.
     """
     assert "crypt" in encrypted.device_chain(encrypted.mount_source("/home"), "TYPE")
+
+
+def test_swap_is_on_luks(encrypted: KeystoneSandbox):
+    """
+    Test that the active swap is a logical volume inside the LUKS container too, so memory paged out to it is never
+    written to the disk in plaintext.
+    """
+    devices = encrypted.run("swapon --show=NAME --noheadings").stdout.split()
+
+    assert [encrypted.device_chain(device, "TYPE") for device in devices] == [["lvm", "crypt", "part", "disk"]]
