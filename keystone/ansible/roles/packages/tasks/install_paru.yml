@@ -3,7 +3,6 @@
   community.general.pacman:
     name: '{{ _paru_dependencies }}'
     state: present
-    update_cache: true
 
 - name: Clone paru repository
   ansible.builtin.git:

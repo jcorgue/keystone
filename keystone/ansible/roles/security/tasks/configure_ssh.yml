@@ -3,7 +3,6 @@
   community.general.pacman:
     name: '{{ _ssh_pkg }}'
     state: present
-    update_cache: true
 
 - name: Configure SSH port
   ansible.builtin.lineinfile:

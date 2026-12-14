@@ -14,7 +14,6 @@
   community.general.pacman:
     name: '{{ _network_manager_pkg }}'
     state: present
-    update_cache: true
   notify: Enable network manager
 
 - name: Write NetworkManager WiFi connection profile

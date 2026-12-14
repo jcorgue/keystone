@@ -3,5 +3,4 @@
   community.general.pacman:
     name: '{{ keystone.gpu_drivers_packages }}'
     state: present
-    update_cache: true
   when: keystone.gpu_drivers_packages | length > 0
