@@ -274,16 +274,22 @@ class Sandbox:
         """
         self._sandbox_sh("stop", timeout=60)
 
-    def graceful_stop(self) -> None:
+    def graceful_stop(self, hibernate: bool = False) -> None:
         """
-        Power off the system cleanly and wait for QEMU to exit.
+        Power off the system cleanly, or hibernate it, and wait for QEMU to exit.
 
         Needed before booting an installed disk: `stop` loses what the guest hasn't written to its disk yet (ext4
-        delays writes), which leaves recently written files empty.
+        delays writes), which leaves recently written files empty. Failing when QEMU doesn't exit also catches a
+        hibernation the system refused, which would otherwise leave it running.
+
+        Args:
+            hibernate: Use `systemctl hibernate` instead of `systemctl poweroff`: the system writes its memory to swap
+                before powering off.
         """
+        shutdown_cmd = "hibernate" if hibernate else "poweroff"
         # The connection drops as the system goes down, so neither its exit code nor a timeout means anything
         with contextlib.suppress(subprocess.TimeoutExpired):
-            self.run("systemctl poweroff", sudo=True, check=False, timeout=30)
+            self.run(f"systemctl {shutdown_cmd}", sudo=True, check=False, timeout=30)
         deadline = time.monotonic() + _SHUTDOWN_TIMEOUT
         while self._qemu_running():
             if time.monotonic() > deadline:
@@ -507,15 +513,20 @@ class KeystoneSandbox(Sandbox):
             log.write(f"{result.stdout}{result.stderr}\n")
         return result
 
-    def boot_from_disk(self, firmware: Firmware, scenario: Scenario) -> None:
+    def boot_from_disk(self, firmware: Firmware, scenario: Scenario, hibernate: bool = False) -> None:
         """
         Power off whatever the VM runs (the live ISO or the installed system), boot the installed disk and wait until
         `scenario.user` can log in over SSH. From then on, `run` logs in as that user, and `sudo` reads
         `scenario.password`.
 
         When `scenario` is encrypted, type its LUKS passphrase at the boot prompt first.
+
+        Args:
+            firmware: The firmware to boot the disk with.
+            scenario: The installed configuration: its user, password and LUKS passphrase.
+            hibernate: Hibernate the installed system instead of powering it off, so that the boot resumes it.
         """
-        self.graceful_stop()
+        self.graceful_stop(hibernate=hibernate)
         self.sudo_password = scenario.password
         self.start("disk", firmware, user=scenario.user, wait=not scenario.encrypted)
         if scenario.encrypted:
