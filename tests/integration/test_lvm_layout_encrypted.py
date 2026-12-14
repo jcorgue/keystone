@@ -1,7 +1,7 @@
 """
 Suite of integration tests for the default install with encryption on, in UEFI: the LVM layout `keystone init`
 generates, on a LUKS container (LVM on LUKS), so `/`, `/home` and swap are all encrypted, unlocked at boot by typing
-the passphrase.
+the passphrase. Hibernation resumes from that encrypted swap.
 """
 
 from collections.abc import Iterator
@@ -77,3 +77,19 @@ def test_swap_is_on_luks(encrypted: KeystoneSandbox):
     devices = encrypted.run("swapon --show=NAME --noheadings").stdout.split()
 
     assert [encrypted.device_chain(device, "TYPE") for device in devices] == [["lvm", "crypt", "part", "disk"]]
+
+
+# Last in the module, since it restarts the VM the other tests share: pytest runs a module's tests in file order
+def test_resumes_from_hibernation(encrypted: KeystoneSandbox, scenario: Scenario):
+    """
+    Test that a hibernated system, once unlocked with the passphrase, resumes from the image in its swap LV, inside
+    the LUKS container, instead of booting afresh.
+
+    The kernel draws a random `boot_id` on every boot, and a resumed system keeps the one it had. The VM did power off
+    in between: `boot_from_disk` fails if QEMU doesn't exit, as when the system refuses to hibernate.
+    """
+    previous_boot_id = encrypted.run("cat /proc/sys/kernel/random/boot_id").stdout.strip()
+    encrypted.boot_from_disk(Firmware.UEFI, scenario, hibernate=True)
+    current_boot_id = encrypted.run("cat /proc/sys/kernel/random/boot_id").stdout.strip()
+
+    assert previous_boot_id == current_boot_id
