@@ -215,7 +215,8 @@ Consequences for system roles:
 3. The ISO-only roles.
 4. The system roles on `target`.
 5. "Finalize the installation" back on the ISO, for what needs both the ISO and the installed system (the working
-   copy, below).
+   copy, below). It ends by flushing the target disk: the target stays mounted until the ISO reboots, and a hard
+   power-off before that would lose the writes still in the page cache.
 
 ### Roles
 
