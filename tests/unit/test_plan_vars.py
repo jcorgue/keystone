@@ -155,22 +155,32 @@ _BASE_HOOKS = [
 
 
 @pytest.mark.parametrize(
-    "layout, encrypted, extra_hooks",
+    "layout, encrypted, swap, extra_hooks",
     [
-        ("standard", False, []),
-        ("standard", True, ["encrypt"]),
-        ("lvm", False, ["lvm2"]),
-        ("lvm", True, ["encrypt", "lvm2"]),
+        ("standard", False, False, []),
+        ("standard", False, True, ["resume"]),
+        ("standard", True, False, ["encrypt"]),
+        ("standard", True, True, ["encrypt"]),  # The initramfs can't unlock crypt_swap: no resume
+        ("lvm", False, False, ["lvm2"]),
+        ("lvm", False, True, ["lvm2", "resume"]),
+        ("lvm", True, False, ["encrypt", "lvm2"]),
+        ("lvm", True, True, ["encrypt", "lvm2", "resume"]),
     ],
 )
-def test_mkinitcpio_hooks(plan_for, install_data, system_data, layout, encrypted, extra_hooks):
+def test_mkinitcpio_hooks(plan_for, install_data, system_data, layout, encrypted, swap, extra_hooks):
     """
-    Test the hook order: block, then encrypt, then lvm2, then filesystems. Unlocking must happen before LVM scans.
+    Test the hook order: block, then encrypt, then lvm2, then resume, then filesystems. Unlocking must happen before
+    LVM scans, and both before resume looks for the swap device, which must happen before root is mounted.
+
+    `resume` is only there when there is swap the initramfs can reach: any LVM layout, or an unencrypted standard one.
     """
     install_data["disks"].update({"layout": layout, "encryption": {"enabled": encrypted}})
-    hooks = plan_for(install_data, system_data).ansible_vars["mkinitcpio_hooks"]
+    if swap:
+        install_data["disks"]["partitions"]["swap"] = "4 GiB"
+    ansible_vars = plan_for(install_data, system_data).ansible_vars
 
-    assert hooks == [*_BASE_HOOKS, *extra_hooks, "filesystems", "fsck"]
+    assert ansible_vars["mkinitcpio_hooks"] == [*_BASE_HOOKS, *extra_hooks, "filesystems", "fsck"]
+    assert ansible_vars["enable_resume"] is ("resume" in extra_hooks)
 
 
 # ----------------------
