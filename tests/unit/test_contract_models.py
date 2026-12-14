@@ -391,19 +391,25 @@ def test_lvm_config_defaults():
     Test the default VG and LV names.
     """
     lvm = LVMConfig()
-    assert (lvm.vg_name, lvm.lv_root_name, lvm.lv_home_name, lvm.lv_var_name) == ("vg0", "lv_root", "lv_home", "lv_var")
+    assert (lvm.vg_name, lvm.lv_root_name, lvm.lv_swap_name, lvm.lv_home_name, lvm.lv_var_name) == (
+        "vg0",
+        "lv_root",
+        "lv_swap",
+        "lv_home",
+        "lv_var",
+    )
 
 
-@pytest.mark.parametrize("partition, expected", [("root", "r"), ("home", "h"), ("var", "v")])
+@pytest.mark.parametrize("partition, expected", [("root", "r"), ("swap", "s"), ("home", "h"), ("var", "v")])
 def test_lvm_config_get_lv_name(partition, expected):
     """
     Test that `get_lv_name` returns the configured LV name of each LVM partition.
     """
-    lvm = LVMConfig(lv_root_name="r", lv_home_name="h", lv_var_name="v")
+    lvm = LVMConfig(lv_root_name="r", lv_swap_name="s", lv_home_name="h", lv_var_name="v")
     assert lvm.get_lv_name(partition) == expected
 
 
-@pytest.mark.parametrize("partition", ["boot", "swap", "lvm_pv", ""])
+@pytest.mark.parametrize("partition", ["boot", "lvm_pv", ""])
 def test_lvm_config_get_lv_name_unknown_partition(partition):
     """
     Test that partitions outside the VG have no LV name.
@@ -412,7 +418,7 @@ def test_lvm_config_get_lv_name_unknown_partition(partition):
         LVMConfig().get_lv_name(partition)
 
 
-@pytest.mark.parametrize("field", ["vg_name", "lv_root_name", "lv_home_name", "lv_var_name"])
+@pytest.mark.parametrize("field", ["vg_name", "lv_root_name", "lv_swap_name", "lv_home_name", "lv_var_name"])
 def test_lvm_config_rejects_invalid_names(make_install, install_data, field):
     """
     Test that every LVM name is checked against lvm(8) rules.

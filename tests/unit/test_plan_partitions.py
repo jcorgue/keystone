@@ -294,16 +294,17 @@ def test_optional_partitions_omitted(make_plan):
 )
 def test_lvm_partition_plan(make_plan, all_partitions, encrypted, pv_extra_mib):
     """
-    Test that root, var and home collapse into one LVM partition sized for them plus one PE (and the LUKS header).
+    Test that swap, root, var and home collapse into one LVM partition sized for them plus one PE (and the LUKS
+    header): only boot stays a partition of its own.
     """
     partitions = make_plan(all_partitions, "lvm", encrypted).ansible_vars["partition_plan"]
-    root_var_home_mib = 100 * 1024 - 512 - 4096
+    lvm_members_mib = 100 * 1024 - 512
 
-    assert [p["name"] for p in partitions] == ["boot", "swap", "lvm_pv"]
-    pv = partitions[2]
+    assert [p["name"] for p in partitions] == ["boot", "lvm_pv"]
+    pv = partitions[1]
     assert pv["flags"] == ["lvm"]
-    assert pv["device"] == "/dev/vda3"
-    assert pv["part_end"] - pv["part_start"] == root_var_home_mib + pv_extra_mib
+    assert pv["device"] == "/dev/vda2"
+    assert pv["part_end"] - pv["part_start"] == lvm_members_mib + pv_extra_mib
 
 
 @pytest.mark.parametrize("partitions", [{"boot": "512 MiB", "root": "40 GiB"}, {"boot": "512 MiB", "root": "100%FREE"}])
@@ -319,7 +320,7 @@ def test_lvm_root_only(make_plan, partitions):
 
 def test_lvm_volumes_plan(make_plan, all_partitions):
     """
-    Test that each LV is sized like its partition, rounded down to the PE size, in root/var/home order.
+    Test that each LV is sized like its partition, rounded down to the PE size, in root/var/home/swap order.
     """
     plan = make_plan(all_partitions, "lvm", usable_bytes=100 * GIB - 6 * MIB + 3 * MIB)
     home_mib = (100 * GIB - 3 * MIB) // MIB - 512 - 4096 - 40960 - 10240
@@ -328,6 +329,7 @@ def test_lvm_volumes_plan(make_plan, all_partitions):
         {"lv": "lv_root", "size": 40960},
         {"lv": "lv_var", "size": 10240},
         {"lv": "lv_home", "size": home_mib - home_mib % 4},
+        {"lv": "lv_swap", "size": 4096},
     ]
     assert all(lv["size"] % plan.ansible_vars["lvm_pesize"] == 0 for lv in plan.ansible_vars["lvm_volumes_plan"])
 
@@ -347,10 +349,16 @@ def test_lvm_custom_names(make_plan, all_partitions):
     """
     Test that custom VG and LV names reach the volume and mount plans, with hyphens escaped in device paths.
     """
-    lvm_config = {"vg_name": "vg-main", "lv_root_name": "root", "lv_var_name": "var", "lv_home_name": "home"}
+    lvm_config = {
+        "vg_name": "vg-main",
+        "lv_root_name": "root",
+        "lv_var_name": "var",
+        "lv_home_name": "home",
+        "lv_swap_name": "swap",
+    }
     plan = make_plan(all_partitions, "lvm", lvm_config=lvm_config)
 
-    assert [lv["lv"] for lv in plan.ansible_vars["lvm_volumes_plan"]] == ["root", "var", "home"]
+    assert [lv["lv"] for lv in plan.ansible_vars["lvm_volumes_plan"]] == ["root", "var", "home", "swap"]
     assert {m["src"] for m in plan.ansible_vars["mount_plan"]} >= {
         "/dev/mapper/vg--main-root",
         "/dev/mapper/vg--main-var",
@@ -358,7 +366,7 @@ def test_lvm_custom_names(make_plan, all_partitions):
     }
 
 
-@pytest.mark.parametrize("encrypted, pv_device", [(False, "/dev/vda3"), (True, "/dev/mapper/crypt_lvm_pv")])
+@pytest.mark.parametrize("encrypted, pv_device", [(False, "/dev/vda2"), (True, "/dev/mapper/crypt_lvm_pv")])
 def test_lvm_pv_device(make_plan, all_partitions, encrypted, pv_device):
     """
     Test that the PV is created on the raw partition, or on the opened LUKS container when encrypted.
@@ -391,18 +399,19 @@ def test_lvm_vars_only_with_lvm(make_plan, all_partitions):
         (
             "standard",
             [
+                {"device": "/dev/vda2", "name": "crypt_swap"},
                 {"device": "/dev/vda3", "name": "crypt_root"},
                 {"device": "/dev/vda4", "name": "crypt_var"},
                 {"device": "/dev/vda5", "name": "crypt_home"},
             ],
         ),
-        ("lvm", [{"device": "/dev/vda3", "name": "crypt_lvm_pv"}]),
+        ("lvm", [{"device": "/dev/vda2", "name": "crypt_lvm_pv"}]),
     ],
 )
 def test_encryption_plan(make_plan, all_partitions, layout, containers):
     """
-    Test which LUKS containers each layout creates: in the standard layout, every partition except boot and swap gets
-    its own; in the LVM layout, only the LVM partition is encrypted.
+    Test which LUKS containers each layout creates: in the standard layout, every partition except boot gets its own,
+    swap included; in the LVM layout, only the LVM partition is encrypted, and with it every LV, swap included.
     """
     plan = make_plan(all_partitions, layout, encrypted=True)
     assert plan.ansible_vars["encryption_plan"] == containers
@@ -410,13 +419,13 @@ def test_encryption_plan(make_plan, all_partitions, layout, containers):
 
 def test_encrypted_active_devices(make_plan, all_partitions):
     """
-    Test that encrypted partitions are used through their mapper device, while boot and swap stay raw.
+    Test that encrypted partitions, swap included, are used through their mapper device, while boot stays raw.
     """
     partitions = make_plan(all_partitions, encrypted=True).ansible_vars["partition_plan"]
 
     assert [p["active_device"] for p in partitions] == [
         "/dev/vda1",
-        "/dev/vda2",
+        "/dev/mapper/crypt_swap",
         "/dev/mapper/crypt_root",
         "/dev/mapper/crypt_var",
         "/dev/mapper/crypt_home",
@@ -437,7 +446,7 @@ def test_encrypted_active_devices(make_plan, all_partitions):
         (
             "lvm",
             {
-                "physical_device": "/dev/vda3",
+                "physical_device": "/dev/vda2",
                 "logical_device": "/dev/mapper/vg0-lv_root",
                 "container_name": "crypt_lvm_pv",
             },
@@ -458,6 +467,7 @@ def test_encryption_root_device(make_plan, all_partitions, layout, expected):
         (
             "standard",
             [
+                {"device": "/dev/vda2", "name": "crypt_swap"},
                 {"device": "/dev/vda4", "name": "crypt_var"},
                 {"device": "/dev/vda5", "name": "crypt_home"},
             ],
@@ -508,7 +518,7 @@ def test_standard_mount_plan(make_plan, all_partitions, encrypted):
 @pytest.mark.parametrize("encrypted", [False, True])
 def test_lvm_mount_plan(make_plan, all_partitions, encrypted):
     """
-    Test that the LVM layout mounts the LVs and the raw boot partition, never the LVM partition itself.
+    Test that the LVM layout mounts the LVs but swap, and the raw boot partition, never the LVM partition itself.
     """
     plan = make_plan(all_partitions, "lvm", encrypted)
 
@@ -533,8 +543,8 @@ def test_mount_plan_parents_first(make_plan, all_partitions, layout, encrypted, 
 
 def test_swap_device(make_plan, all_partitions):
     """
-    Test that the swap device is its raw partition, or None without swap.
+    Test that the swap device is its raw partition, its LUKS mapping when encrypted, or None without swap.
     """
     assert make_plan(all_partitions).ansible_vars["swap_device"] == "/dev/vda2"
-    assert make_plan(all_partitions, encrypted=True).ansible_vars["swap_device"] == "/dev/vda2"
+    assert make_plan(all_partitions, encrypted=True).ansible_vars["swap_device"] == "/dev/mapper/crypt_swap"
     assert make_plan({"boot": "512 MiB", "root": "40 GiB"}).ansible_vars["swap_device"] is None
