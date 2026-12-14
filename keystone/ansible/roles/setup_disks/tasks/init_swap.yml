@@ -1,7 +1,7 @@
 ---
 - name: Create swap filesystem
   community.general.filesystem:
-    dev: "{{ keystone.swap_device }}"
+    dev: '{{ keystone.swap_device }}'
     fstype: swap
 
 - name: Read currently active swap devices
@@ -10,8 +10,15 @@
   register: _active_swaps
   changed_when: false
 
-- name: Activate swap partition
+# `swapon --show` reads /proc/swaps, which names device-mapper devices by their kernel name (/dev/dm-N).
+# A swap LV or LUKS mapping is a symlink to it under /dev/mapper; a plain partition is no symlink and is named as is.
+- name: Resolve the swap device to its kernel name
+  ansible.builtin.stat:
+    path: '{{ keystone.swap_device }}'
+  register: _swap_device_st
+
+- name: Ensure swap is active
   ansible.builtin.command:
     cmd: swapon "{{ keystone.swap_device }}"
   changed_when: true
-  when: keystone.swap_device not in _active_swaps.stdout
+  when: _swap_device_st.stat.lnk_source | default(_swap_device_st.stat.path) not in _active_swaps.stdout_lines
