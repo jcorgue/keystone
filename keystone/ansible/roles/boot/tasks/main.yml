@@ -10,7 +10,6 @@
   community.general.pacman:
     name: '{{ _grub_package_dependencies }}'
     state: present
-    update_cache: true
 
 - name: Install grub
   when: not _grub_stat.stat.exists
