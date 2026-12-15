@@ -134,11 +134,12 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
 - **`packages.extra`** and manual **`packages.video_drivers.packages`** must resolve in the official
   repositories. Semantic validation checks them with `pacman -Sp` (packages, groups and providers) before any
   disk is touched. It needs the sync databases, which `bootstrap.sh` downloads on the ISO.
-- **`lvm_config.vg_name`** must not name a volume group with a physical volume on another disk: two volume groups
-  with one name can't be active at once, and wiping one that spans another disk destroys that disk's data. One on
-  the target disk is fine, the install wipes it. Semantic validation lists the volume groups with `pvs`, which needs
-  root: without it, an LVM config fails validation (`VolumeGroupsUnreadable`) instead of skipping the check. Outside
-  the ISO, run `keystone validate` with `sudo` or `--schema-only`.
+- **Volume groups:** in every layout, no volume group may span the target disk and another one: wiping the target
+  would destroy it, with the data it keeps on the other disks. A volume group only on the target disk is fine, the
+  install wipes it. In the LVM layout, **`lvm_config.vg_name`** must also not name a volume group with a physical
+  volume on another disk: two volume groups with one name can't be active at once. Semantic validation lists the
+  volume groups with `pvs`, which needs root: without it, validation fails (`VolumeGroupsUnreadable`) instead of
+  skipping the check. Outside the ISO, run `keystone validate` with `sudo` or `--schema-only`.
 
 ### Two-pass validation, one call
 
