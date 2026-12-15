@@ -704,28 +704,45 @@ class DiskConfig(_StrictModel):
         return self
 
     @model_validator(mode="after")
-    def validate_vg_name_free(self, info: ValidationInfo) -> DiskConfig:
+    def validate_volume_groups(self, info: ValidationInfo) -> DiskConfig:
         """
-        Check that no other disk holds a volume group with the name of the one to create.
+        Check that the install can wipe the target disk's volume groups and create its own without touching other disks.
 
-        A volume group of that name on the target disk is fine: the install wipes it. Two volume groups with the same
-        name can't be active at once, and wiping one that also spans another disk would destroy that disk's data.
+        In every layout, no volume group may span the target disk and another one. A volume group only on the target
+        disk is fine: the install wipes it. In the LVM layout, no other disk may hold a volume group with the name of
+        the one to create.
 
-        Skipped when schema_only=True (see `_is_schema_only` docstring), and in layouts without LVM.
+        Skipped when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If a volume group with that name has a physical volume on another disk.
+            ValueError: If a volume group spans the target disk and another one, or, in the LVM layout, if a volume
+                group with the configured name has a physical volume on another disk.
         """
-        if _is_schema_only(info) or self.layout != PartitionLayoutEnum.LVM:
+        if _is_schema_only(info):
             return self
 
-        vg_name = self.lvm_config.vg_name
-        other_disks = list_volume_groups().get(vg_name, set()) - {self.disk}
-        if other_disks:
-            raise ValueError(
-                f"A volume group named '{vg_name}' already exists on {', '.join(sorted(other_disks))}: choose "
-                "another `lvm_config.vg_name`"
-            )
+        volume_groups = list_volume_groups()
+
+        # Wiping the target disk would take away part of a volume group's physical volumes, destroying the volume group
+        # and the data it keeps on the other disks
+        for vg, devices in volume_groups.items():
+            other_disks = devices - {self.disk}
+            if self.disk in devices and other_disks:
+                raise ValueError(
+                    f"Volume group '{vg}' spans '{self.disk}' and {', '.join(sorted(other_disks))}: "
+                    "installing would destroy it; move it off the disk or choose another one"
+                )
+
+        # Two volume groups with the same name can't be active at once
+        if self.layout == PartitionLayoutEnum.LVM:
+            vg_name = self.lvm_config.vg_name
+            other_disks = volume_groups.get(vg_name, set()) - {self.disk}
+
+            if other_disks:
+                raise ValueError(
+                    f"A volume group named '{vg_name}' already exists on {', '.join(sorted(other_disks))}: choose "
+                    "another `lvm_config.vg_name`"
+                )
 
         return self
 

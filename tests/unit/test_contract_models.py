@@ -593,7 +593,7 @@ def test_vg_name_free(live_system, make_install, install_data, volume_groups):
     "volume_groups, disks",
     [
         ({"vg0": {"/dev/sdb"}}, "/dev/sdb"),
-        ({"vg0": {DISK, "/dev/sdc", "/dev/sdb"}}, "/dev/sdb, /dev/sdc"),  # Spans the target and other disks
+        ({"vg0": {"/dev/sdc", "/dev/sdb"}}, "/dev/sdb, /dev/sdc"),  # Spans several other disks
     ],
 )
 def test_vg_name_taken_on_another_disk(live_system, make_install, install_data, volume_groups, disks):
@@ -609,13 +609,44 @@ def test_vg_name_taken_on_another_disk(live_system, make_install, install_data, 
 
 def test_vg_name_not_checked_without_lvm(live_system, make_install, install_data):
     """
-    Test that the standard layout, which creates no volume group, doesn't look for volume groups.
+    Test that the standard layout, which creates no volume group, accepts a volume group with the configured name on
+    another disk.
     """
     install_data["disks"]["layout"] = "standard"
     live_system.list_volume_groups.return_value = {"vg0": {"/dev/sdb"}}
 
     make_install(install_data)
-    live_system.list_volume_groups.assert_not_called()
+
+
+@pytest.mark.parametrize("layout", ["standard", "lvm"])
+@pytest.mark.parametrize(
+    "volume_groups, disks",
+    [
+        ({"data": {DISK, "/dev/sdb"}}, "/dev/sdb"),
+        ({"data": {DISK, "/dev/sdc", "/dev/sdb"}}, "/dev/sdb, /dev/sdc"),
+    ],
+)
+def test_vg_shared_with_another_disk(live_system, make_install, install_data, layout, volume_groups, disks):
+    """
+    Test that a volume group spanning the target disk and other disks fails in every layout, naming those disks.
+    """
+    install_data["disks"]["layout"] = layout
+    live_system.list_volume_groups.return_value = volume_groups
+
+    with pytest.raises(ValidationError, match=f"Volume group 'data' spans '{DISK}' and {disks}:") as exc_info:
+        make_install(install_data)
+    assert _error_locations(exc_info) == [("disks",)]
+
+
+@pytest.mark.parametrize("layout", ["standard", "lvm"])
+def test_vg_only_on_target_disk(live_system, make_install, install_data, layout):
+    """
+    Test that volume groups only on the target disk, which the install wipes, are accepted in every layout.
+    """
+    install_data["disks"]["layout"] = layout
+    live_system.list_volume_groups.return_value = {"vg0": {DISK}, "data": {DISK}}
+
+    make_install(install_data)
 
 
 def test_vg_name_unreadable_volume_groups(live_system, make_install, install_data):
