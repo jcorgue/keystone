@@ -15,6 +15,7 @@ from keystone.exceptions import (
     NotArchISOEnvironment,
     UnreadableConfigFile,
     UnsupportedSchemaVersion,
+    VolumeGroupsUnreadable,
 )
 
 _ALL_EXCEPTIONS = [
@@ -39,6 +40,7 @@ _ALL_EXCEPTIONS = [
         (ConfigFileNotFound, 10),
         (UnreadableConfigFile, 11),
         (InvalidYAMLConfigFile, 12),
+        (VolumeGroupsUnreadable, 19),
         (InstallationFailed, 20),
         (NotArchISOEnvironment, 21),
         (MutuallyExclusiveOpts, 22),
@@ -90,6 +92,16 @@ def test_message_is_prefixed_with_class_name(exception):
 
     assert error.msg == f"{exception.__name__}: something went wrong"
     assert str(error) == error.msg
+
+
+def test_volume_groups_unreadable_carries_stderr():
+    """
+    Test that the error keeps what `pvs` printed and shows it, stripped, after saying how to fix it.
+    """
+    error = VolumeGroupsUnreadable("  Permission denied\n")
+
+    assert error.stderr == "  Permission denied\n"
+    assert error.msg.endswith("(run keystone as root): Permission denied")
 
 
 def test_repr():

@@ -55,6 +55,7 @@ from .probe import (
     env_var,
     is_legacy_nvidia_gpu,
     keymap_exists,
+    list_volume_groups,
     locale_exists,
     packages_not_found,
     pacman_sync_dbs_present,
@@ -699,6 +700,32 @@ class DiskConfig(_StrictModel):
                     f"is {_format_bytes(min_partition_size)} "
                     f"and there's only {_format_bytes(remaining_space)} left in '{self.disk}'"
                 )
+
+        return self
+
+    @model_validator(mode="after")
+    def validate_vg_name_free(self, info: ValidationInfo) -> DiskConfig:
+        """
+        Check that no other disk holds a volume group with the name of the one to create.
+
+        A volume group of that name on the target disk is fine: the install wipes it. Two volume groups with the same
+        name can't be active at once, and wiping one that also spans another disk would destroy that disk's data.
+
+        Skipped when schema_only=True (see `_is_schema_only` docstring), and in layouts without LVM.
+
+        Raises:
+            ValueError: If a volume group with that name has a physical volume on another disk.
+        """
+        if _is_schema_only(info) or self.layout != PartitionLayoutEnum.LVM:
+            return self
+
+        vg_name = self.lvm_config.vg_name
+        other_disks = list_volume_groups().get(vg_name, set()) - {self.disk}
+        if other_disks:
+            raise ValueError(
+                f"A volume group named '{vg_name}' already exists on {', '.join(sorted(other_disks))}: choose "
+                "another `lvm_config.vg_name`"
+            )
 
         return self
 
