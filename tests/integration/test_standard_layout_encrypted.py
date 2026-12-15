@@ -53,7 +53,7 @@ class StandardInstall:
 @pytest.fixture(scope="module")
 def scenario() -> Scenario:
     """
-    The default answers, encrypted, with the Wi-Fi profile and paru on: the only scenario that builds paru.
+    The default answers, encrypted, with the Wi-Fi profile and paru on: the only scenario that installs paru.
     """
     return Scenario(encrypted=True, wifi=True, install_paru=True)
 
@@ -260,7 +260,7 @@ def test_package_is_installed(standard: StandardInstall, package: str):
 
 def test_paru_runs(standard: StandardInstall):
     """
-    Test that paru, built from the AUR during the install, runs for the user.
+    Test that paru, installed from the AUR (paru-bin) during the install, runs for the user.
     """
     assert standard.vm.run("paru --version", check=False).returncode == 0
 
