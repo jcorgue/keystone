@@ -144,8 +144,11 @@ commit silently takes them in. Don't hide the exit code behind a pipe (`git comm
 `main` is protected: it only changes through PRs whose `lint-and-unit-tests` workflow checks pass, and it keeps a
 linear history. Never commit on `main`; check the current branch before committing.
 
-- Work on a branch per phase or change: `feat/p3-contract-split-and-repo-loading`, `fix/…`. Open the PR early
-  (as a draft) so CI and the coverage comment run on every push.
+- Work on a branch per issue, named after its number (`fix/96-duplicate-lv-names`); external contributions
+  always do. While the roadmap is organised in phases, the maintainer works on a branch per phase
+  (`feat/p3-contract-split-and-repo-loading`). Open the PR early
+  (as a draft) so CI and the coverage comment run on every push, and mark it **Ready for review** once the work
+  is finished and the checks pass. A draft PR is not reviewed or merged.
 - Commits on the branch follow the rules above, and `Closes #N` closes the issue once the PR is merged.
 - Own branches land with **Rebase and merge**, which keeps every commit. External contributions land with
   **Squash and merge**, with a Conventional Commit as the squashed message.
