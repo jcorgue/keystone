@@ -426,6 +426,36 @@ def test_lvm_config_rejects_invalid_names(make_install, install_data, field):
     assert ("disks", "lvm_config", field) in _error_locations(exc_info)
 
 
+@pytest.mark.parametrize("schema_only", [False, True])
+@pytest.mark.parametrize(
+    "names, fields",
+    [
+        ({"lv_home_name": "lv_root"}, ("lv_root_name", "lv_home_name")),
+        ({"lv_home_name": "data", "lv_var_name": "data"}, ("lv_home_name", "lv_var_name")),
+        ({"lv_home_name": "lv_var", "lv_root_name": "lv_var"}, ("lv_root_name", "lv_home_name", "lv_var_name")),
+    ],
+)
+def test_lvm_config_rejects_duplicate_lv_names(
+    make_install: Callable, install_data: dict, names: dict[str, str], fields: tuple[str, ...], schema_only: bool
+) -> None:
+    """Report every field sharing an LV name, including fields that took their default."""
+    install_data["disks"]["lvm_config"] = names
+
+    with pytest.raises(ValidationError) as exc_info:
+        make_install(install_data, schema_only=schema_only)
+
+    (error,) = exc_info.value.errors()
+    assert error["loc"] == ("disks", "lvm_config")
+    for field in fields:
+        assert field in error["msg"]
+
+
+def test_lvm_config_allows_vg_and_lv_to_share_a_name() -> None:
+    """The volume group has its own namespace."""
+    lvm = LVMConfig(vg_name="data", lv_root_name="data")
+    assert lvm.vg_name == lvm.lv_root_name
+
+
 # ----------------------
 # Tests - DiskConfig
 # ----------------------
