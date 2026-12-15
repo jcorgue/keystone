@@ -161,6 +161,31 @@ def list_disks() -> list[Disk]:
     ]
 
 
+def _devices_of_type(device: str, kind: str, inverse: bool = False) -> list[str]:
+    """
+    List the block devices of one type in the tree of a device, as `lsblk` walks it.
+
+    Args:
+        device: Path of the block device to start from.
+        kind: The `lsblk` TYPE to keep, e.g. `disk` or `crypt`.
+        inverse: Walk down to what the device lives on, instead of up to what lives on it.
+
+    Returns:
+        list[str]: Paths of the matching devices, in `lsblk` order, the device itself included if it matches.
+
+    Raises:
+        subprocess.CalledProcessError: If lsblk fails, e.g. when the device doesn't exist.
+    """
+    direction = ["--inverse"] if inverse else []
+    result = subprocess.run(
+        ["lsblk", *direction, "--list", "--noheadings", "--paths", "--output", "PATH,TYPE", device],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [path for path, type_ in (line.split() for line in result.stdout.splitlines()) if type_ == kind]
+
+
 def _disks_under(device: str) -> set[str]:
     """
     Trace a block device back to the disks it lives on, through partitions, LUKS mappings or RAID arrays.
@@ -174,13 +199,7 @@ def _disks_under(device: str) -> set[str]:
     Raises:
         subprocess.CalledProcessError: If lsblk fails, which it doesn't for a device `pvs` has just listed.
     """
-    result = subprocess.run(
-        ["lsblk", "--inverse", "--list", "--noheadings", "--paths", "--output", "PATH,TYPE", device],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return {path for path, kind in (line.split() for line in result.stdout.splitlines()) if kind == "disk"}
+    return set(_devices_of_type(device, "disk", inverse=True))
 
 
 def list_volume_groups() -> dict[str, set[str]]:
@@ -216,6 +235,22 @@ def list_volume_groups() -> dict[str, set[str]]:
             volume_groups.setdefault(vg, set()).update(_disks_under(pv))
 
     return volume_groups
+
+
+def list_crypt_devices(disk: str) -> list[str]:
+    """
+    List the open LUKS containers on a disk, at any depth: on a partition, or on a logical volume of a volume group.
+
+    Args:
+        disk: Path of the disk, e.g. `/dev/sda`.
+
+    Returns:
+        list[str]: Paths of their mappings, e.g. ["/dev/mapper/cryptroot"]; `luks_device` accepts them as `name`.
+
+    Raises:
+        subprocess.CalledProcessError: If lsblk fails, which it doesn't for a disk validation has checked.
+    """
+    return _devices_of_type(disk, "crypt")
 
 
 def disk_usable_space(device: str, is_encrypted: bool, is_lvm: bool) -> int:

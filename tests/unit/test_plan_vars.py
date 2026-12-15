@@ -11,6 +11,7 @@ from keystone import plan as plan_module
 from keystone.contract import MachineConfig
 from keystone.plan import Plan
 from tests.fixtures import (
+    DISK,
     LUKS_ENV_VAR,
     LUKS_PASSPHRASE,
     MACHINE_CONFIG,
@@ -133,6 +134,41 @@ def test_boot_mode_variable(secrets_env, plan_for, install_data, system_data, ef
     """
     secrets_env.is_boot_efi.return_value = efi
     assert plan_for(install_data, system_data).ansible_vars["is_boot_efi"] is efi
+
+
+# ----------------------
+# Tests - disk wipe
+# ----------------------
+
+
+def test_nothing_to_wipe_on_blank_disk(plan_for, install_data, system_data):
+    """
+    Test that a disk without volume groups or open LUKS containers leaves nothing to remove or close.
+    """
+    ansible_vars = plan_for(install_data, system_data).ansible_vars
+
+    assert ansible_vars["vgs_to_wipe"] == []
+    assert ansible_vars["crypts_to_close"] == []
+
+
+def test_vgs_to_wipe(secrets_env, plan_for, install_data, system_data):
+    """
+    Test that every volume group on the target disk is removed, whatever its name, sorted, and that the volume groups
+    of other disks are left alone.
+    """
+    secrets_env.list_volume_groups.return_value = {"vg0": {DISK}, "data": {DISK}, "other": {"/dev/sdb"}}
+    assert plan_for(install_data, system_data).ansible_vars["vgs_to_wipe"] == ["data", "vg0"]
+
+
+def test_crypts_to_close(secrets_env, plan_for, install_data, system_data):
+    """
+    Test that the LUKS containers open on the target disk are closed.
+    """
+    crypts = ["/dev/mapper/crypt_lvm_pv", "/dev/mapper/crypt_data"]
+    secrets_env.list_crypt_devices.return_value = crypts
+
+    assert plan_for(install_data, system_data).ansible_vars["crypts_to_close"] == crypts
+    secrets_env.list_crypt_devices.assert_called_once_with(DISK)
 
 
 # ----------------------
