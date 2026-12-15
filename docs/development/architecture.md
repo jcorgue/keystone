@@ -126,6 +126,8 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
   decimal and 1024-based, and `lsblk`/`parted` report binary.
 - **`"100%FREE"`** means "all remaining space". At most one partition may use it; validation checks the
   remainder still clears that partition's minimum.
+- **Logical volume names** in `disks.lvm_config` must be distinct after defaults are applied. The volume
+  group (`vg_name`) can share a name with a logical volume.
 - **`boot` is mandatory** (min 512 MiB) for UEFI and BIOS. The user picks only the size; partition type, flags
   and filesystem are derived from the detected boot mode.
 - **Passwords** are SHA-512 crypt hashes only (`$6$...`). Plaintext is rejected.
