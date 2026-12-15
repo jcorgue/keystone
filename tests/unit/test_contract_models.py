@@ -17,6 +17,7 @@ from keystone.contract import (
     SSHPermitRootLoginEnum,
     load_spec_file,
 )
+from keystone.exceptions import VolumeGroupsUnreadable
 from tests.fixtures import (
     DISK,
     GIB,
@@ -37,7 +38,8 @@ from tests.fixtures import (
 @pytest.fixture
 def broken_system(live_system):
     """
-    Live system where every check fails: no disk, locale, timezone, keymap, Wi-Fi interface, GPU, sync DB or package.
+    Live system where every check fails: no disk, locale, timezone, keymap, Wi-Fi interface, GPU, sync DB or package,
+    and the volume group name taken on another disk.
     """
     live_system.disk_exists.return_value = False
     live_system.disk_usable_space.return_value = 0
@@ -48,6 +50,7 @@ def broken_system(live_system):
     live_system.detect_gpus.return_value = []
     live_system.pacman_sync_dbs_present.return_value = False
     live_system.packages_not_found.return_value = ["anything"]
+    live_system.list_volume_groups.return_value = {"vg0": {"/dev/sdb"}}
     return live_system
 
 
@@ -61,6 +64,7 @@ _PROBES = (
     "detect_gpus",
     "pacman_sync_dbs_present",
     "packages_not_found",
+    "list_volume_groups",
 )
 """Every live-system probe `contract` calls, as mocked by `live_system`."""
 
@@ -566,6 +570,61 @@ def test_disk_rest_of_disk_minimum(live_system, make_install, install_data, part
 
     live_system.disk_usable_space.return_value = fixed + minimum - MIB
     with pytest.raises(ValidationError, match=f"Minimum size for partition '{partition}' is {minimum_text}"):
+        make_install(install_data)
+
+
+@pytest.mark.parametrize(
+    "volume_groups",
+    [
+        {},
+        {"vg0": {DISK}},  # Wiped by the install
+        {"data": {"/dev/sdb"}},  # Another name
+    ],
+)
+def test_vg_name_free(live_system, make_install, install_data, volume_groups):
+    """
+    Test that the volume group name is accepted when no other disk holds a volume group with it.
+    """
+    live_system.list_volume_groups.return_value = volume_groups
+    make_install(install_data)
+
+
+@pytest.mark.parametrize(
+    "volume_groups, disks",
+    [
+        ({"vg0": {"/dev/sdb"}}, "/dev/sdb"),
+        ({"vg0": {DISK, "/dev/sdc", "/dev/sdb"}}, "/dev/sdb, /dev/sdc"),  # Spans the target and other disks
+    ],
+)
+def test_vg_name_taken_on_another_disk(live_system, make_install, install_data, volume_groups, disks):
+    """
+    Test that a volume group name held on another disk fails, naming those disks.
+    """
+    live_system.list_volume_groups.return_value = volume_groups
+
+    with pytest.raises(ValidationError, match=f"'vg0' already exists on {disks}:") as exc_info:
+        make_install(install_data)
+    assert _error_locations(exc_info) == [("disks",)]
+
+
+def test_vg_name_not_checked_without_lvm(live_system, make_install, install_data):
+    """
+    Test that the standard layout, which creates no volume group, doesn't look for volume groups.
+    """
+    install_data["disks"]["layout"] = "standard"
+    live_system.list_volume_groups.return_value = {"vg0": {"/dev/sdb"}}
+
+    make_install(install_data)
+    live_system.list_volume_groups.assert_not_called()
+
+
+def test_vg_name_unreadable_volume_groups(live_system, make_install, install_data):
+    """
+    Test that failing to list the volume groups stops validation with that error instead of skipping the check.
+    """
+    live_system.list_volume_groups.side_effect = VolumeGroupsUnreadable("Permission denied")
+
+    with pytest.raises(VolumeGroupsUnreadable):
         make_install(install_data)
 
 

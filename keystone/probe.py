@@ -14,6 +14,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from .exceptions import VolumeGroupsUnreadable
+
 _FIRST_PARTITION_START_RESERVED = 1 * (1024**2)  # 1 MiB - the first start partition offset
 _GPT_END_BYTES_RESERVED = 1 * (1024**2)  # 1 MiB - saved at the end of disk for GPT backup
 _LVM_PE_RESERVED = 4 * (1024**2)  # 4 MiB - 1 Physical Extend reserved for LVM metadata
@@ -157,6 +159,63 @@ def list_disks() -> list[Disk]:
         and not dev["name"].startswith(_NON_TARGET_DISK_PREFIXES)
         and dev["name"] not in iso_media
     ]
+
+
+def _disks_under(device: str) -> set[str]:
+    """
+    Trace a block device back to the disks it lives on, through partitions, LUKS mappings or RAID arrays.
+
+    Args:
+        device: Path of the block device, e.g. `/dev/sda2` or `/dev/mapper/crypt_lvm_pv`.
+
+    Returns:
+        set[str]: Paths of the disks underneath, e.g. {"/dev/sda"}; several for a RAID array.
+
+    Raises:
+        subprocess.CalledProcessError: If lsblk fails, which it doesn't for a device `pvs` has just listed.
+    """
+    result = subprocess.run(
+        ["lsblk", "--inverse", "--list", "--noheadings", "--paths", "--output", "PATH,TYPE", device],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return {path for path, kind in (line.split() for line in result.stdout.splitlines()) if kind == "disk"}
+
+
+def list_volume_groups() -> dict[str, set[str]]:
+    """
+    List the LVM volume groups of this machine and the disks their physical volumes live on.
+
+    Physical volumes that belong to no volume group are left out.
+
+    Returns:
+        dict[str, set[str]]: The disks of each volume group, e.g. {"vg0": {"/dev/sda"}}; empty when LVM isn't
+            installed.
+
+    Raises:
+        VolumeGroupsUnreadable: If `pvs` fails, e.g. when keystone doesn't run as root: skipping the check would let
+            an install destroy another disk's volume group.
+    """
+    try:
+        result = subprocess.run(
+            ["pvs", "--noheadings", "--separator", ";", "--options", "pv_name,vg_name"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except FileNotFoundError:
+        return {}
+    except subprocess.CalledProcessError as exc:
+        raise VolumeGroupsUnreadable(exc.stderr) from exc
+
+    volume_groups: dict[str, set[str]] = {}
+    for line in result.stdout.splitlines():
+        pv, vg = line.strip().split(";")
+        if vg:
+            volume_groups.setdefault(vg, set()).update(_disks_under(pv))
+
+    return volume_groups
 
 
 def disk_usable_space(device: str, is_encrypted: bool, is_lvm: bool) -> int:

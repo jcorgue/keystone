@@ -121,6 +121,20 @@ class NoDiskFound(KeystoneException):
     exit_code = 18
 
 
+class VolumeGroupsUnreadable(KeystoneException):
+    """
+    Raised when `pvs` can't list the LVM volume groups of this machine, e.g. when keystone doesn't run as root.
+
+    Carries what `pvs` printed on stderr.
+    """
+
+    exit_code = 19
+
+    def __init__(self, stderr: str) -> None:
+        self.stderr = stderr
+        super().__init__(f"Can't list the LVM volume groups of this machine (run keystone as root): {stderr.strip()}")
+
+
 class InstallationFailed(KeystoneException):
     """Raised when Ansible returns a non-successful status."""
 

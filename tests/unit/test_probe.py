@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from keystone import probe
+from keystone.exceptions import VolumeGroupsUnreadable
 from tests.fixtures import (
     GIB,
     IW_DEV_OUTPUT,
@@ -54,6 +55,30 @@ def fake_run(monkeypatch) -> Callable[..., list[dict]]:
             if kwargs.get("check") and returncode != 0:
                 raise subprocess.CalledProcessError(returncode, actual, stdout, stderr)
             return subprocess.CompletedProcess(actual, returncode, stdout, stderr)
+
+        monkeypatch.setattr("keystone.probe.subprocess.run", _run)
+        return calls
+
+    return _install
+
+
+@pytest.fixture
+def fake_commands(monkeypatch) -> Callable[[dict[str, str]], list[list[str]]]:
+    """
+    Factory that replaces `subprocess.run` in `probe` with a fake for probes that run several commands.
+
+    Each command line, joined with spaces, maps to its stdout; a command line missing from the mapping fails the test.
+    It records every command line run.
+    """
+
+    def _install(outputs: dict[str, str]) -> list[list[str]]:
+        calls = []
+
+        def _run(cmd, **kwargs):
+            calls.append(cmd)
+            assert kwargs.get("capture_output") is True and kwargs.get("text") is True, "output not captured as text"
+            assert " ".join(cmd) in outputs, f"unexpected command {cmd}"
+            return subprocess.CompletedProcess(cmd, 0, outputs[" ".join(cmd)], "")
 
         monkeypatch.setattr("keystone.probe.subprocess.run", _run)
         return calls
@@ -235,6 +260,61 @@ def test_list_disks_only_targets(fake_run):
         probe.Disk(path="/dev/vda", size=64 * GIB, model=None),
         probe.Disk(path="/dev/nvme0n1", size=512110190592, model="Samsung SSD 980"),
     ]
+
+
+# ----------------------
+# Tests - list_volume_groups
+# ----------------------
+
+_PVS = "pvs --noheadings --separator ; --options pv_name,vg_name"
+_LSBLK_INVERSE = "lsblk --inverse --list --noheadings --paths --output PATH,TYPE"
+
+
+def test_list_volume_groups(fake_commands):
+    """
+    Test that every volume group maps to the disks under its physical volumes, through partitions, LUKS mappings and
+    RAID arrays, and that physical volumes without a volume group are left out.
+    """
+    calls = fake_commands(
+        {
+            _PVS: "  /dev/sda2;vg0\n  /dev/sda3;vg0\n  /dev/mapper/crypt_lvm_pv;data\n  /dev/md0;raid\n  /dev/sdf;\n",
+            f"{_LSBLK_INVERSE} /dev/sda2": "/dev/sda2 part\n/dev/sda disk\n",
+            f"{_LSBLK_INVERSE} /dev/sda3": "/dev/sda3 part\n/dev/sda disk\n",
+            # Not necessarily in chain order: lsblk lists the disk before its partition on a real LVM-on-partition chain
+            f"{_LSBLK_INVERSE} /dev/mapper/crypt_lvm_pv": (
+                "/dev/mapper/crypt_lvm_pv crypt\n/dev/sdb disk\n/dev/sdb2 part\n"
+            ),
+            f"{_LSBLK_INVERSE} /dev/md0": (
+                "/dev/md0 raid1\n/dev/sdc1 part\n/dev/sdc disk\n/dev/sdd1 part\n/dev/sdd disk\n"
+            ),
+        }
+    )
+
+    assert probe.list_volume_groups() == {
+        "vg0": {"/dev/sda"},
+        "data": {"/dev/sdb"},
+        "raid": {"/dev/sdc", "/dev/sdd"},
+    }
+    assert ["lsblk", "--inverse", "--list", "--noheadings", "--paths", "--output", "PATH,TYPE", "/dev/sdf"] not in calls
+
+
+def test_list_volume_groups_without_lvm(fake_run):
+    """
+    Test that a machine without LVM installed has no volume groups.
+    """
+    fake_run(exc=FileNotFoundError("pvs"))
+    assert probe.list_volume_groups() == {}
+
+
+def test_list_volume_groups_pvs_fails(fake_run):
+    """
+    Test that a failing `pvs` (e.g. not run as root) raises with its stderr instead of reporting no volume groups.
+    """
+    fake_run(returncode=5, stderr="  WARNING: Running as a non-root user.\n")
+
+    with pytest.raises(VolumeGroupsUnreadable) as exc_info:
+        probe.list_volume_groups()
+    assert "non-root user" in exc_info.value.stderr
 
 
 # ----------------------

@@ -137,6 +137,7 @@ class LiveSystem:
     detect_gpus: MagicMock = field(default_factory=lambda: MagicMock(return_value=[("qemu", "")]))
     pacman_sync_dbs_present: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
     packages_not_found: MagicMock = field(default_factory=lambda: MagicMock(return_value=[]))
+    list_volume_groups: MagicMock = field(default_factory=lambda: MagicMock(return_value={}))
     is_boot_efi: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
 
     def env_var(self, name: str) -> str | None:
@@ -155,6 +156,7 @@ _PROBES_BY_MODULE = {
         "detect_gpus",
         "pacman_sync_dbs_present",
         "packages_not_found",
+        "list_volume_groups",
         "env_var",
     ),
     "keystone.plan": ("disk_usable_space", "wifi_interface", "detect_gpus", "is_boot_efi", "env_var"),
