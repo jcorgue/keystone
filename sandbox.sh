@@ -92,7 +92,7 @@ die() {
 require_commands() {
   local cmd
   for cmd in "$@"; do
-    command -v "${cmd}" >/dev/null || die "'${cmd}' is required but not installed."
+    command -v "${cmd}" >/dev/null || die "'${cmd}' is required but not installed"
   done
 }
 
@@ -110,19 +110,19 @@ resolve_boot_type() {
   case "$1" in
     cd)   echo "d" ;;
     disk) echo "c" ;;
-    *)    die "invalid --from value '$1'. valid options are 'cd' or 'disk'." ;;
+    *)    die "invalid --from value '$1': expected 'cd' or 'disk'" ;;
   esac
 }
 
 validate_disk_size() {
   # Accepts formats like 40, 500M, 60G, 2T (case-insensitive for the unit)
   [[ "$1" =~ ^[1-9][0-9]*[kKmMgGtT]?$ ]] \
-    || die "invalid disk size '$1'. format should be a number followed by an optional unit (e.g. 40G, 500M)."
+    || die "invalid disk size '$1': expected a number followed by an optional unit (e.g. 40G, 500M)"
 }
 
 set_boot_mode() {
   if [[ "${BOOT_MODE_EXPLICIT}" -eq 1 && "${BOOT_MODE}" != "$1" ]]; then
-    die "--uefi and --bios are mutually exclusive."
+    die "--uefi and --bios are mutually exclusive"
   fi
   BOOT_MODE="$1"
   BOOT_MODE_EXPLICIT=1
@@ -132,7 +132,7 @@ parse_start_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --from)
-        [[ $# -ge 2 ]] || die "--from requires a value ('cd' or 'disk')."
+        [[ $# -ge 2 ]] || die "--from requires a value ('cd' or 'disk')"
         BOOT_TYPE="$(resolve_boot_type "$2")"
         shift 2
         ;;
@@ -140,7 +140,7 @@ parse_start_args() {
       --bios)        set_boot_mode "bios"; shift ;;
       --reset-disk)  RESET_DISK=1; shift ;;
       --disk-size)
-        [[ $# -ge 2 ]] || die "--disk-size requires a value (e.g. 60G)."
+        [[ $# -ge 2 ]] || die "--disk-size requires a value (e.g. 60G)"
         validate_disk_size "$2"
         VDA_SIZE="$2"
         shift 2
@@ -149,7 +149,7 @@ parse_start_args() {
       --wait)        WAIT=1; shift ;;
       --refresh-iso) REFRESH_ISO=1; shift ;;
       --help)        usage ;;
-      *)             die "unknown option '$1'. see '$0 --help'." ;;
+      *)             die "unknown option '$1': see '$0 --help'" ;;
     esac
   done
 }
@@ -165,7 +165,7 @@ is_running() {
 
 stop_vm() {
   if ! is_running; then
-    echo "info: the virtual machine is not running."
+    echo "info: the virtual machine is not running"
     return 0
   fi
 
@@ -173,10 +173,10 @@ stop_vm() {
   pid="$(<"${PID_FILE}")"
   kill -TERM "${pid}"
   for _ in {1..20}; do
-    kill -0 "${pid}" 2>/dev/null || { echo "info: virtual machine stopped."; return 0; }
+    kill -0 "${pid}" 2>/dev/null || { echo "info: virtual machine stopped"; return 0; }
     sleep 0.5
   done
-  die "the virtual machine (pid ${pid}) didn't stop within 10s."
+  die "the virtual machine (pid ${pid}) didn't stop within 10s"
 }
 
 reset_vm() {
@@ -195,20 +195,20 @@ cached_iso() {
 
 fetch_iso() {
   local sums line name
-  sums="$(curl -fsSL "${ISO_MIRROR}/sha256sums.txt")" || die "can't download the ISO checksums from ${ISO_MIRROR}."
-  line="$(grep -E "  ${ISO_PATTERN}\$" <<<"${sums}")" || die "no dated ISO in ${ISO_MIRROR}/sha256sums.txt."
+  sums="$(curl -fsSL "${ISO_MIRROR}/sha256sums.txt")" || die "can't download the ISO checksums from ${ISO_MIRROR}"
+  line="$(grep -E "  ${ISO_PATTERN}\$" <<<"${sums}")" || die "no dated ISO in ${ISO_MIRROR}/sha256sums.txt"
   name="${line##* }"
 
   if [[ -f "${ISO_DIR}/${name}" ]]; then
-    echo "info: ${name} is the latest ISO."
+    echo "info: ${name} is the latest ISO"
     return 0
   fi
 
   echo "info: downloading ${name}..."
   mkdir -p "${ISO_DIR}"
-  curl -fL --progress-bar -o "${ISO_DIR}/${name}.part" "${ISO_MIRROR}/${name}" || die "can't download ${name}."
+  curl -fL --progress-bar -o "${ISO_DIR}/${name}.part" "${ISO_MIRROR}/${name}" || die "can't download ${name}"
   (cd "${ISO_DIR}" && sha256sum --quiet -c <<<"${line/%${name}/${name}.part}") \
-    || { rm -f "${ISO_DIR}/${name}.part"; die "${name} doesn't match its checksum."; }
+    || { rm -f "${ISO_DIR}/${name}.part"; die "${name} doesn't match its checksum"; }
   mv "${ISO_DIR}/${name}.part" "${ISO_DIR}/${name}"
 
   # Older ISOs are only taking up space now
@@ -242,7 +242,7 @@ EOF
 
   local out
   out="$(xorriso -as mkisofs -output "${SEED_ISO}" -volid CIDATA -joliet -rock \
-    "${SEED_DIR}/user-data" "${SEED_DIR}/meta-data" 2>&1)" || { echo "${out}" >&2; die "can't create the cloud-init seed."; }
+    "${SEED_DIR}/user-data" "${SEED_DIR}/meta-data" 2>&1)" || { echo "${out}" >&2; die "can't create the cloud-init seed"; }
 }
 
 # ----------------------
@@ -260,15 +260,15 @@ wait_for_ssh() {
   echo "info: waiting for SSH on 127.0.0.1:${SSH_PORT}..."
   local deadline=$((SECONDS + WAIT_TIMEOUT))
   until ssh_vm -o BatchMode=yes -o ConnectTimeout=3 true 2>/dev/null; do
-    is_running || die "the virtual machine stopped while waiting for SSH. see ${SERIAL_LOG}."
-    ((SECONDS < deadline)) || die "SSH didn't answer within ${WAIT_TIMEOUT}s. see ${SERIAL_LOG}."
+    is_running || die "the virtual machine stopped while waiting for SSH: see ${SERIAL_LOG}"
+    ((SECONDS < deadline)) || die "SSH didn't answer within ${WAIT_TIMEOUT}s: see ${SERIAL_LOG}"
     sleep 3
   done
 
   # On the ISO, cloud-init mounts the checkout after sshd is up. Exit code 2 means done with recoverable errors
   # (the ISO's root can't be resized, which is expected).
   ssh_vm -o BatchMode=yes 'command -v cloud-init >/dev/null || exit 0; cloud-init status --wait >/dev/null; [ $? -ne 1 ]' \
-    || die "cloud-init failed in the virtual machine: run '$0 ssh cloud-init status --long'."
+    || die "cloud-init failed in the virtual machine: run '$0 ssh cloud-init status --long'"
   echo "info: the virtual machine is ready: $0 ssh"
 }
 
@@ -281,7 +281,7 @@ start() {
   require_commands qemu-system-x86_64 qemu-img xorriso ssh ssh-keygen curl sha256sum
 
   [[ "${RESET_DISK}" -eq 1 ]] && reset_vm
-  is_running && die "the virtual machine is already running (pid $(<"${PID_FILE}")). stop it first: $0 stop"
+  is_running && die "the virtual machine is already running (pid $(<"${PID_FILE}")): stop it first with '$0 stop'"
 
   mkdir -p "${SANDBOX_DIR}"
   if [[ "${REFRESH_ISO}" -eq 1 || -z "$(cached_iso)" ]]; then
@@ -316,8 +316,8 @@ start() {
 
   if [[ "${BOOT_MODE}" == "uefi" ]]; then
     local code vars
-    code="$(first_existing "${UEFI_FIRMWARE_CODE_CANDIDATES[@]}")" || die "UEFI firmware not found: install ovmf/edk2-ovmf."
-    vars="$(first_existing "${UEFI_FIRMWARE_VARS_CANDIDATES[@]}")" || die "UEFI firmware not found: install ovmf/edk2-ovmf."
+    code="$(first_existing "${UEFI_FIRMWARE_CODE_CANDIDATES[@]}")" || die "UEFI firmware not found: install ovmf/edk2-ovmf"
+    vars="$(first_existing "${UEFI_FIRMWARE_VARS_CANDIDATES[@]}")" || die "UEFI firmware not found: install ovmf/edk2-ovmf"
     # The variables persist next to the disk: the installed system's boot entry lives there
     [[ -f "${UEFI_FIRMWARE_VARS}" ]] || cp "${vars}" "${UEFI_FIRMWARE_VARS}"
     # shellcheck disable=SC2054
@@ -336,7 +336,7 @@ start() {
 
   # -daemonize returns once the VM has started, so a bad option or a busy port fails here
   qemu-system-x86_64 "${qemu_args[@]}"
-  echo "info: virtual machine running (${BOOT_MODE}, pid $(<"${PID_FILE}"), SSH on 127.0.0.1:${SSH_PORT})."
+  echo "info: virtual machine running (${BOOT_MODE}, pid $(<"${PID_FILE}"), SSH on 127.0.0.1:${SSH_PORT})"
 
   [[ "${WAIT}" -eq 1 ]] && wait_for_ssh
   return 0
@@ -346,15 +346,15 @@ main() {
   case "${1:-}" in
     ssh)
       shift
-      [[ -f "${SSH_KEY}" ]] || die "no SSH key in ${SANDBOX_DIR}: start the virtual machine first."
+      [[ -f "${SSH_KEY}" ]] || die "no SSH key in ${SANDBOX_DIR}: start the virtual machine first"
       ssh_vm "$@"
       ;;
     stop)
-      [[ $# -eq 1 ]] || die "stop takes no options."
+      [[ $# -eq 1 ]] || die "stop takes no options"
       stop_vm
       ;;
     fetch-iso)
-      [[ $# -eq 1 ]] || die "fetch-iso takes no options."
+      [[ $# -eq 1 ]] || die "fetch-iso takes no options"
       require_commands curl sha256sum
       fetch_iso >&2
       cached_iso
