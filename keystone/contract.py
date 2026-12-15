@@ -595,6 +595,23 @@ class LVMConfig(_StrictModel):
     lv_home_name: LVMName = _DEFAULT_LVM_LV_HOME
     lv_var_name: LVMName = _DEFAULT_LVM_LV_VAR
 
+    @model_validator(mode="after")
+    def validate_unique_lv_names(self) -> LVMConfig:
+        """
+        Check that each logical volume has a distinct name within the volume group.
+
+        Raises:
+            ValueError: If two or more LV fields share a name.
+        """
+        fields_by_name: dict[str, list[str]] = {}
+        for field, name in self.model_dump(exclude={"vg_name"}).items():
+            fields_by_name.setdefault(name, []).append(field)
+
+        for name, fields in fields_by_name.items():
+            if len(fields) > 1:
+                raise ValueError(f"Duplicate LV name '{name}' in {', '.join(fields)}")
+        return self
+
     def get_lv_name(self, partition: str) -> str:
         """Return the configured LV name for a given partition."""
         mapping = {
