@@ -1,12 +1,12 @@
 ---
 - name: Unmount target filesystems if currently mounted
   ansible.posix.mount:
-    path: "{{ item.path }}"
+    path: '{{ item.path }}'
     state: unmounted
-  loop: "{{ keystone.mount_plan | reverse | list }}"
+  loop: '{{ keystone.mount_plan | reverse | list }}'
 
 - name: Disable the target swap partition
-  ansible.builtin.command: "swapoff {{ keystone.swap_device }}"
+  ansible.builtin.command: 'swapoff {{ keystone.swap_device }}'
   when: keystone.swap_device is defined
   register: _swapoff
   changed_when: _swapoff.rc == 0
@@ -14,7 +14,7 @@
 
 - name: Remove target volume group and all logical volumes
   community.general.lvg:
-    vg: "{{ keystone.disks.lvm_config.vg_name }}"
+    vg: '{{ keystone.disks.lvm_config.vg_name }}'
     state: absent
     force: true
 
@@ -25,7 +25,7 @@
   failed_when: false
 
 - name: Filter LUKS mappings belonging to target disk
-  ansible.builtin.command: "cryptsetup status {{ item }}"
+  ansible.builtin.command: 'cryptsetup status {{ item }}'
   register: _mapping_status
   changed_when: false
   loop: "{{ _open_mappings.stdout_lines | map('split') | map('first') | list }}"
@@ -34,33 +34,33 @@
 - name: Close LUKS mappings on the target disk
   community.crypto.luks_device:
     state: closed
-    name: "{{ item.item }}"
-  loop: "{{ _mapping_status.results }}"
+    name: '{{ item.item }}'
+  loop: '{{ _mapping_status.results }}'
   when:
     - item.skipped is not defined
-    - disk in item.stdout  # Only close containers of the target disk
+    - disk in item.stdout # Only close containers of the target disk
 
 - name: Wipe filesystem and LUKS signatures from all partitions
-  ansible.builtin.command: "wipefs --all --force {{ item.device }}"
-  loop: "{{ keystone.partition_plan }}"
+  ansible.builtin.command: 'wipefs --all --force {{ item.device }}'
+  loop: '{{ keystone.partition_plan }}'
   register: _wipefs_part
   changed_when: _wipefs_part.stdout | length > 0
   # Ignore errors in fresh install where no partitions exist yet
   failed_when: _wipefs_part.rc != 0 and 'No such file or directory' not in _wipefs_part.stderr
 
 - name: Wipe all filesystem and LUKS signatures from the disk
-  ansible.builtin.command: "wipefs --all --force {{ disk }}"
+  ansible.builtin.command: 'wipefs --all --force {{ disk }}'
   register: _wipefs
   changed_when: _wipefs.stdout | length > 0
 
 - name: Discard all blocks from the disk (if supported)
-  ansible.builtin.command: "blkdiscard {{ disk }}"
+  ansible.builtin.command: 'blkdiscard {{ disk }}'
   register: _blkdiscard
   changed_when: _blkdiscard.rc == 0
   failed_when: false
 
 - name: Remove GPT and MBR partition tables
-  ansible.builtin.command: "sgdisk --zap-all {{ disk }}"
+  ansible.builtin.command: 'sgdisk --zap-all {{ disk }}'
   register: _sgdisk
   changed_when: _sgdisk.rc == 0
 
@@ -69,7 +69,7 @@
   changed_when: false
 
 - name: Force the kernel to reread the partition table
-  ansible.builtin.command: "partprobe {{ disk }}"
+  ansible.builtin.command: 'partprobe {{ disk }}'
   changed_when: false
 
 - name: Synchronise pending udev events
