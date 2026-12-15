@@ -318,6 +318,35 @@ def test_list_volume_groups_pvs_fails(fake_run):
 
 
 # ----------------------
+# Tests - list_crypt_devices
+# ----------------------
+
+
+def test_list_crypt_devices(fake_commands):
+    """
+    Test that the LUKS containers on a disk are listed at any depth, in lsblk order, and nothing else is.
+    """
+    fake_commands(
+        {
+            "lsblk --list --noheadings --paths --output PATH,TYPE /dev/sda": (
+                "/dev/sda disk\n/dev/sda1 part\n/dev/sda2 part\n/dev/mapper/crypt_lvm_pv crypt\n"
+                "/dev/mapper/vg0-lv_root lvm\n/dev/mapper/vg0-lv_data lvm\n/dev/mapper/crypt_data crypt\n"
+            ),
+        }
+    )
+
+    assert probe.list_crypt_devices("/dev/sda") == ["/dev/mapper/crypt_lvm_pv", "/dev/mapper/crypt_data"]
+
+
+def test_list_crypt_devices_none(fake_commands):
+    """
+    Test that a disk without LUKS containers, e.g. a blank one, has none.
+    """
+    fake_commands({"lsblk --list --noheadings --paths --output PATH,TYPE /dev/sda": "/dev/sda disk\n"})
+    assert probe.list_crypt_devices("/dev/sda") == []
+
+
+# ----------------------
 # Tests - locale, timezone and keymap
 # ----------------------
 

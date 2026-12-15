@@ -20,7 +20,16 @@ from .contract import (
     SystemSpec,
     convert_size_to_bytes,
 )
-from .probe import DISK_SENTINEL, detect_gpus, disk_usable_space, env_var, is_boot_efi, wifi_interface
+from .probe import (
+    DISK_SENTINEL,
+    detect_gpus,
+    disk_usable_space,
+    env_var,
+    is_boot_efi,
+    list_crypt_devices,
+    list_volume_groups,
+    wifi_interface,
+)
 
 # Partition and filesystem related constants
 _FIRST_PARTITION_START_MIB = 1
@@ -621,6 +630,12 @@ class Plan:
         plan["partition_plan"] = self._partition_plan
         plan["mount_plan"] = self._build_mount_plan()
         plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
+        # Volume groups on the target disk, which the wipe removes whatever their name. Validation rejects any that also
+        # spans another disk, so removing them touches no other disk
+        plan["vgs_to_wipe"] = sorted(vg for vg, devices in list_volume_groups().items() if self._disk in devices)
+        # LUKS containers open on the target disk, at any depth. The wipe closes them after removing the volume groups,
+        # which may live on one of them
+        plan["crypts_to_close"] = list_crypt_devices(self._disk)
 
         # Desktop environment selection
         selected_de = self._system.desktop.environment

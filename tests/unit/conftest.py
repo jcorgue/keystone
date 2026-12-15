@@ -138,6 +138,7 @@ class LiveSystem:
     pacman_sync_dbs_present: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
     packages_not_found: MagicMock = field(default_factory=lambda: MagicMock(return_value=[]))
     list_volume_groups: MagicMock = field(default_factory=lambda: MagicMock(return_value={}))
+    list_crypt_devices: MagicMock = field(default_factory=lambda: MagicMock(return_value=[]))
     is_boot_efi: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
 
     def env_var(self, name: str) -> str | None:
@@ -159,7 +160,15 @@ _PROBES_BY_MODULE = {
         "list_volume_groups",
         "env_var",
     ),
-    "keystone.plan": ("disk_usable_space", "wifi_interface", "detect_gpus", "is_boot_efi", "env_var"),
+    "keystone.plan": (
+        "disk_usable_space",
+        "wifi_interface",
+        "detect_gpus",
+        "is_boot_efi",
+        "list_volume_groups",
+        "list_crypt_devices",
+        "env_var",
+    ),
 }
 """Probe functions each module imports, patched where they are imported (not in `probe` itself)."""
 
