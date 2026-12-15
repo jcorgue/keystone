@@ -40,7 +40,7 @@ packages:
   video_drivers:
     mode: $video_mode  # Optional - Default: none - Choose one of: auto | manual | none - Set to auto to auto-detect GPU and install its drivers
     packages:  # Required if mode = manual, ignored if mode = none or auto - List of drivers packages to install
-  install_paru: false  # Optional - Default: false - If true, builds paru (an AUR helper) during the install
+  install_paru: false  # Optional - Default: false - If true, installs paru (an AUR helper, prebuilt from paru-bin) during the install
   extra: []  # Optional - Default: empty - Extra packages to install, e.g. [neovim, htop]
 
 desktop:

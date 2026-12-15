@@ -1,10 +1,10 @@
 ---
-- name: Install paru build dependencies
+- name: Ensure paru runtime dependencies are installed
   community.general.pacman:
     name: '{{ _paru_dependencies }}'
     state: present
 
-- name: Clone paru repository
+- name: Ensure the paru-bin AUR repository is cloned
   ansible.builtin.git:
     repo: '{{ _paru_repo }}'
     dest: '{{ _paru_build_dir }}'
@@ -15,7 +15,7 @@
   become: true
   become_user: '{{ keystone.system.user.name }}'
 
-- name: Build paru package
+- name: Ensure the paru package is built
   ansible.builtin.command:
     cmd: '{{ _makepkg_cmd }}'
     chdir: '{{ _paru_build_dir }}'
@@ -29,12 +29,31 @@
     patterns: '{{ _paru_pkg_pattern }}'
   register: _paru_pkg
 
-- name: Install paru package
+- name: Ensure the paru package is installed
   community.general.pacman:
     name: '{{ _paru_pkg.files[0].path }}'
     state: present
 
-- name: Remove paru build dir
+- name: Ensure the paru build dir is removed
   ansible.builtin.file:
     path: '{{ _paru_build_dir }}'
     state: absent
+
+# The package only depends on an unversioned libalpm.so, so it installs fine against a pacman whose libalpm it wasn't
+# linked with; the binary then fails to start. That happens after a major pacman release, until paru-bin is rebuilt
+- name: Check that paru starts
+  ansible.builtin.command: paru --version
+  become: true
+  become_user: '{{ keystone.system.user.name }}'
+  register: _paru_version
+  changed_when: false
+  failed_when: false
+
+- name: Ensure paru starts
+  ansible.builtin.assert:
+    that: _paru_version.rc == 0
+    fail_msg: >-
+      paru-bin was installed but doesn't start: {{ _paru_version.stderr | trim }}.
+      It is probably linked against the libalpm of an older pacman: retry once paru-bin is updated on the AUR, or set
+      packages.install_paru to false.
+    quiet: true
