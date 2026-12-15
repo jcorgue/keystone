@@ -56,6 +56,16 @@ _NVIDIA_LEGACY_FAMILIES = frozenset({"GV", "GP", "GM", "GK", "GF", "GT"})
 """List of Nvidia chips considered legacy (Volta through Tesla)."""
 
 
+@dataclass(frozen=True)
+class Disk:
+    """A whole disk keystone could install to."""
+
+    path: str
+    size: int
+    """Size in bytes."""
+    model: str | None
+
+
 def is_archiso() -> bool:
     """
     Check whether script is running in the official Arch Linux live ISO or not.
@@ -116,16 +126,6 @@ def disk_exists(device: str) -> bool:
     data = json.loads(result.stdout)
     paths = {dev.get("path") for dev in data.get("blockdevices", [])}
     return device in paths
-
-
-@dataclass(frozen=True)
-class Disk:
-    """A whole disk keystone could install to."""
-
-    path: str
-    size: int
-    """Size in bytes."""
-    model: str | None
 
 
 def list_disks() -> list[Disk]:
