@@ -12,7 +12,7 @@
 | keystone/cli/install.py            |       68 |        0 |       22 |        0 |     100% |           |
 | keystone/cli/main.py               |       26 |        0 |        4 |        0 |     100% |           |
 | keystone/cli/validate.py           |       15 |        0 |        0 |        0 |     100% |           |
-| keystone/contract.py               |      426 |        0 |      100 |        0 |     100% |           |
+| keystone/contract.py               |      435 |        0 |      106 |        0 |     100% |           |
 | keystone/exceptions.py             |       49 |        0 |        0 |        0 |     100% |           |
 | keystone/plan.py                   |      242 |        0 |       62 |        0 |     100% |           |
 | keystone/probe.py                  |      149 |        0 |       24 |        0 |     100% |           |
@@ -20,7 +20,7 @@
 | keystone/runner.py                 |       22 |        0 |        2 |        0 |     100% |           |
 | keystone/scaffold.py               |       39 |        0 |        2 |        0 |     100% |           |
 | keystone/templates/\_\_init\_\_.py |        0 |        0 |        0 |        0 |     100% |           |
-| **TOTAL**                          | **1278** |    **0** |  **268** |    **0** | **100%** |           |
+| **TOTAL**                          | **1287** |    **0** |  **274** |    **0** | **100%** |           |
 
 
 ## Setup coverage badge
