@@ -83,6 +83,15 @@ class Firmware(StrEnum):
 def _read_until_prompt(monitor: socket.socket) -> bytes:
     """
     Read monitor output up to the next prompt.
+
+    Args:
+        monitor: Connected socket of QEMU's human monitor.
+
+    Returns:
+        bytes: Everything read, the prompt included.
+
+    Raises:
+        ConnectionError: If QEMU closes the connection before the prompt.
     """
     output = b""
     while not output.endswith(_MONITOR_PROMPT):
@@ -105,6 +114,12 @@ def free_port() -> int:
 def changed_tasks(install_output: str) -> dict[str, int]:
     """
     Return how many tasks each host changed, read from the last PLAY RECAP of `keystone install`'s output.
+
+    Args:
+        install_output: What `keystone install` printed.
+
+    Returns:
+        dict[str, int]: Changed tasks per inventory host, e.g. `{"iso": 0, "target": 0}`.
 
     Raises:
         AssertionError: If the output has no PLAY RECAP.
@@ -241,7 +256,15 @@ class Sandbox:
     ) -> subprocess.CompletedProcess[str]:
         """
         Run `sandbox.sh` with this VM's environment, and return its result.
-        If `check` will raise an error if command returned a non-zero return code.
+
+        Args:
+            *args: Command and options of `sandbox.sh`, e.g. `"start", "--from", "cd"`.
+            timeout: Seconds to wait for it.
+            stdin: Text sent to its standard input.
+            check: Fail with its output if it exits non-zero.
+
+        Raises:
+            AssertionError: If `check` is set and `sandbox.sh` exits non-zero.
         """
         env = {**self._env, "SANDBOX_SSH_USER": self.user}
         result = subprocess.run(
@@ -427,6 +450,12 @@ class Sandbox:
     def _monitor(self, command: str) -> str:
         """
         Run a QEMU monitor command and return its output.
+
+        Args:
+            command: Monitor command, e.g. `sendkey a`.
+
+        Raises:
+            OSError: If the monitor socket can't be reached, e.g. when the VM isn't running.
         """
         with socket.socket(socket.AF_UNIX) as monitor:
             monitor.settimeout(_MONITOR_TIMEOUT)
@@ -438,6 +467,9 @@ class Sandbox:
     def _screendump(self, path: Path) -> None:
         """
         Save what the VM's screen shows as a PNG.
+
+        Args:
+            path: Where QEMU writes the image, on this machine.
         """
         self._monitor(f"screendump {path} -f png")
 
@@ -446,6 +478,9 @@ class Sandbox:
         Type `text` on the VM's keyboard, e.g. a passphrase at a boot prompt.
 
         Only lowercase ASCII letters, digits and newlines: their keys are the same in the layouts the tests use.
+
+        Args:
+            text: What to type.
 
         Raises:
             ValueError: If `text` has any other character.
@@ -464,6 +499,9 @@ class Sandbox:
         Save what helps find out why a test failed: the serial log, the install output, a screenshot and, if SSH
         still answers, the journal and the failed units. Each step is best effort, so one failing doesn't hide the
         others.
+
+        Args:
+            destination: Directory to save them in, created if missing.
         """
         destination.mkdir(parents=True, exist_ok=True)
         # Copy machine logs into artifact directory (`destination`)
@@ -513,6 +551,10 @@ class KeystoneSandbox(Sandbox):
         """
         Run `keystone init --host <scenario.host>` in the live system, answering its prompts with `scenario`'s values,
         and return its result.
+
+        Args:
+            scenario: Answers to give, and the host to generate.
+            path: Where to generate the config repo in the live system.
         """
         answers = [
             scenario.user,
@@ -528,6 +570,13 @@ class KeystoneSandbox(Sandbox):
     def commit(self, message: str, repo: str = LIVE_REPO) -> str:
         """
         Commit every change in the config repo and return the new commit's SHA.
+
+        Args:
+            message: Commit message.
+            repo: Path of the config repo in the VM.
+
+        Raises:
+            AssertionError: If `git commit` fails, e.g. when there is nothing to commit.
         """
         self.run(
             f"git -C {repo} -c user.name={_GIT_DEFAULT_USERNAME} -c user.email={_GIT_DEFAULT_EMAIL} "
@@ -538,6 +587,14 @@ class KeystoneSandbox(Sandbox):
     def replace_in_file(self, path: str, old: str, new: str) -> None:
         """
         Replace the one occurrence of `old` in a file of the VM, failing if there isn't exactly one.
+
+        Args:
+            path: Path of the file in the VM.
+            old: Text to replace, found exactly once.
+            new: Text to put in its place.
+
+        Raises:
+            AssertionError: If `old` appears in the file zero or several times.
         """
         content = self.run(f"cat {shlex.quote(path)}").stdout
         count = content.count(old)
@@ -548,6 +605,9 @@ class KeystoneSandbox(Sandbox):
     def enable_ssh(self, host: str) -> None:
         """
         Let the VM's key log in to the installed system as its user, in the system file of `host`.
+
+        Args:
+            host: Host of the config repo whose `system.yml` to change.
         """
         system_file = f"{LIVE_REPO}/hosts/{host}/system.yml"
         self.replace_in_file(system_file, "  ssh:\n    enabled: false", "  ssh:\n    enabled: true")
@@ -559,6 +619,9 @@ class KeystoneSandbox(Sandbox):
 
         The passphrases `scenario` turns on (LUKS, Wi-Fi) are sent on stdin and exported by the remote shell, never put
         on a command line.
+
+        Args:
+            scenario: Host to install, and the passphrases it needs.
         """
         env = {}
         if scenario.encrypted:
@@ -598,7 +661,14 @@ class KeystoneSandbox(Sandbox):
     def prepare(self, scenario: Scenario, firmware: Firmware) -> None:
         """
         Boot the live ISO, install keystone and generate the config repo for `scenario`, with SSH enabled for the VM's
-        key and what `scenario` turns on or off: LUKS encryption, the Wi-Fi profile, paru.
+        key and what `scenario` turns on or off: LUKS encryption, the Wi-Fi profile, paru, extra disks.
+
+        Args:
+            scenario: What to configure.
+            firmware: Boot mode of the VM, which the install then targets.
+
+        Raises:
+            AssertionError: If `keystone init` fails.
         """
         self.start(source="cd", firmware=firmware, extra_disks=scenario.extra_disks)
         self.bootstrap()
@@ -625,6 +695,12 @@ class KeystoneSandbox(Sandbox):
         Nothing is typed until GRUB's menu has timed out, since letters are commands there. The prompt itself has no
         output to wait for, so the passphrase is typed again until the system is up; extra keys land in the console
         login, harmlessly.
+
+        Args:
+            passphrase: LUKS passphrase of the root container.
+
+        Raises:
+            AssertionError: If SSH doesn't answer within `_UNLOCK_TIMEOUT` seconds.
         """
         deadline = time.monotonic() + _UNLOCK_TIMEOUT
         self._wait_for_serial(_GRUB_STARTED, deadline)
@@ -657,6 +733,9 @@ class KeystoneSandbox(Sandbox):
     def mount_source(self, target: str) -> str:
         """
         Return the device mounted on `target`.
+
+        Args:
+            target: Mount point in the VM, e.g. `/home`.
         """
         return self.run(f"findmnt --noheadings --output SOURCE {target}").stdout.strip()
 
@@ -667,12 +746,19 @@ class KeystoneSandbox(Sandbox):
 
         `--list` keeps that order: in tree mode, without the NAME column to draw the tree in,
         lsblk lists the disk before the partition.
+
+        Args:
+            device: Device to start from, e.g. `/dev/mapper/vg0-lv_root`.
+            column: `lsblk` column to return.
         """
         return self.run(f"lsblk --inverse --list --bytes --noheadings --output {column} {device}").stdout.split()
 
     def device_size(self, device: str) -> int:
         """
         Return the size of `device` in bytes.
+
+        Args:
+            device: Device in the VM, e.g. `/dev/vda2`.
         """
         return int(self.device_chain(device, "SIZE")[0])
 
