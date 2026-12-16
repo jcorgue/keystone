@@ -4,6 +4,7 @@ Suite of integration tests for the errors keystone reports on the live ISO befor
 They share one live system with a generated repo, and never install.
 """
 
+import subprocess
 from collections.abc import Iterator
 
 import pytest
@@ -13,6 +14,45 @@ from tests.fixtures import LIVE_REPO
 from tests.fixtures.sandbox import EXTRA_DISK, TARGET_DISK, Firmware, KeystoneSandbox, Scenario, VmFactory
 
 pytestmark = pytest.mark.integration
+
+# ----------------------
+# Helpers
+# ----------------------
+
+
+def _remove_volume_group(vm: KeystoneSandbox, vg: str, devices: list[str]) -> None:
+    """
+    Remove a volume group and wipe its devices, so the next test of the shared VM finds them empty.
+
+    Args:
+        vm: VM the volume group is on.
+        vg: Name of the volume group.
+        devices: Its physical volumes.
+    """
+    vm.run(f"vgremove -f {vg}")
+    vm.run(f"wipefs -a {' '.join(devices)}")
+
+
+def _install_touching_no_disk(vm: KeystoneSandbox, scenario: Scenario) -> subprocess.CompletedProcess[str]:
+    """
+    Run `keystone install`, checking that it changed neither the target disk nor the extra one.
+
+    Args:
+        vm: Live VM to install from.
+        scenario: Host to install.
+
+    Returns:
+        subprocess.CompletedProcess[str]: The result of `keystone install`.
+
+    Raises:
+        AssertionError: If a partition, a filesystem or a signature appeared or went away on either disk.
+    """
+    lsblk = f"lsblk -o PATH,TYPE,FSTYPE {TARGET_DISK} {EXTRA_DISK}"
+    before = vm.run(lsblk).stdout
+    result = vm.install(scenario)
+    assert vm.run(lsblk).stdout == before
+    return result
+
 
 # ----------------------
 # Fixtures
@@ -54,9 +94,22 @@ def shared_vg(live: KeystoneSandbox, scenario: Scenario, install_file: str) -> I
     yield live
 
     # Clean up changes: vm is shared between all tests
-    live.run(f"vgremove -f {vg_name}")
-    live.run(f"wipefs -a {TARGET_DISK} {EXTRA_DISK}")
+    _remove_volume_group(live, vg_name, [TARGET_DISK, EXTRA_DISK])
     live.run(f"git -C {LIVE_REPO} reset --hard HEAD~1")
+
+
+@pytest.fixture
+def duplicated_vg(live: KeystoneSandbox) -> Iterator[KeystoneSandbox]:
+    """
+    The live ISO with a volume group on the extra disk named like the one the generated config creates: `vg0`, the
+    default `lvm_config.vg_name` of the default LVM layout.
+    """
+    vg_name = "vg0"
+    live.create_volume_group(vg_name, [EXTRA_DISK], "lv_root", "1G")
+    yield live
+
+    # Clean up changes: vm is shared between all tests
+    _remove_volume_group(live, vg_name, [EXTRA_DISK])
 
 
 @pytest.fixture
@@ -126,10 +179,18 @@ def test_install_refuses_a_vg_shared_with_another_disk(shared_vg: KeystoneSandbo
     Test that `keystone install` refuses a volume group that spans the target
     disk and another one, naming both, before touching either disk.
     """
-    lsblk_cmd = f"lsblk -o PATH,TYPE,FSTYPE {TARGET_DISK} {EXTRA_DISK}"
-    pre_install_lsblk = shared_vg.run(lsblk_cmd).stdout
-    result = shared_vg.install(scenario)
+    result = _install_touching_no_disk(shared_vg, scenario)
 
     assert result.returncode == ERROR_VALIDATION_ERROR
     assert f"spans '{TARGET_DISK}' and {EXTRA_DISK}" in result.stderr
-    assert pre_install_lsblk == shared_vg.run(lsblk_cmd).stdout
+
+
+def test_install_refuses_a_vg_name_taken_on_another_disk(duplicated_vg: KeystoneSandbox, scenario: Scenario):
+    """
+    Test that `keystone install` refuses to create a volume group whose name another disk already holds, naming that
+    disk, before touching either disk.
+    """
+    result = _install_touching_no_disk(duplicated_vg, scenario)
+
+    assert result.returncode == ERROR_VALIDATION_ERROR
+    assert f"'vg0' already exists on {EXTRA_DISK}" in result.stderr
