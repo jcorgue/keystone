@@ -79,7 +79,10 @@ Then log in as the user you created with `init`: `SANDBOX_SSH_USER=<user> ./sand
 
 **Other options** (`./sandbox.sh --help` lists them all):
 
-- `--reset-disk` starts from an empty disk, and `--disk-size` sets the size of a new one.
+- `--reset-disk` starts from empty disks, and `--disk-size` sets the size of a new main disk (`vda`).
+- `--extra-disks N` adds disks next to the main one (`vdb`, `vdc`…, up to 9), e.g. to check that an install leaves
+  the other disks of the machine alone. They stay attached on every `start` until `--reset-disk`, so the installed
+  system always finds the same disks.
 - `./sandbox.sh ssh <command>` runs a single command in the VM.
 - `SANDBOX_CORES` and `SANDBOX_MEM` size the VM (default 4 cores and 8G).
 - To run several VMs at once, give each its own `SANDBOX_DIR` and `SANDBOX_SSH_PORT`. They share the cached ISO.
