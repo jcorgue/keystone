@@ -38,7 +38,7 @@ _ISO_DIR = Path(os.environ.get("SANDBOX_ISO_DIR", REPO_ROOT / ".test_environment
 _LIVE_SOURCE = "/media/keystone"
 """Where cloud-init mounts this checkout in the live system."""
 
-_DISK_NUMBER = "1"  # `sandbox.sh` only has 1 installable drive, response always will be '1'
+_DISK_NUMBER = "1"  # keystone init lists vda first: the install always goes there, never on an extra disk
 
 _GIT_DEFAULT_USERNAME = "test"
 _GIT_DEFAULT_EMAIL = "test@localhost"
@@ -155,6 +155,8 @@ class Scenario:
     install_paru: bool = False
     """Whether `prepare` turns `packages.install_paru` on (`keystone init` leaves it off). It downloads paru from
     the AUR, so only the scenario that checks it does."""
+    extra_disks: int = 0
+    """Disks `prepare` attaches next to the target (`vdb`, `vdc`…), for checks that the install leaves them alone."""
 
 
 # ----------------------
@@ -261,12 +263,38 @@ class Sandbox:
 
         return result
 
-    def start(self, source: str, firmware: Firmware, user: str = "root", wait: bool = True) -> None:
+    def start(
+        self,
+        source: str,
+        firmware: Firmware,
+        user: str = "root",
+        extra_disks: int = 0,
+        wait: bool = True,
+    ) -> None:
         """
         Boot from the ISO (`cd`) or the installed disk (`disk`) and, with `wait`, wait until SSH answers as `user`.
+
+        Args:
+            source: `cd` or `disk`, passed to `sandbox.sh start --from`.
+            firmware: Boot mode of the VM.
+            user: User that SSH logs in as from now on: `root` on the ISO, the configured user on the installed system.
+            extra_disks: Extra disks to make sure exist (`vdb`, `vdc`…). Existing ones stay attached on every start, so
+                only the first start needs it.
+            wait: Return once SSH answers, and cloud-init is done on the ISO.
+
+        Raises:
+            AssertionError: If `sandbox.sh start` fails, e.g. SSH doesn't answer in time.
         """
         self.user = user
-        self._sandbox_sh("start", "--from", source, f"--{firmware}", *(["--wait"] if wait else []), timeout=600)
+        self._sandbox_sh(
+            "start",
+            "--from",
+            source,
+            f"--{firmware}",
+            *(["--wait"] if wait else []),
+            *(["--extra-disks", str(extra_disks)] if extra_disks > 0 else []),
+            timeout=600,
+        )
 
     def stop(self) -> None:
         """
@@ -346,6 +374,41 @@ class Sandbox:
             if time.monotonic() > deadline:
                 raise AssertionError(f"`{pattern.pattern}` didn't appear in the serial log in time")
             time.sleep(1)
+
+    # ----------------------
+    # LVM and LUKS
+    # ----------------------
+
+    def create_volume_group(self, vg: str, devices: list[str], lv: str, lv_size: str) -> None:
+        """
+        Create an LVM volume group with one logical volume, active, as the live ISO leaves the ones it finds at boot.
+
+        Args:
+            vg: Name of the volume group.
+            devices: Devices that become its physical volumes, e.g. `["/dev/vdb2"]`; several to span disks.
+            lv: Name of the logical volume, then at `/dev/<vg>/<lv>`.
+            lv_size: Size of the logical volume, as `lvcreate -L` takes it, e.g. `500M`.
+
+        Raises:
+            AssertionError: If `vgcreate` or `lvcreate` fails.
+        """
+        self.run(f"vgcreate --yes {vg} {' '.join(devices)}", sudo=True)
+        self.run(f"lvcreate --yes -n {lv} -L {lv_size} {vg}", sudo=True)
+
+    def format_and_open_luks(self, device: str, mapping: str, passphrase: str) -> None:
+        """
+        Format a device as a LUKS container and open it.
+
+        Args:
+            device: Device to format, e.g. `/dev/vdb1`. Whatever it holds is lost.
+            mapping: Name of the opened container, then at `/dev/mapper/<mapping>`.
+            passphrase: Passphrase of the container.
+
+        Raises:
+            AssertionError: If `cryptsetup` fails to format or open it.
+        """
+        self.run(f"cryptsetup luksFormat --batch-mode {device} -", stdin=passphrase, sudo=True)
+        self.run(f"cryptsetup open {device} {mapping} -", stdin=passphrase, sudo=True)
 
     # ----------------------
     # QEMU monitor
@@ -537,7 +600,7 @@ class KeystoneSandbox(Sandbox):
         Boot the live ISO, install keystone and generate the config repo for `scenario`, with SSH enabled for the VM's
         key and what `scenario` turns on or off: LUKS encryption, the Wi-Fi profile, paru.
         """
-        self.start("cd", firmware)
+        self.start(source="cd", firmware=firmware, extra_disks=scenario.extra_disks)
         self.bootstrap()
         result = self.init_repo(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
