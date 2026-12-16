@@ -20,6 +20,7 @@ MEM="${SANDBOX_MEM:-8G}"
 WAIT_TIMEOUT="${SANDBOX_WAIT_TIMEOUT:-300}"  # Seconds `start --wait` waits for SSH
 
 VDA="${SANDBOX_DIR}/arch.qcow2"
+EXTRA_DISK_PREFIX="${SANDBOX_DIR}/extra"  # extra1.qcow2, extra2.qcow2… attached as vdb, vdc…
 PID_FILE="${SANDBOX_DIR}/qemu.pid"
 SERIAL_LOG="${SANDBOX_DIR}/serial.log"
 # QEMU's human monitor: integration tests take screenshots and type the LUKS passphrase through it
@@ -46,6 +47,8 @@ SPICE_PORT=5900
 BOOT_TYPE="c"  # qemu -boot order value: 'c' = disk, 'd' = first CD (the ISO)
 DEFAULT_VDA_SIZE="64G"
 VDA_SIZE="${DEFAULT_VDA_SIZE}"
+EXTRA_DISKS=0
+EXTRA_DISKS_SIZE=4G
 BOOT_MODE="bios"
 BOOT_MODE_EXPLICIT=0  # whether --uefi/--bios was passed, to catch conflicts
 RESET_DISK=0
@@ -55,7 +58,7 @@ WAIT=0
 
 usage() {
   cat <<EOF
-usage: $0 [start] [--from cd|disk] [--uefi|--bios] [--reset-disk] [--disk-size SIZE] [--display] [--wait]
+usage: $0 [start] [--from cd|disk] [--uefi|--bios] [--reset-disk] [--extra-disks N] [--disk-size SIZE] [--display] [--wait]
                   [--refresh-iso]
        $0 ssh [COMMAND...]
        $0 stop
@@ -72,8 +75,10 @@ Options of start:
   --from cd|disk         Boot from 'cd' (the ISO) or 'disk' (the qcow2 image). Default is disk.
   --uefi                 Set the boot mode to UEFI.
   --bios                 Set the boot mode to BIOS (the default).
-  --reset-disk           Stop the VM, then delete the virtual disk and the UEFI variables.
-  --disk-size SIZE       Size of a new virtual disk (e.g. 60G). Default is ${DEFAULT_VDA_SIZE}.
+  --reset-disk           Stop the VM, then delete the virtual disks and the UEFI variables.
+  --extra-disks N        Make sure N extra disks of ${EXTRA_DISKS_SIZE} exist (vdb, vdc…), from 0 to 9. Every existing one
+                         is attached on each start, with or without this option, until --reset-disk.
+  --disk-size SIZE       Size of a new main disk, vda (e.g. 60G). Default is ${DEFAULT_VDA_SIZE}.
   --display              Add a SPICE display on 127.0.0.1:${SPICE_PORT} (e.g. remote-viewer spice://127.0.0.1:${SPICE_PORT}).
   --wait                 Return once SSH answers (at most ${WAIT_TIMEOUT}s), and cloud-init is done on the ISO.
   --refresh-iso          Download the latest ISO, even if one is already cached.
@@ -139,6 +144,11 @@ parse_start_args() {
       --uefi)        set_boot_mode "uefi"; shift ;;
       --bios)        set_boot_mode "bios"; shift ;;
       --reset-disk)  RESET_DISK=1; shift ;;
+      --extra-disks)
+        [[ $# -ge 2 ]] && [[ $2 =~ ^[0-9]$ ]] || die "--extra-disks requires a number from 0 to 9 (e.g. 2)"
+        EXTRA_DISKS="$2"
+        shift 2
+        ;;
       --disk-size)
         [[ $# -ge 2 ]] || die "--disk-size requires a value (e.g. 60G)"
         validate_disk_size "$2"
@@ -181,7 +191,7 @@ stop_vm() {
 
 reset_vm() {
   stop_vm
-  rm -f "${VDA}" "${UEFI_FIRMWARE_VARS}"
+  rm -f "${VDA}" "${EXTRA_DISK_PREFIX}"*.qcow2 "${UEFI_FIRMWARE_VARS}"
 }
 
 # ----------------------
@@ -273,6 +283,22 @@ wait_for_ssh() {
 }
 
 # ----------------------
+# Disks handling
+# ----------------------
+
+create_disk() {
+  qemu-img create -q -f qcow2 -o compat=1.1 "$1" "$2"
+}
+
+create_extra_disks() {
+  local disk i
+  for ((i = 1; i <= $1; i++)); do
+    disk="${EXTRA_DISK_PREFIX}${i}.qcow2"
+    [[ -f ${disk} ]] || create_disk "${disk}" "${EXTRA_DISKS_SIZE}"
+  done
+}
+
+# ----------------------
 # Commands
 # ----------------------
 
@@ -290,7 +316,8 @@ start() {
   local iso
   iso="$(cached_iso)"
 
-  [[ -f "${VDA}" ]] || qemu-img create -q -f qcow2 -o compat=1.1 "${VDA}" "${VDA_SIZE}"
+  [[ -f "${VDA}" ]] || create_disk "${VDA}" "${VDA_SIZE}"
+  create_extra_disks "${EXTRA_DISKS}"
   write_seed
 
   # The ISO is the first CD so firmware boots it (-boot order=d); the seed comes second
@@ -313,6 +340,14 @@ start() {
     -daemonize
     -pidfile "${PID_FILE}"
   )
+
+  # Append the extra disks to the VM (if any)
+  local f
+  for f in "${EXTRA_DISK_PREFIX}"*.qcow2; do
+    [[ -f "${f}" ]] || continue
+    # shellcheck disable=SC2054
+    qemu_args+=(-drive file="${f}",if=virtio,format=qcow2)
+  done
 
   if [[ "${BOOT_MODE}" == "uefi" ]]; then
     local code vars
