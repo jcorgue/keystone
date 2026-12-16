@@ -38,7 +38,16 @@ _ISO_DIR = Path(os.environ.get("SANDBOX_ISO_DIR", REPO_ROOT / ".test_environment
 _LIVE_SOURCE = "/media/keystone"
 """Where cloud-init mounts this checkout in the live system."""
 
-_DISK_NUMBER = "1"  # keystone init lists vda first: the install always goes there, never on an extra disk
+TARGET_DISK = "/dev/vda"
+"""The VM's main disk, where every install goes. QEMU names virtio disks in the order of its command line, and
+`sandbox.sh` attaches this one first: `start` checks it, so a change in the order fails there, not in a test."""
+EXTRA_DISK = "/dev/vdb"
+"""The VM's first extra disk (`Scenario.extra_disks`), which an install must leave alone."""
+_TARGET_DISK_SIZE = "64G"
+_EXTRA_DISK_SIZE = "4G"
+"""Sizes `sandbox.sh` gives new disks, as `lsblk` shows them: they tell the disks apart."""
+
+_DISK_NUMBER = "1"  # keystone init lists TARGET_DISK first
 
 _GIT_DEFAULT_USERNAME = "test"
 _GIT_DEFAULT_EMAIL = "test@localhost"
@@ -306,7 +315,8 @@ class Sandbox:
             wait: Return once SSH answers, and cloud-init is done on the ISO.
 
         Raises:
-            AssertionError: If `sandbox.sh start` fails, e.g. SSH doesn't answer in time.
+            AssertionError: If `sandbox.sh start` fails, e.g. SSH doesn't answer in time, or, with `wait`, if the VM's
+                disks aren't named as the tests expect (`TARGET_DISK`, then `EXTRA_DISK`…).
         """
         self.user = user
         self._sandbox_sh(
@@ -318,6 +328,24 @@ class Sandbox:
             *(["--extra-disks", str(extra_disks)] if extra_disks > 0 else []),
             timeout=600,
         )
+        if wait:
+            self._check_disks()
+
+    def _check_disks(self) -> None:
+        """
+        Check that the VM's disks are named as the tests expect: `TARGET_DISK` first, then one per extra disk file.
+
+        Raises:
+            AssertionError: If the names or sizes differ, e.g. after QEMU or the kernel changed the order.
+        """
+        extra_disks = len(list(self.directory.glob("extra*.qcow2")))
+        expected = [f"{TARGET_DISK} {_TARGET_DISK_SIZE}"] + [
+            f"/dev/vd{chr(ord('b') + i)} {_EXTRA_DISK_SIZE}" for i in range(extra_disks)
+        ]
+        lsblk = self.run("lsblk --nodeps --noheadings --output PATH,SIZE /dev/vd?").stdout
+        disks = [" ".join(line.split()) for line in lsblk.splitlines()]
+        if disks != expected:
+            raise AssertionError(f"The VM's disks are {disks}, expected {expected}: check the order in sandbox.sh")
 
     def stop(self) -> None:
         """
