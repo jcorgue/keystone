@@ -8,6 +8,11 @@ the boot, the system config `init` asked for (hostname, user, timezone, keymapâ€
 defaults (root locked, no domain, predictable interface names, video drivers detected, no paru), `machine.yml`, the
 working copy, and that a second install changes nothing (UEFI only).
 
+The VM has a second disk, which the install must leave alone: an open LUKS container and an active volume group,
+`data`, with a file on it. The target disk holds what a previous encrypted install would leave: a volume group,
+`old`, inside an open LUKS container. The install has to remove and close them, whatever their name, before it can
+partition the disk.
+
 Each firmware gets one install, shared by every check of the module, so a failure names the check that broke
 without reinstalling for each one.
 """
@@ -19,13 +24,58 @@ import pytest
 import yaml
 
 from tests.fixtures import GIB, LIVE_REPO
-from tests.fixtures.sandbox import Firmware, KeystoneSandbox, Scenario, VmFactory, changed_tasks
+from tests.fixtures.sandbox import (
+    EXTRA_DISK,
+    TARGET_DISK,
+    Firmware,
+    KeystoneSandbox,
+    Scenario,
+    VmFactory,
+    changed_tasks,
+)
 
 pytestmark = pytest.mark.integration
+
+_LEFTOVERS_PASSPHRASE = "leftovers"
+"""Passphrase of the LUKS containers set up before the install, on both disks."""
+_MARKER = "keep me"
+"""Content of the file on the other disk's volume group, which must survive the install."""
+_LSBLK_EXTRA_DISK = f"lsblk --output NAME,TYPE,FSTYPE {EXTRA_DISK}"
+
+# ----------------------
+# Helpers
+# ----------------------
+
+
+def _set_up_disks(vm: KeystoneSandbox) -> None:
+    """
+    Set up, on the live ISO, what the install must leave alone on the extra disk and clean up on the target one.
+
+    Args:
+        vm: Live VM with an extra disk.
+    """
+    vm.run(f"sgdisk --new=1:0:+1G --new=2:0:0 {EXTRA_DISK} && udevadm settle")
+    vm.format_and_open_luks(f"{EXTRA_DISK}1", "crypt_other", _LEFTOVERS_PASSPHRASE)
+    vm.create_volume_group("data", [f"{EXTRA_DISK}2"], "lv_data", "500M")
+    vm.run(f"mkfs.ext4 -q /dev/data/lv_data && mount /dev/data/lv_data /mnt && echo '{_MARKER}' > /mnt/marker")
+    vm.run("umount /mnt")
+
+    vm.run(f"sgdisk --new=1:0:+4G {TARGET_DISK} && udevadm settle")
+    vm.format_and_open_luks(f"{TARGET_DISK}1", "crypt_old", _LEFTOVERS_PASSPHRASE)
+    vm.create_volume_group("old", ["/dev/mapper/crypt_old"], "lv_old", "500M")
+
 
 # ----------------------
 # Fixtures
 # ----------------------
+
+
+@pytest.fixture(scope="module")
+def scenario() -> Scenario:
+    """
+    The default configuration, on a VM with an extra disk.
+    """
+    return Scenario(extra_disks=1)
 
 
 @dataclass
@@ -40,6 +90,9 @@ class Installed:
     """SHA of the config repo commit that was installed."""
     second_run: str | None
     """Output of a second `keystone install` in the same ISO session (UEFI only)."""
+    extra_disk_before: str
+    extra_disk_after: str
+    """`lsblk` of the extra disk on the live ISO, before and right after the install."""
 
 
 @pytest.fixture(scope="module", params=list(Firmware), ids=str)
@@ -52,8 +105,11 @@ def installed(request, make_vm: VmFactory, scenario: Scenario) -> Iterator[Insta
         vm.prepare(scenario, firmware)
         sha = vm.commit("Enable SSH")
 
+        _set_up_disks(vm)
+        extra_disk_before = vm.run(_LSBLK_EXTRA_DISK).stdout
         result = vm.install(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
+        extra_disk_after = vm.run(_LSBLK_EXTRA_DISK).stdout
 
         # Idempotency doesn't depend on the firmware: one run is enough
         second_run = None
@@ -63,7 +119,7 @@ def installed(request, make_vm: VmFactory, scenario: Scenario) -> Iterator[Insta
             second_run = result.stdout
 
         vm.boot_from_disk(firmware, scenario)
-        yield Installed(vm, firmware, sha, second_run)
+        yield Installed(vm, firmware, sha, second_run, extra_disk_before, extra_disk_after)
 
 
 # ----------------------
@@ -247,6 +303,39 @@ def test_lvm_layout(installed: Installed):
     assert vm.mount_source("/home") == "/dev/mapper/vg0-lv_home"
     assert vm.device_size("/dev/mapper/vg0-lv_root") == 40 * GIB
     assert vm.device_chain(vm.mount_source("/boot"), "TYPE") == ["part", "disk"]
+
+
+def test_install_leaves_the_other_disk_alone(installed: Installed):
+    """
+    Test that the install neither closed the LUKS container nor deactivated or removed the volume group of the extra
+    disk: its tree is the same on the live ISO right after the install.
+    """
+    assert installed.extra_disk_after == installed.extra_disk_before
+
+
+def test_other_disk_keeps_its_data(installed: Installed):
+    """
+    Test that, on the installed system, the extra disk still holds its LUKS container and the file on its volume
+    group.
+    """
+    vm = installed.vm
+
+    assert vm.run(f"cryptsetup isLuks {EXTRA_DISK}1", sudo=True, check=False).returncode == 0
+    vm.run("vgchange --activate y data && mount --read-only /dev/data/lv_data /mnt", sudo=True)
+    try:
+        assert vm.run("cat /mnt/marker").stdout.strip() == _MARKER
+    finally:
+        vm.run("umount /mnt", sudo=True)
+
+
+def test_only_the_new_volume_groups_remain(installed: Installed):
+    """
+    Test that the target disk's previous volume group is gone, removed by the install although it had another name
+    than the configured one, and that only the installed `vg0` and the extra disk's `data` remain.
+    """
+    vgs = installed.vm.run("vgs --noheadings --options vg_name", sudo=True).stdout.split()
+
+    assert sorted(vgs) == ["data", "vg0"]
 
 
 def test_swap_is_active(installed: Installed):
