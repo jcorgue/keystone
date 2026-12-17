@@ -439,7 +439,7 @@ def test_install_invalid_config(install, install_env):
     """
     Test that a config error stops the install before the prompt and the run.
     """
-    install_env.load_host_config.side_effect = ConfigFileNotFound("gone")
+    install_env.load_host_config.side_effect = ConfigFileNotFound(Path("gone"))
     result = install(confirm=None)
 
     assert result.exit_code == 10

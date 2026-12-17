@@ -12,10 +12,14 @@ from pydantic import ValidationError
 from keystone.contract import InstallSpec, SystemSpec, load_host_config, load_spec_file
 from keystone.exceptions import (
     ConfigFileNotFound,
+    ConfigFileNotMapping,
+    EmptyConfigFile,
     HostNotFound,
     IncompatibleKeystoneVersion,
     InvalidConfig,
     InvalidYAMLConfigFile,
+    MalformedYAMLConfigFile,
+    RepoFileMissing,
     RepoNotADirectory,
     RepoWithoutManifest,
     UnreadableConfigFile,
@@ -113,16 +117,19 @@ def test_load_missing_file(tmp_path):
     """
     path = tmp_path / "missing.yml"
 
-    with pytest.raises(ConfigFileNotFound, match=f"'{path}' does not exist"):
+    with pytest.raises(ConfigFileNotFound) as exc_info:
         load_spec_file(path, InstallSpec)
+    assert exc_info.value.path == path
 
 
 def test_load_directory(tmp_path):
     """
     Test that a path that can't be read as a file raises `UnreadableConfigFile`.
     """
-    with pytest.raises(UnreadableConfigFile, match=f"Could not read '{tmp_path}': "):
+    with pytest.raises(UnreadableConfigFile) as exc_info:
         load_spec_file(tmp_path, InstallSpec)
+    assert exc_info.value.path == tmp_path
+    assert exc_info.value.reason == "Is a directory"
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
@@ -133,37 +140,58 @@ def test_load_unreadable_file(write_config):
     path = write_config("disks: {}\n")
     path.chmod(0o000)
 
-    with pytest.raises(UnreadableConfigFile, match="Permission denied"):
+    with pytest.raises(UnreadableConfigFile) as exc_info:
         load_spec_file(path, InstallSpec)
+    assert exc_info.value.reason == "Permission denied"
 
 
 @pytest.mark.parametrize(
-    "content, match",
+    "content",
     [
-        ("disks: [unclosed\n", "is not valid YAML"),
-        ("key: value\n  bad: indent\n", "is not valid YAML"),
-        ("\tdisks: {}\n", "is not valid YAML"),
-        ("", "is empty"),
-        ("\n", "is empty"),
-        ("# only a comment\n", "is empty"),
-        ("---\n", "is empty"),
-        ("- a\n- b\n", "must contain a YAML mapping, found list"),
-        ("just a string\n", "must contain a YAML mapping, found str"),
-        ("42\n", "must contain a YAML mapping, found int"),
-        ("true\n", "must contain a YAML mapping, found bool"),
+        "disks: [unclosed\n",
+        "key: value\n  bad: indent\n",
+        "\tdisks: {}\n",
         # A tag that would build a Python object: rejected by safe_load, never executed
-        ("disks: !!python/object/apply:os.system ['true']\n", "is not valid YAML"),
+        "disks: !!python/object/apply:os.system ['true']\n",
     ],
 )
-def test_load_not_a_yaml_mapping(write_config, content, match):
+def test_load_malformed_yaml(write_config, content):
     """
-    Test that a file that isn't valid YAML, is empty (or only has comments) or isn't a mapping raises
-    `InvalidYAMLConfigFile`, saying which (naming what was found instead of a mapping).
+    Test that a file that isn't valid YAML raises `MalformedYAMLConfigFile`, with the parser's error.
     """
     path = write_config(content)
 
-    with pytest.raises(InvalidYAMLConfigFile, match=match):
+    with pytest.raises(MalformedYAMLConfigFile) as exc_info:
         load_spec_file(path, InstallSpec)
+    assert exc_info.value.path == path
+    assert exc_info.value.error
+
+
+@pytest.mark.parametrize("content", ["", "\n", "# only a comment\n", "---\n"])
+def test_load_empty_file(write_config, content):
+    """
+    Test that a file that is empty, or only has comments, raises `EmptyConfigFile`.
+    """
+    path = write_config(content)
+
+    with pytest.raises(EmptyConfigFile) as exc_info:
+        load_spec_file(path, InstallSpec)
+    assert exc_info.value.path == path
+
+
+@pytest.mark.parametrize(
+    "content, found",
+    [("- a\n- b\n", "list"), ("just a string\n", "str"), ("42\n", "int"), ("true\n", "bool")],
+)
+def test_load_not_a_mapping(write_config, content, found):
+    """
+    Test that a file that is valid YAML but not a mapping raises `ConfigFileNotMapping`, with what it holds instead.
+    """
+    path = write_config(content)
+
+    with pytest.raises(ConfigFileNotMapping) as exc_info:
+        load_spec_file(path, InstallSpec)
+    assert (exc_info.value.path, exc_info.value.found) == (path, found)
 
 
 def test_load_invalid_config(live_system, write_config):
@@ -242,8 +270,11 @@ def test_load_host_config_unknown_host(repo):
     (repo / "hosts" / "alpha").mkdir()
     _touch(repo / "hosts" / "not-a-host.yml")
 
-    with pytest.raises(HostNotFound, match=r"Host 'laptop' not found in .*Available hosts: alpha, test$"):
+    with pytest.raises(HostNotFound) as exc_info:
         load_host_config(repo, "laptop")
+    assert exc_info.value.host == "laptop"
+    assert exc_info.value.hosts_dir == repo / "hosts"
+    assert exc_info.value.available == ["alpha", "test"]
 
 
 def test_load_host_config_without_hosts(repo):
@@ -252,8 +283,9 @@ def test_load_host_config_without_hosts(repo):
     """
     shutil.rmtree(repo / "hosts")
 
-    with pytest.raises(HostNotFound, match="Available hosts: none"):
+    with pytest.raises(HostNotFound) as exc_info:
         load_host_config(repo, VALID_HOST)
+    assert exc_info.value.available == []
 
 
 @pytest.mark.parametrize("host", ["..", "../hosts/test", "test/../test", ".", ""])
@@ -268,14 +300,13 @@ def test_load_host_config_rejects_paths(repo, host):
 @pytest.mark.parametrize("name", ["install.yml", "system.yml"])
 def test_load_host_config_missing_file(live_system, repo, name):
     """
-    Test that a host without one of its files raises `ConfigFileNotFound` as a repo layout error, naming the file.
+    Test that a host without one of its files raises `RepoFileMissing` as a repo layout error, naming the file.
     """
     (repo / "hosts" / VALID_HOST / name).unlink()
 
-    with pytest.raises(
-        ConfigFileNotFound, match=f"doesn't have the layout of a config repo: hosts/{VALID_HOST}/{name} is missing"
-    ):
+    with pytest.raises(RepoFileMissing) as exc_info:
         load_host_config(repo, VALID_HOST)
+    assert (exc_info.value.path, exc_info.value.file) == (repo, f"hosts/{VALID_HOST}/{name}")
 
 
 def _append(path: Path, text: str) -> None:

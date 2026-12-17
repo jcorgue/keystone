@@ -2,6 +2,7 @@
 Suite of tests for the helpers shared by the CLI commands, `handle_exceptions` above all.
 """
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -283,7 +284,7 @@ def test_handle_exceptions_success(runner):
 @pytest.mark.parametrize(
     "exc",
     [
-        ConfigFileNotFound("missing"),
+        ConfigFileNotFound(Path("missing")),
         InstallationFailed("failed"),
         MutuallyExclusiveOpts("both"),
         KeystoneException("x"),

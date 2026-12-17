@@ -10,18 +10,23 @@ from keystone import contract, exceptions
 from keystone.exceptions import (
     CommandFailed,
     ConfigFileNotFound,
+    ConfigFileNotMapping,
+    EmptyConfigFile,
     GitFailed,
     GitMissing,
+    HostNotFound,
     IncompatibleKeystoneVersion,
     InstallationFailed,
     InvalidRepo,
     InvalidYAMLConfigFile,
     KeystoneException,
+    MalformedYAMLConfigFile,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
     ProbeFailed,
     ProbeToolMissing,
     RefNotFound,
+    RepoFileMissing,
     RepoNotADirectory,
     RepoNotGitRoot,
     RepoURLWithCredentials,
@@ -36,20 +41,24 @@ from keystone.exceptions import (
 )
 
 _ALL_EXCEPTIONS = [
-    ConfigFileNotFound,
-    UnreadableConfigFile,
-    InvalidYAMLConfigFile,
     InstallationFailed,
     NotArchISOEnvironment,
     MutuallyExclusiveOpts,
-    UnsupportedSchemaVersion,
-    IncompatibleKeystoneVersion,
 ]
 
 _DATA_EXCEPTIONS = [
+    ConfigFileNotFound,
+    UnreadableConfigFile,
+    MalformedYAMLConfigFile,
+    EmptyConfigFile,
+    ConfigFileNotMapping,
+    HostNotFound,
+    UnsupportedSchemaVersion,
+    IncompatibleKeystoneVersion,
     RepoNotADirectory,
     RepoWithoutManifest,
     RepoNotGitRoot,
+    RepoFileMissing,
     RefNotFound,
     SSHRepoURL,
     UnsupportedURLScheme,
@@ -72,7 +81,10 @@ _DATA_EXCEPTIONS = [
     [
         (ConfigFileNotFound, 10),
         (UnreadableConfigFile, 11),
-        (InvalidYAMLConfigFile, 12),
+        (MalformedYAMLConfigFile, 12),
+        (EmptyConfigFile, 13),
+        (HostNotFound, 14),
+        (ConfigFileNotMapping, 15),
         (InstallationFailed, 20),
         (NotArchISOEnvironment, 21),
         (MutuallyExclusiveOpts, 22),
@@ -88,6 +100,7 @@ _DATA_EXCEPTIONS = [
         (RepoURLWithCredentials, 57),
         (GitFailed, 58),
         (GitMissing, 59),
+        (RepoFileMissing, 60),
         (ProbeFailed, 100),
         (ProbeToolMissing, 101),
         (VolumeGroupsUnreadable, 102),
@@ -151,7 +164,8 @@ def test_probe_exceptions_are_probe_failures(exception):
     "base, exceptions",
     [
         (CommandFailed, [ProbeFailed, GitFailed]),
-        (InvalidRepo, [RepoNotADirectory, RepoWithoutManifest, RepoNotGitRoot]),
+        (InvalidYAMLConfigFile, [MalformedYAMLConfigFile, EmptyConfigFile, ConfigFileNotMapping]),
+        (InvalidRepo, [RepoNotADirectory, RepoWithoutManifest, RepoNotGitRoot, RepoFileMissing]),
         (UnsupportedRepoURL, [SSHRepoURL, UnsupportedURLScheme, RepoURLWithCredentials]),
     ],
 )
@@ -162,7 +176,7 @@ def test_families(base, exceptions):
     assert all(issubclass(exception, base) for exception in exceptions)
 
 
-@pytest.mark.parametrize("base", [CommandFailed, InvalidRepo, UnsupportedRepoURL])
+@pytest.mark.parametrize("base", [CommandFailed, InvalidYAMLConfigFile, InvalidRepo, UnsupportedRepoURL])
 def test_family_bases_have_no_exit_code_of_their_own(base):
     """
     Test that the base of a family, never raised itself, keeps the default exit code instead of taking one from a
@@ -219,6 +233,70 @@ def test_invalid_repo_carries_the_path(exception):
     assert "'/srv/config'" in error.msg
 
 
+def test_config_file_errors_carry_the_path():
+    """
+    Test that every error about a config file keeps its path and names it, with what went wrong.
+    """
+    path = Path("/srv/config/hosts/laptop/install.yml")
+    errors = [
+        ConfigFileNotFound(path),
+        UnreadableConfigFile(path, "Permission denied"),
+        MalformedYAMLConfigFile(path, "found character '\\t'"),
+        EmptyConfigFile(path),
+        ConfigFileNotMapping(path, "list"),
+    ]
+
+    assert all(error.path == path and f"'{path}'" in error.msg for error in errors)
+    assert errors[1].msg.endswith("Permission denied")
+    assert errors[2].msg.endswith("found character '\\t'")
+    assert errors[4].msg.endswith("found list")
+
+
+@pytest.mark.parametrize("available, listed", [(["alpha", "test"], "alpha, test"), ([], "none")])
+def test_host_not_found_lists_the_hosts(available, listed):
+    """
+    Test that an unknown host keeps the hosts the repo has, and lists them.
+    """
+    error = HostNotFound("laptop", Path("/srv/config/hosts"), available)
+
+    assert (error.host, error.hosts_dir, error.available) == ("laptop", Path("/srv/config/hosts"), available)
+    assert error.msg.endswith(f"Available hosts: {listed}")
+
+
+@pytest.mark.parametrize("found, hint", [(4, "update keystone"), (1, "migrate the repo to a supported schema")])
+def test_unsupported_schema_version_advises(found, hint):
+    """
+    Test that an unsupported schema keeps the versions, sorted, and advises according to whether it is newer or older.
+    """
+    error = UnsupportedSchemaVersion(found, [3, 2], "0.3.0")
+
+    assert (error.found, error.supported, error.installed) == (found, [2, 3], "0.3.0")
+    assert error.msg.endswith(f"only reads schema 2, 3: {hint}")
+
+
+def test_incompatible_keystone_version_carries_both():
+    """
+    Test that an incompatible keystone keeps what the repo requires and what is installed, and names the manifest the
+    requirement is in.
+    """
+    error = IncompatibleKeystoneVersion(">=0.4", "0.3.0")
+
+    assert (error.required, error.installed) == (">=0.4", "0.3.0")
+    assert contract.MANIFEST_FILE in error.msg
+
+
+def test_repo_file_missing_names_the_layout():
+    """
+    Test that a missing file of a host keeps the repo and the file, and states the layout with the names the contract
+    reads, which this module can't import.
+    """
+    error = RepoFileMissing(Path("/srv/config"), "hosts/laptop/system.yml")
+
+    assert (error.path, error.file) == (Path("/srv/config"), "hosts/laptop/system.yml")
+    for name in (contract.MANIFEST_FILE, contract.HOSTS_DIR, contract.INSTALL_FILE, contract.SYSTEM_FILE):
+        assert name in error.msg
+
+
 def test_repo_without_manifest_names_the_manifest():
     """
     Test that a repo without a manifest names the manifest file the contract reads, which this module can't import.
@@ -272,8 +350,8 @@ def test_repr():
     """
     Test the representation used when debugging.
     """
-    error = ConfigFileNotFound("missing")
-    assert repr(error) == "[ConfigFileNotFound] ConfigFileNotFound: missing"
+    error = KeystoneException("missing")
+    assert repr(error) == "[KeystoneException] KeystoneException: missing"
 
 
 def test_base_exception_default_exit_code():

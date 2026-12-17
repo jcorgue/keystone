@@ -84,21 +84,61 @@ class CommandFailed(KeystoneException):
 
 
 class ConfigFileNotFound(KeystoneException):
-    """Raised when a config file is missing: in a config repo, a host without one of its files."""
+    """Raised when a config file doesn't exist. Carries its path."""
 
     exit_code = 10
 
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        super().__init__(f"'{path}' does not exist")
+
 
 class UnreadableConfigFile(KeystoneException):
-    """Raised when the config file provided by user cannot be readen."""
+    """Raised when a config file exists but can't be read, e.g. a permissions problem. Carries its path and why."""
 
     exit_code = 11
 
+    def __init__(self, path: Path, reason: str) -> None:
+        self.path = path
+        self.reason = reason
+        super().__init__(f"Could not read '{path}': {reason}")
+
 
 class InvalidYAMLConfigFile(KeystoneException):
-    """Raised when the config file provided does not support YAML parsing."""
+    """Base class for a config file that doesn't hold a YAML mapping. Carries its path. Never raised itself."""
+
+    def __init__(self, path: Path, msg: str) -> None:
+        self.path = path
+        super().__init__(msg)
+
+
+class MalformedYAMLConfigFile(InvalidYAMLConfigFile):
+    """Raised when a config file isn't valid YAML. Carries the parser's error."""
 
     exit_code = 12
+
+    def __init__(self, path: Path, error: str) -> None:
+        self.error = error
+        super().__init__(path, f"File '{path}' is not valid YAML: {error}")
+
+
+class EmptyConfigFile(InvalidYAMLConfigFile):
+    """Raised when a config file is empty, or holds only comments."""
+
+    exit_code = 13
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path, f"File '{path}' is empty")
+
+
+class ConfigFileNotMapping(InvalidYAMLConfigFile):
+    """Raised when a config file is valid YAML but not a mapping, e.g. a list. Carries the type it holds."""
+
+    exit_code = 15
+
+    def __init__(self, path: Path, found: str) -> None:
+        self.found = found
+        super().__init__(path, f"File '{path}' must contain a YAML mapping, found {found}")
 
 
 class InvalidConfig(KeystoneException):
@@ -119,9 +159,19 @@ class InvalidConfig(KeystoneException):
 
 
 class HostNotFound(KeystoneException):
-    """Raised when the requested host has no directory under `hosts/` in the config repo."""
+    """
+    Raised when the requested host has no directory under `hosts/` in the config repo. Carries the host, the directory
+    searched and the hosts it has.
+    """
 
     exit_code = 14
+
+    def __init__(self, host: str, hosts_dir: Path, available: list[str]) -> None:
+        self.host = host
+        self.hosts_dir = hosts_dir
+        self.available = available
+        hosts = ", ".join(available) if available else "none"
+        super().__init__(f"Host '{host}' not found in '{hosts_dir}'. Available hosts: {hosts}")
 
 
 class RepoPathNotEmpty(KeystoneException):
@@ -155,15 +205,38 @@ class MutuallyExclusiveOpts(KeystoneException):
 
 
 class UnsupportedSchemaVersion(KeystoneException):
-    """Raised when the repo manifest declares a config schema this keystone version can't read."""
+    """
+    Raised when the repo manifest declares a config schema this keystone version can't read. Carries the schema found,
+    the schemas supported and the installed version.
+    """
 
     exit_code = 40
 
+    def __init__(self, found: int, supported: list[int], installed: str) -> None:
+        self.found = found
+        self.supported = sorted(supported)
+        self.installed = installed
+        hint = "update keystone" if found > max(supported) else "migrate the repo to a supported schema"
+        super().__init__(
+            f"The repo uses config schema {found}, but keystone {installed} only reads schema "
+            f"{', '.join(str(version) for version in self.supported)}: {hint}"
+        )
+
 
 class IncompatibleKeystoneVersion(KeystoneException):
-    """Raised when the installed keystone version is outside the specifier the repo manifest requires."""
+    """
+    Raised when the installed keystone version is outside the specifier the repo manifest requires. Carries both.
+    """
 
     exit_code = 41
+
+    def __init__(self, required: str, installed: str) -> None:
+        self.required = required
+        self.installed = installed
+        super().__init__(
+            f"The repo requires keystone '{required}', but {installed} is installed: install a matching version or "
+            "update the 'keystone' requirement in keystone.yml"
+        )
 
 
 class InvalidRepo(KeystoneException):
@@ -200,6 +273,24 @@ class RepoNotGitRoot(InvalidRepo):
 
     def __init__(self, path: Path) -> None:
         super().__init__(path, f"'{path}' is not the root of a git repository, and only committed config is installed")
+
+
+class RepoFileMissing(InvalidRepo):
+    """
+    Raised when a host of the config repo lacks one of its files, so the repo doesn't have the expected layout.
+    Carries the repo and the missing file, relative to it.
+    """
+
+    exit_code = 60
+
+    def __init__(self, path: Path, file: str) -> None:
+        self.file = file
+        # The names are contract's MANIFEST_FILE, HOSTS_DIR, INSTALL_FILE and SYSTEM_FILE: a test keeps them in step
+        super().__init__(
+            path,
+            f"'{path}' doesn't have the layout of a config repo: {file} is missing. A config repo needs keystone.yml, "
+            "and hosts/<host>/install.yml and system.yml for each host",
+        )
 
 
 class UncommittedChanges(KeystoneException):
