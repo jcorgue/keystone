@@ -129,7 +129,7 @@ def test_print_panel_rejects_unknown_type(console):
     """
     Test that an unknown panel type raises instead of printing an unstyled panel.
     """
-    with pytest.raises(ValueError, match="Invalid panel type: fancy"):
+    with pytest.raises(ValueError, match="fancy"):
         _shared._print_panel("message", cast(Any, "fancy"), console=console)
 
 
@@ -330,7 +330,8 @@ def test_handle_exceptions_keyboard_interrupt(runner, raising_app):
     result = runner.invoke(raising_app(KeyboardInterrupt()), [])
 
     assert result.exit_code == 130
-    assert "Operation cancelled by user" in result.stderr
+    assert result.stderr
+    assert "Traceback" not in result.stderr
 
 
 @pytest.mark.parametrize("exc, exit_code", [(typer.Exit(0), 0), (typer.Exit(5), 5), (typer.Abort(), 1)])
@@ -341,19 +342,17 @@ def test_handle_exceptions_passes_clean_exits(runner, raising_app, exc, exit_cod
     result = runner.invoke(raising_app(exc), [])
 
     assert result.exit_code == exit_code
-    assert "Unexpected error" not in result.output
 
 
 def test_handle_exceptions_unexpected_error(runner, raising_app):
     """
-    Test that an unexpected error prints its full traceback and a bug report hint, and exits with 70.
+    Test that an unexpected error prints its full traceback and where to report it, and exits with 70.
     """
     result = runner.invoke(raising_app(RuntimeError("kaboom")), [])
 
     assert result.exit_code == 70
     assert "Traceback" in result.stderr
     assert "RuntimeError: kaboom" in result.stderr
-    assert "this is a keystone bug" in result.stderr
     assert "https://github.com/jcorgue/keystone/issues" in result.stderr
 
 

@@ -24,7 +24,7 @@ from keystone.exceptions import (
     RepoWithoutManifest,
     UnreadableConfigFile,
 )
-from tests.fixtures import VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE
+from tests.fixtures import VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE, validation_errors
 
 # ----------------------
 # Fixtures
@@ -87,8 +87,10 @@ def test_load_rejects_file_of_the_other_model(path, model):
     """
     Test that a file validated against the wrong model fails, instead of its keys being ignored.
     """
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+    with pytest.raises(ValidationError) as exc_info:
         load_spec_file(path, model, schema_only=True)
+
+    assert "extra_forbidden" in {error_type for _, error_type, _ in validation_errors(exc_info.value)}
 
 
 def test_load_runs_full_validation_by_default(live_system):
@@ -97,8 +99,10 @@ def test_load_runs_full_validation_by_default(live_system):
     """
     live_system.disk_exists.return_value = False
 
-    with pytest.raises(ValidationError, match="was not found on this machine"):
+    with pytest.raises(ValidationError) as exc_info:
         load_spec_file(VALID_INSTALL_FILE, InstallSpec)
+
+    assert [error_type for _, error_type, _ in validation_errors(exc_info.value)] == ["disk_not_found"]
 
 
 def test_load_schema_only(live_system):
@@ -340,8 +344,12 @@ def test_load_host_config_reports_both_files(live_system, repo):
     _append(host_dir / "install.yml", "bogus_install: 1\n")
     _append(host_dir / "system.yml", "bogus_system: 1\nother: 2\n")
 
-    with pytest.raises(InvalidConfig, match=r"3 validation errors in hosts/test/install\.yml, hosts/test/system\.yml"):
+    with pytest.raises(InvalidConfig) as exc_info:
         load_host_config(repo, VALID_HOST)
+
+    errors = exc_info.value.errors
+    assert list(errors) == [f"hosts/{VALID_HOST}/install.yml", f"hosts/{VALID_HOST}/system.yml"]
+    assert [error.error_count() for error in errors.values()] == [1, 2]
 
 
 def test_load_host_config_unparseable_file_stops(live_system, repo):

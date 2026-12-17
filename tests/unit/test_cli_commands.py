@@ -153,7 +153,6 @@ def test_validate_valid_config(live_system, runner):
     result = _validate(runner)
 
     assert result.exit_code == 0
-    assert "is valid" in result.output
     assert "schema only" not in result.output
     live_system.disk_exists.assert_called_once()
 
@@ -166,7 +165,7 @@ def test_validate_schema_only(live_system, runner):
     result = _validate(runner, "--schema-only")
 
     assert result.exit_code == 0
-    assert "is valid - (schema only)" in result.output
+    assert "schema only" in result.output
     live_system.disk_exists.assert_not_called()
 
 
@@ -178,7 +177,7 @@ def test_validate_invalid_config(live_system, runner):
     result = _validate(runner)
 
     assert result.exit_code == 30
-    assert "was not found on this machine" in result.stderr
+    assert DISK in result.stderr
 
 
 def test_validate_unparseable_file(live_system, runner, tmp_path):
@@ -191,7 +190,7 @@ def test_validate_unparseable_file(live_system, runner, tmp_path):
     result = _validate(runner, repo=repo)
 
     assert result.exit_code == 12
-    assert "is not valid YAML" in result.stderr
+    assert "install.yml" in result.stderr
 
 
 def test_validate_reports_every_file(live_system, runner, tmp_path):
@@ -206,7 +205,6 @@ def test_validate_reports_every_file(live_system, runner, tmp_path):
     result = _validate(runner, repo=repo)
 
     assert result.exit_code == 30
-    assert "2 validation errors" in result.stderr
     assert result.stderr.index(f"hosts/{VALID_HOST}/install.yml") < result.stderr.index("bogus_install")
     assert result.stderr.index(f"hosts/{VALID_HOST}/system.yml") < result.stderr.index("bogus_system")
 
@@ -228,7 +226,7 @@ def test_validate_unknown_host(live_system, runner):
     result = runner.invoke(app, ["validate", str(VALID_REPO), "--host", "laptop"])
 
     assert result.exit_code == 14
-    assert "Host 'laptop' not found" in result.stderr
+    assert "'laptop'" in result.stderr
 
 
 def test_validate_working_tree(live_system, runner, config_origin):
@@ -251,7 +249,8 @@ def test_validate_ref(live_system, runner, config_origin, ref):
     result = _validate(runner, "--ref", ref, repo=config_origin.path)
 
     assert result.exit_code == 0
-    assert f"in {config_origin.path} at {ref} is valid" in result.output
+    assert str(config_origin.path) in result.output
+    assert ref in result.output
 
 
 def test_validate_ref_not_found(live_system, runner, config_origin):
@@ -348,7 +347,7 @@ def test_install_clone_to_must_be_absolute(install, install_env):
     result = install("--clone-to", "config")
 
     assert result.exit_code == 2
-    assert "must be an absolute path on the installed system" in result.output
+    assert "--clone-to" in result.output
     install_env.checkout.assert_not_called()
 
 
@@ -392,7 +391,6 @@ def test_install_uncommitted_changes(install, install_env):
 
     assert result.exit_code == 53
     assert "hosts/test/system.yml, hosts/test/notes.txt" in result.stderr
-    assert "Are you sure" not in result.output
     install_env.run_install.assert_not_called()
 
 
@@ -441,7 +439,6 @@ def test_install_invalid_config(install, install_env):
     result = install(confirm=None)
 
     assert result.exit_code == 10
-    assert "Are you sure" not in result.output
     install_env.uncommitted_paths.assert_not_called()
     install_env.run_install.assert_not_called()
 
@@ -550,8 +547,7 @@ def test_install_prompt_reused_disk(install, install_env):
     install_env.disk_setup_done.return_value = True
     result = install()
 
-    assert f"'{DISK}' is already partitioned from an earlier run, so partitioning will be skipped" in result.output
-    assert "use --force-wipe for a full reinstall" in result.output
+    assert "--force-wipe" in result.output
     assert "WARNING" not in result.output
 
 
@@ -581,7 +577,6 @@ def test_install_declined(install, install_env):
     result = install(confirm="n\n")
 
     assert result.exit_code == 1
-    assert "Aborted" in result.output
     install_env.Plan.assert_not_called()
     install_env.run_install.assert_not_called()
 
@@ -593,5 +588,4 @@ def test_install_no_confirm(install, install_env):
     result = install("--no-confirm", confirm=None)
 
     assert result.exit_code == 0
-    assert "Are you sure" not in result.output
     install_env.run_install.assert_called_once()

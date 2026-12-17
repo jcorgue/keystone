@@ -113,10 +113,15 @@ def test_manifest_rejects_unknown_keys(key):
     """
     data = {"schema_version": CONFIG_SCHEMA_VERSION, "keystone": ">=0.3", key: 1}
 
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted") as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         RepoManifest.model_validate(data)
 
-    assert exc_info.value.errors()[0]["loc"] == (key,)
+    assert [(loc, error_type) for loc, error_type, _ in validation_errors(exc_info.value)] == [
+        (
+            (key,),
+            "extra_forbidden",
+        )
+    ]
 
 
 @pytest.mark.parametrize("value", ["one", 1.5, None])

@@ -131,7 +131,7 @@ def test_checkout_errors_name_source(config_origin: ConfigOrigin):
     with pytest.raises(InvalidYAMLConfigFile) as exc_info, repo.checkout(source + "/", "main") as path:
         load_host_config(path, VALID_HOST)
 
-    assert f"File '{source}@main/hosts/{VALID_HOST}/install.yml' is not valid YAML" in exc_info.value.msg
+    assert f"'{source}@main/hosts/{VALID_HOST}/install.yml'" in exc_info.value.msg
     assert str(path) not in str(exc_info.value)
 
 
