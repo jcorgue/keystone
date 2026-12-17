@@ -39,12 +39,20 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
   a function returning one doesn't type-check.
 - Semantic checks (anything that depends on the running machine, **including environment variables**) live on
   the model that owns the data, call into `probe.py`, and return early when `_is_schema_only(info)` is true.
+- Validators raise `PydanticCustomError(type, template, ctx)`, never a bare `ValueError`: a stable snake_case `type`,
+  the offending data in `ctx` (never a secret), the message a template over it.
 - Follow the config conventions in `docs/development/architecture.md` § Config contract (IEC sizes, `100%FREE`, hashes only).
 
 ## Exceptions and CLI
 
-- Domain errors subclass `KeystoneException` with their own `exit_code` and carry structured data. They never
-  exit, print or prompt. Only `cli/` decides how the process ends.
+- Domain errors subclass `KeystoneException`. They never exit, print or prompt. Only `cli/` decides how the process
+  ends.
+- An exception takes the data of what went wrong as arguments, stores it as attributes and builds its own message;
+  raisers never write the sentence.
+- Several causes of one error are subclasses of a family base, not an enum or a flag. The base is never raised and
+  has no `exit_code` of its own.
+- One exit code per raised exception, in its family's range (listed in the `exceptions.py` docstring). Add it to the
+  table in `tests/unit/test_exceptions.py`, which fails for any exception missing from it.
 - `@app.command()` must sit **above** `@handle_exceptions`. Reversed, Typer registers the undecorated function and
   the handler never runs.
 - `typer.Exit` subclasses `RuntimeError`, so `except (typer.Exit, typer.Abort): raise` must come before any broad
@@ -64,3 +72,8 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
   system state. Only the integration tests (`tests/integration/`, marker `integration`) run keystone for real, in
   QEMU VMs.
 - Every new validation rule or `plan` branch gets a test.
+- Assert on data, not wording: exit codes, exception attributes, and `(loc, type, ctx)` of validation errors (via
+  `tests.fixtures.validation_errors`). In CLI output, check the data the user needs (paths, commands, option names).
+  Keep a sentence only when its wording is the feature (the wipe warning, a secret never shown).
+- No negative asserts on prose (`"some sentence" not in output`): they pass silently once the text changes. Prove the
+  same through the exit code or a mock instead.

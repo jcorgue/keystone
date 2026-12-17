@@ -370,6 +370,15 @@ What keystone cannot provide, and the planned mitigation where one exists:
   as Rich panels and exits with the matching code. `load_host_config` validates every file of the host in one pass and
   raises `InvalidConfig` with each file's errors; the panel groups them under the file's repo-relative path. Exceptions never decide how the program ends, so a future UI
   can consume the same exceptions.
+- Exceptions are built from data: each takes what went wrong (a path, a host, a command and its stderr), keeps it as
+  attributes and builds its own message, so callers and tests read the data instead of parsing text. The causes of
+  one error are subclasses of a family base (`InvalidRepo`, `CommandFailed`, `UnsupportedRepoURL`…), caught as the
+  family. Every exception that is raised has an exit code of its own, so the code alone says what went wrong; codes
+  are grouped in ranges by family, listed in the `exceptions.py` docstring. A family base is never raised and keeps
+  the default code.
+- Contract validators raise `PydanticCustomError(type, template, ctx)`: a stable snake_case `type`
+  (`disk_not_found`), the data in `ctx` and the message as a template filled from it. The CLI shows the message; tests
+  check location, type and context. A value that may be a secret (a password hash, a key) stays out of `ctx`.
 - Unexpected exceptions are keystone bugs: print the full traceback (`console.print_exception()`, never with
   `show_locals`, since frame locals may hold secrets) and exit with 70 (`EX_SOFTWARE`).
 
