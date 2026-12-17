@@ -11,12 +11,12 @@ and `SystemSpec` (`hosts/<host>/system.yml`).
 # TODO: Validate wifi.ssid using a pattern instead of a raw str
 # TODO: Type size arguments in converting functions (i.e `convert_size_to_bytes`)
 #       so the get Size types instead of raw strings
-# TODO: Raise a warning when video_drivers.mode is not manual but video_drivers.packages is set (it is ignored)
 # TODO: Add gnome-minimal to desktop environment options (Gnome but with few packages instead all the Gnome suite)
 
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
@@ -40,10 +40,12 @@ from pydantic_core import PydanticCustomError
 
 from .__version__ import __version__
 from .exceptions import (
+    CheckSkipped,
     ConfigFileNotFound,
     ConfigFileNotMapping,
     EmptyConfigFile,
     HostNotFound,
+    IgnoredDriverPackages,
     IncompatibleKeystoneVersion,
     InvalidConfig,
     MalformedYAMLConfigFile,
@@ -51,6 +53,7 @@ from .exceptions import (
     RepoFileMissing,
     RepoNotADirectory,
     RepoWithoutManifest,
+    UnableToHibernate,
     UnreadableConfigFile,
     UnsupportedSchemaVersion,
 )
@@ -394,6 +397,18 @@ def _is_schema_only(info: ValidationInfo) -> bool:
     if info.context is None:
         return False
     return bool(info.context.get("schema_only", False))
+
+
+def _is_warn_unchecked(info: ValidationInfo) -> bool:
+    """
+    Return whether a check that can't run on this machine (a `ProbeFailed`) warns and is skipped instead of failing.
+
+    `validate` asks for it: it reports what it couldn't check and goes on. `install` doesn't: it must not touch the disk
+    without every check.
+    """
+    if info.context is None:
+        return False
+    return bool(info.context.get("warn_unchecked", False))
 
 
 def _require_env_var(name: str, feature: str) -> None:
@@ -780,8 +795,17 @@ class DiskConfig(_StrictModel):
         """
         if _is_schema_only(info):
             return self
-
-        volume_groups = list_volume_groups()
+        try:
+            volume_groups = list_volume_groups()
+        except ProbeFailed as e:
+            if _is_warn_unchecked(info):
+                warnings.warn(
+                    CheckSkipped(e),
+                    stacklevel=1,
+                )
+                return self
+            else:
+                raise
 
         # Wiping the target disk would take away part of a volume group's physical volumes, destroying the volume group
         # and the data it keeps on the other disks
@@ -807,6 +831,20 @@ class DiskConfig(_StrictModel):
                     {"vg": vg_name, "other_disks": ", ".join(sorted(other_disks))},
                 )
 
+        return self
+
+    @model_validator(mode="after")
+    def warning_unable_to_hibernate(self) -> DiskConfig:
+        """
+        Warn that the system can't hibernate with the standard layout, encryption and swap: the initramfs only unlocks
+        root's container, so it can't resume from the encrypted swap. Config only, so it runs in schema-only
+        validation too.
+        """
+        if self.layout == PartitionLayoutEnum.STANDARD and self.encryption.enabled and self.partitions.swap:
+            warnings.warn(
+                UnableToHibernate(),
+                stacklevel=1,
+            )
         return self
 
 
@@ -1027,6 +1065,19 @@ class VideoDrivers(_StrictModel):
 
         return self
 
+    @model_validator(mode="after")
+    def warning_not_manual_when_packages_selected(self) -> VideoDrivers:
+        """
+        Warn that `packages` is ignored when `mode` isn't `manual`. Config only, so it runs in schema-only validation
+        too.
+        """
+        if self.packages and self.mode != DriversModeEnum.MANUAL:
+            warnings.warn(
+                IgnoredDriverPackages(self.mode, self.packages),
+                stacklevel=1,
+            )
+        return self
+
 
 class PackagesConfig(_StrictModel):
     """
@@ -1174,7 +1225,9 @@ def check_manifest(manifest: RepoManifest) -> None:
         raise UnsupportedSchemaVersion(manifest.schema_version, list(_SUPPORTED_SCHEMA_VERSIONS), __version__)
 
 
-def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only: bool = False) -> M:
+def load_spec_file[M: BaseModel](
+    config_file: Path, model: type[M], schema_only: bool = False, warn_unchecked: bool = False
+) -> M:
     """
     Read a YAML config file and validate it against its root model.
 
@@ -1182,6 +1235,8 @@ def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only:
         config_file (Path): Path of the config file.
         model (type[M]): Root model of the file, e.g. `InstallSpec` for `install.yml`.
         schema_only (bool): Skip semantic validation.
+        warn_unchecked (bool): Warn about and skip the checks this machine can't run (e.g. listing volume groups without
+            root), instead of failing.
 
     Returns:
         M: The validated file contents.
@@ -1213,7 +1268,7 @@ def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only:
     if not isinstance(data, dict):
         raise ConfigFileNotMapping(config_file, type(data).__name__)
 
-    return model.model_validate(data, context={"schema_only": schema_only})
+    return model.model_validate(data, context={"schema_only": schema_only, "warn_unchecked": warn_unchecked})
 
 
 def _list_hosts(repo: Path) -> list[str]:
@@ -1226,7 +1281,9 @@ def _list_hosts(repo: Path) -> list[str]:
     return sorted(path.name for path in hosts_dir.iterdir() if path.is_dir())
 
 
-def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[InstallSpec, SystemSpec]:
+def load_host_config(
+    repo: Path, host: str, schema_only: bool = False, warn_unchecked: bool = False
+) -> tuple[InstallSpec, SystemSpec]:
     """
     Load and validate the config of one host from a local config repo (ADR-0002).
 
@@ -1241,6 +1298,8 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
         repo (Path): Root of the config repo.
         host (str): Name of a directory under `hosts/`.
         schema_only (bool): Skip semantic validation.
+        warn_unchecked (bool): Warn about and skip the checks this machine can't run (e.g. listing volume groups without
+            root), instead of failing.
 
     Returns:
         tuple[InstallSpec, SystemSpec]: The validated `install.yml` and `system.yml` of the host.
@@ -1266,7 +1325,7 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
     def _load[M: BaseModel](file: str, model: type[M]) -> M | None:
         """Validate one file of the repo, recording its errors instead of raising them."""
         try:
-            return load_spec_file(repo / file, model, schema_only)
+            return load_spec_file(repo / file, model, schema_only, warn_unchecked)
         except ConfigFileNotFound as e:
             # Within a repo a missing file is a layout problem, not a wrong path given by the user
             raise RepoFileMissing(repo, file) from e

@@ -31,7 +31,7 @@ def validate(
     console = ctx.obj.console
 
     with checkout(repo, ref) as path:
-        load_host_config(path, host, schema_only)
+        load_host_config(path, host, schema_only, warn_unchecked=True)
 
     mode = " - (schema only)" if schema_only else ""
     source = f"{repo} at {ref}" if ref else repo

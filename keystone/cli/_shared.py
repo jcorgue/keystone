@@ -2,9 +2,10 @@
 Functions and logic shared across the CLI module.
 """
 
+import warnings
 from collections.abc import Callable
 from functools import wraps
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TextIO
 
 import click
 import typer
@@ -19,6 +20,7 @@ from keystone.exceptions import (
     ERROR_VALIDATION_ERROR,
     InvalidConfig,
     KeystoneException,
+    KeystoneWarning,
 )
 
 REPO_DIR_NAME = "keystone-config"
@@ -88,6 +90,13 @@ def print_error(msg: str, console: Console) -> None:
     Print error in pretty format using `rich.Panel`.
     """
     _print_panel(msg, panel_type="error", console=console)
+
+
+def print_warning(msg: str, console: Console) -> None:
+    """
+    Print warning in pretty format using `rich.Panel`.
+    """
+    _print_panel(msg, panel_type="warning", console=console)
 
 
 def _format_validation_errors(err: ValidationError) -> str:
@@ -176,8 +185,31 @@ def handle_exceptions[**P](func: Callable[P, None]) -> Callable[P, None]:
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> None:
         console = _resolve_console()
 
+        original = warnings.showwarning
+
+        def _warning_handler(
+            message: Warning | str,
+            category: type[Warning],
+            filename: str,
+            lineno: int,
+            file: TextIO | None = None,
+            line: str | None = None,
+        ) -> None:
+            """
+            Show keystone warnings as warning panels, on the command's console; pass any other warning to the handler
+            that was in place.
+            """
+            if issubclass(category, KeystoneWarning):
+                print_warning(f"{category.__name__}: {message}", console)
+            else:
+                original(message, category, filename, lineno, file, line)
+
         try:
-            func(*args, **kwargs)
+            # Restored when the command ends, so the handler and the filter never outlive it
+            with warnings.catch_warnings():
+                warnings.simplefilter("always", KeystoneWarning)
+                warnings.showwarning = _warning_handler
+                func(*args, **kwargs)
 
         except InvalidConfig as e:
             print_invalid_config(e, console=console)

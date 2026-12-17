@@ -455,3 +455,52 @@ class VolumeGroupsUnreadable(ProbeFailed):
             "Can't list the LVM volume groups of this machine, so keystone can't check that the install leaves those "
             f"of other disks alone. Run keystone as root. `{shlex.join(command)}` said: {stderr.strip()}",
         )
+
+
+# ----------------------
+# Warnings
+# ----------------------
+
+
+class KeystoneWarning(UserWarning):
+    """
+    Base of every keystone warning: a valid config that may not do what the user expects, or a check that was
+    skipped. The CLI shows them as warning panels; they never stop a command.
+    """
+
+
+class UnableToHibernate(KeystoneWarning):
+    """
+    Standard layout with encryption and swap: the system can't hibernate (#97).
+    """
+
+    def __init__(self) -> None:
+        msg = (
+            "Hibernation won't work: with the standard layout, encrypted swap is a separate container "
+            "the initramfs doesn't unlock on resume. Use the LVM layout to hibernate."
+        )
+        super().__init__(msg)
+
+
+class IgnoredDriverPackages(KeystoneWarning):
+    """
+    Driver packages listed while the drivers mode isn't `manual`: they are not installed.
+    """
+
+    def __init__(self, mode: str, packages: list[str]) -> None:
+        self.mode = mode
+        self.packages = packages
+        super().__init__(
+            f"packages.video_drivers.packages ({', '.join(packages)}) won't be installed: they are only used when "
+            f"packages.video_drivers.mode is 'manual', and it is '{mode}'. Set the mode to 'manual' to install them."
+        )
+
+
+class CheckSkipped(KeystoneWarning):
+    """
+    A check this machine couldn't run (a `ProbeFailed`), skipped by `validate` instead of failing.
+    """
+
+    def __init__(self, error: ProbeFailed) -> None:
+        self.error = error
+        super().__init__(f"Not checked: {error.msg}")
