@@ -142,8 +142,16 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
   skipping the check. Outside the ISO, run `keystone validate` with `sudo` or `--schema-only`.
 
 Semantic checks never take a probe that couldn't look for "nothing there". When a command a probe runs (`lsblk`,
-`pvs`, `localectl`, `iw`, `pacman`, `lspci`) is missing or fails, validation stops with a `ProbeFailed` (exit codes
-100-109): `ProbeToolMissing` names the package to install, `VolumeGroupsUnreadable` asks for root.
+`pvs`, `localectl`, `iw`, `pacman`, `lspci`) is missing or fails, the check can't be made, and what happens depends on
+the command:
+
+- `install` stops with the `ProbeFailed` (exit codes 100-109): `ProbeToolMissing` names the package to install,
+  `VolumeGroupsUnreadable` asks for root. It must not touch a disk without every check.
+- `validate` skips that check with a `CheckSkipped` warning carrying the failure, and checks the rest of the config.
+  It runs anywhere, often outside the ISO, without root or on another distribution, where some probes can't run.
+
+`validate` asks for it with `warn_unchecked` in the validation context, next to `schema_only`; every check that runs a
+probe goes through `_skip_check`, which warns or raises, and returns right after it.
 
 ### Two-pass validation, one call
 
@@ -379,6 +387,11 @@ What keystone cannot provide, and the planned mitigation where one exists:
 - Contract validators raise `PydanticCustomError(type, template, ctx)`: a stable snake_case `type`
   (`disk_not_found`), the data in `ctx` and the message as a template filled from it. The CLI shows the message; tests
   check location, type and context. A value that may be a secret (a password hash, a key) stays out of `ctx`.
+- Warnings say that a valid config may not do what the user expects (it can't hibernate, some packages are ignored), or
+  that a check was skipped. They subclass `KeystoneWarning`, carry their data like exceptions, and come from the
+  contract and `plan.py` through `warnings.warn`, so every command shows them. `@handle_exceptions` shows them as
+  warning panels, every time they are emitted, and passes other warnings to the handler that was in place; both are
+  restored when the command ends. They never stop a command nor change its exit code.
 - Unexpected exceptions are keystone bugs: print the full traceback (`console.print_exception()`, never with
   `show_locals`, since frame locals may hold secrets) and exit with 70 (`EX_SOFTWARE`).
 
