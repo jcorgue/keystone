@@ -45,6 +45,7 @@ from .exceptions import (
     InvalidConfig,
     InvalidRepo,
     InvalidYAMLConfigFile,
+    ProbeFailed,
     UnreadableConfigFile,
     UnsupportedSchemaVersion,
 )
@@ -423,7 +424,7 @@ def _require_packages_exist(names: list[str]) -> None:
 
     try:
         missing = packages_not_found(names)
-    except RuntimeError as e:
+    except ProbeFailed as e:
         raise ValueError(f"Could not check packages with pacman: {e}") from e
 
     if missing:

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from keystone import probe
-from keystone.exceptions import VolumeGroupsUnreadable
+from keystone.exceptions import ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable
 from tests.fixtures import (
     GIB,
     IW_DEV_OUTPUT,
@@ -314,6 +314,8 @@ def test_list_volume_groups_pvs_fails(fake_run):
 
     with pytest.raises(VolumeGroupsUnreadable) as exc_info:
         probe.list_volume_groups()
+    assert exc_info.value.command[0] == "pvs"
+    assert exc_info.value.returncode == 5
     assert "non-root user" in exc_info.value.stderr
 
 
@@ -571,22 +573,26 @@ def test_packages_not_found_reports_missing(fake_run, stderr, expected):
 
 def test_packages_not_found_other_failure(fake_run):
     """
-    Test that a pacman failure without "target not found" raises, carrying pacman's message.
+    Test that a pacman failure without "target not found" raises, carrying pacman's command, exit code and message.
     """
     fake_run(stderr="error: failed to initialize alpm library\n", returncode=1)
 
-    with pytest.raises(RuntimeError, match="failed to initialize alpm library"):
+    with pytest.raises(ProbeFailed) as exc_info:
         probe.packages_not_found(["neovim"])
+    assert exc_info.value.command == ["pacman", "-Sp", "--print-format", "%n", "--", "neovim"]
+    assert exc_info.value.returncode == 1
+    assert "failed to initialize alpm library" in exc_info.value.stderr
 
 
 def test_packages_not_found_pacman_missing(fake_run):
     """
-    Test that a missing pacman binary raises a RuntimeError instead of a FileNotFoundError.
+    Test that a missing pacman binary raises with the package to install instead of a FileNotFoundError.
     """
     fake_run(exc=FileNotFoundError("pacman"))
 
-    with pytest.raises(RuntimeError, match="pacman is not installed"):
+    with pytest.raises(ProbeToolMissing) as exc_info:
         probe.packages_not_found(["neovim"])
+    assert exc_info.value.package == "pacman"
 
 
 # ----------------------
@@ -725,21 +731,43 @@ def test_is_legacy_nvidia_gpu(family, expected):
 # ----------------------
 
 
-@pytest.mark.parametrize(
-    "function, args, nothing_found",
-    [
-        (probe.disk_exists, ("/dev/vda",), False),
-        (probe.list_disks, (), []),
-        (probe.disk_usable_space, ("/dev/vda", False, False), 0),
-        (probe.keymap_exists, ("us",), False),
-        (probe.wifi_interface, (), None),
-        (probe.detect_gpus, (), []),
-    ],
-)
-@pytest.mark.parametrize("exc", [FileNotFoundError("tool"), subprocess.CalledProcessError(1, "tool")])
-def test_probe_tool_missing_or_failing(fake_run, function, args, nothing_found, exc):
+_PROBES_OF_ONE_COMMAND = [
+    (probe.disk_exists, ("/dev/vda",), "lsblk", "util-linux"),
+    (probe.list_disks, (), "lsblk", "util-linux"),
+    (probe.disk_usable_space, ("/dev/vda", False, False), "lsblk", "util-linux"),
+    (probe.list_crypt_devices, ("/dev/vda",), "lsblk", "util-linux"),
+    (probe.keymap_exists, ("us",), "localectl", "systemd"),
+    (probe.wifi_interface, (), "iw", "iw"),
+    (probe.detect_gpus, (), "lspci", "pciutils"),
+]
+"""Probes that run a single command and can't tell anything when it's missing or fails, with that command."""
+
+
+@pytest.mark.parametrize("function, args, command, package", _PROBES_OF_ONE_COMMAND)
+def test_probe_tool_missing(fake_run, function, args, command, package):
     """
-    Test that a probe whose tool is missing or fails reports that it found nothing, instead of raising.
+    Test that a probe whose command isn't installed raises with the package to install, instead of reporting that
+    it found nothing.
     """
-    fake_run(exc=exc)
-    assert function(*args) == nothing_found
+    fake_run(exc=FileNotFoundError(command))
+
+    with pytest.raises(ProbeToolMissing) as exc_info:
+        function(*args)
+    assert exc_info.value.command[0] == command
+    assert exc_info.value.package == package
+
+
+@pytest.mark.parametrize("function, args, command, package", _PROBES_OF_ONE_COMMAND)
+def test_probe_tool_failing(fake_run, function, args, command, package):
+    """
+    Test that a probe whose command fails raises with its exit code and stderr, instead of reporting that it found
+    nothing.
+    """
+    fake_run(returncode=32, stderr=f"{command}: something went wrong\n")
+
+    with pytest.raises(ProbeFailed) as exc_info:
+        function(*args)
+    assert not isinstance(exc_info.value, ProbeToolMissing)
+    assert exc_info.value.command[0] == command
+    assert exc_info.value.returncode == 32
+    assert exc_info.value.stderr == f"{command}: something went wrong\n"
