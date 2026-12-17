@@ -94,7 +94,7 @@ def _require_free_path(path: Path) -> None:
         RepoPathNotEmpty: If `path` is a file or a directory with content.
     """
     if path.exists() and (not path.is_dir() or any(path.iterdir())):
-        raise RepoPathNotEmpty(f"'{path}' already exists and is not an empty directory: choose another path")
+        raise RepoPathNotEmpty(path)
 
 
 def _ask_disk(console: Console) -> str:
@@ -106,7 +106,7 @@ def _ask_disk(console: Console) -> str:
     """
     disks: list[Disk] = list_disks()
     if not disks:
-        raise NoDiskFound("No disk found on this machine to install to")
+        raise NoDiskFound()
 
     table = Table(title="Disks on this machine")
     for column in ("#", "Disk", "Size", "Model"):

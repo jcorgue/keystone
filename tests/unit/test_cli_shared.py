@@ -285,8 +285,8 @@ def test_handle_exceptions_success(runner):
     "exc",
     [
         ConfigFileNotFound(Path("missing")),
-        InstallationFailed("failed"),
-        MutuallyExclusiveOpts("both"),
+        InstallationFailed("failed", 2),
+        MutuallyExclusiveOpts("--from", "--skip-role"),
         KeystoneException("x"),
     ],
 )

@@ -174,34 +174,52 @@ class HostNotFound(KeystoneException):
         super().__init__(f"Host '{host}' not found in '{hosts_dir}'. Available hosts: {hosts}")
 
 
-class RepoPathNotEmpty(KeystoneException):
-    """Raised when `keystone init` is given a path that exists and is not an empty directory: it never overwrites."""
-
-    exit_code = 17
-
-
 class NoDiskFound(KeystoneException):
     """Raised when `keystone init` finds no disk to install to on this machine."""
 
     exit_code = 18
 
+    def __init__(self) -> None:
+        super().__init__("No disk found on this machine to install to")
+
 
 class InstallationFailed(KeystoneException):
-    """Raised when Ansible returns a non-successful status."""
+    """Raised when the Ansible run of an install doesn't succeed. Carries ansible-runner's status and exit code."""
 
     exit_code = 20
 
+    def __init__(self, status: str, rc: int | None) -> None:
+        self.status = status
+        self.rc = rc
+        super().__init__(f"Installation {status} (rc={rc})")
+
 
 class NotArchISOEnvironment(KeystoneException):
-    """Raised when running the install script from outside an Arch ISO."""
+    """Raised when `keystone install` runs outside the official Arch Linux live ISO."""
 
     exit_code = 21
 
+    def __init__(self) -> None:
+        super().__init__("You must run the script from an official Arch Linux live ISO.")
+
 
 class MutuallyExclusiveOpts(KeystoneException):
-    """Raised when user set mutually exclusive options together."""
+    """Raised when two options that can't go together are given. Carries both."""
 
     exit_code = 22
+
+    def __init__(self, first: str, second: str) -> None:
+        self.options = (first, second)
+        super().__init__(f"{first} and {second} are mutually exclusive.")
+
+
+class CloneToRemoteRepo(KeystoneException):
+    """Raised when `--clone-to` is given for a repo URL: only a local repo gets a working copy."""
+
+    exit_code = 23
+
+    def __init__(self) -> None:
+        super().__init__("--clone-to is only for a local repo: a URL gets no working copy.")
 
 
 class UnsupportedSchemaVersion(KeystoneException):
@@ -294,9 +312,30 @@ class RepoFileMissing(InvalidRepo):
 
 
 class UncommittedChanges(KeystoneException):
-    """Raised when the config repo has changes that are not committed: only committed config is installed."""
+    """
+    Raised when the config repo has changes that are not committed: only committed config is installed. Carries the
+    repo and the paths that differ, relative to it.
+    """
 
     exit_code = 53
+
+    def __init__(self, path: Path, paths: list[str]) -> None:
+        self.path = path
+        self.paths = paths
+        super().__init__(f"Commit (or discard) these changes in '{path}' before installing: {', '.join(paths)}")
+
+
+class RepoPathNotEmpty(KeystoneException):
+    """
+    Raised when `keystone init` is given a path that exists and is not an empty directory: it never overwrites.
+    Carries the path.
+    """
+
+    exit_code = 61
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        super().__init__(f"'{path}' already exists and is not an empty directory: choose another path")
 
 
 class RefNotFound(KeystoneException):

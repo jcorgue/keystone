@@ -8,6 +8,7 @@ import pytest
 
 from keystone import contract, exceptions
 from keystone.exceptions import (
+    CloneToRemoteRepo,
     CommandFailed,
     ConfigFileNotFound,
     ConfigFileNotMapping,
@@ -22,6 +23,7 @@ from keystone.exceptions import (
     KeystoneException,
     MalformedYAMLConfigFile,
     MutuallyExclusiveOpts,
+    NoDiskFound,
     NotArchISOEnvironment,
     ProbeFailed,
     ProbeToolMissing,
@@ -29,6 +31,7 @@ from keystone.exceptions import (
     RepoFileMissing,
     RepoNotADirectory,
     RepoNotGitRoot,
+    RepoPathNotEmpty,
     RepoURLWithCredentials,
     RepoWithoutManifest,
     SSHRepoURL,
@@ -40,13 +43,14 @@ from keystone.exceptions import (
     VolumeGroupsUnreadable,
 )
 
-_ALL_EXCEPTIONS = [
+_DATA_EXCEPTIONS = [
+    NoDiskFound,
     InstallationFailed,
     NotArchISOEnvironment,
     MutuallyExclusiveOpts,
-]
-
-_DATA_EXCEPTIONS = [
+    CloneToRemoteRepo,
+    UncommittedChanges,
+    RepoPathNotEmpty,
     ConfigFileNotFound,
     UnreadableConfigFile,
     MalformedYAMLConfigFile,
@@ -85,9 +89,11 @@ _DATA_EXCEPTIONS = [
         (EmptyConfigFile, 13),
         (HostNotFound, 14),
         (ConfigFileNotMapping, 15),
+        (NoDiskFound, 18),
         (InstallationFailed, 20),
         (NotArchISOEnvironment, 21),
         (MutuallyExclusiveOpts, 22),
+        (CloneToRemoteRepo, 23),
         (UnsupportedSchemaVersion, 40),
         (IncompatibleKeystoneVersion, 41),
         (RepoNotADirectory, 50),
@@ -101,6 +107,7 @@ _DATA_EXCEPTIONS = [
         (GitFailed, 58),
         (GitMissing, 59),
         (RepoFileMissing, 60),
+        (RepoPathNotEmpty, 61),
         (ProbeFailed, 100),
         (ProbeToolMissing, 101),
         (VolumeGroupsUnreadable, 102),
@@ -117,7 +124,7 @@ def test_exit_codes_are_unique():
     """
     Test that no two exceptions share an exit code, nor collide with the generic ones.
     """
-    codes = [e.exit_code for e in _ALL_EXCEPTIONS + _DATA_EXCEPTIONS]
+    codes = [e.exit_code for e in _DATA_EXCEPTIONS]
     generic = {exceptions.ERROR_UNEXPECTED, exceptions.ERROR_VALIDATION_ERROR, exceptions.ERROR_KEYBOARD_INTERRUPTED}
 
     assert len(codes) == len(set(codes))
@@ -133,7 +140,7 @@ def test_generic_exit_codes():
     assert exceptions.ERROR_KEYBOARD_INTERRUPTED == 130
 
 
-@pytest.mark.parametrize("exception", _ALL_EXCEPTIONS + _DATA_EXCEPTIONS)
+@pytest.mark.parametrize("exception", _DATA_EXCEPTIONS)
 def test_exceptions_are_keystone_exceptions(exception):
     """
     Test that every exception can be caught as a `KeystoneException`.
@@ -141,14 +148,18 @@ def test_exceptions_are_keystone_exceptions(exception):
     assert issubclass(exception, KeystoneException)
 
 
-@pytest.mark.parametrize("exception", _ALL_EXCEPTIONS)
-def test_message_is_prefixed_with_class_name(exception):
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (KeystoneException("something went wrong"), "something went wrong"),
+        (NoDiskFound(), "No disk found on this machine to install to"),
+    ],
+)
+def test_message_is_prefixed_with_class_name(error, message):
     """
-    Test that the message names the exception, both in `msg` and in `str()`.
+    Test that the message names the exception, both in `msg` and in `str()`, whether it is given or built.
     """
-    error = exception("something went wrong")
-
-    assert error.msg == f"{exception.__name__}: something went wrong"
+    assert error.msg == f"{type(error).__name__}: {message}"
     assert str(error) == error.msg
 
 
@@ -344,6 +355,49 @@ def test_git_missing_names_the_package():
     assert (error.returncode, error.stderr, error.action) == (None, "", "clone 'c'")
     assert "clone 'c'" in error.msg
     assert "`git`" in error.msg
+
+
+def test_installation_failed_carries_the_run():
+    """
+    Test that a failed install keeps ansible-runner's status and exit code, and shows both.
+    """
+    error = InstallationFailed("timeout", 254)
+
+    assert (error.status, error.rc) == ("timeout", 254)
+    assert "timeout" in error.msg
+    assert "rc=254" in error.msg
+
+
+def test_mutually_exclusive_opts_names_both():
+    """
+    Test that the error keeps both options, and names them.
+    """
+    error = MutuallyExclusiveOpts("--from", "--skip-role")
+
+    assert error.options == ("--from", "--skip-role")
+    assert "--from" in error.msg
+    assert "--skip-role" in error.msg
+
+
+def test_uncommitted_changes_lists_the_paths():
+    """
+    Test that uncommitted changes keep the repo and the paths, and list them.
+    """
+    error = UncommittedChanges(Path("/srv/config"), ["hosts/test/system.yml", "notes.txt"])
+
+    assert (error.path, error.paths) == (Path("/srv/config"), ["hosts/test/system.yml", "notes.txt"])
+    assert "'/srv/config'" in error.msg
+    assert error.msg.endswith("hosts/test/system.yml, notes.txt")
+
+
+def test_repo_path_not_empty_names_the_path():
+    """
+    Test that the error keeps the path init was given, and names it.
+    """
+    error = RepoPathNotEmpty(Path("/srv/config"))
+
+    assert error.path == Path("/srv/config")
+    assert "'/srv/config'" in error.msg
 
 
 def test_repr():

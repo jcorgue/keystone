@@ -16,6 +16,7 @@ import typer
 
 from keystone.contract import HOSTS_DIR, MANIFEST_FILE, MachineConfig, load_host_config
 from keystone.exceptions import (
+    CloneToRemoteRepo,
     InstallationFailed,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
@@ -96,9 +97,7 @@ def _require_committed_repo(repo: Path) -> None:
     """
     uncommitted = uncommitted_paths(repo, [MANIFEST_FILE, HOSTS_DIR])
     if uncommitted:
-        raise UncommittedChanges(
-            f"Commit (or discard) these changes in '{repo}' before installing: {', '.join(uncommitted)}"
-        )
+        raise UncommittedChanges(repo, uncommitted)
 
 
 @app.command()
@@ -128,14 +127,14 @@ def install(
     """
     # Reject invalid option combinations before anything else, including the confirmation prompt
     if from_role and skip_roles:
-        raise MutuallyExclusiveOpts("--from and --skip-role are mutually exclusive.")
+        raise MutuallyExclusiveOpts("--from", "--skip-role")
 
     remote = is_remote(repo)
     if remote and clone_to is not None:
-        raise MutuallyExclusiveOpts("--clone-to is only for a local repo: a URL gets no working copy.")
+        raise CloneToRemoteRepo()
 
     if not is_archiso():
-        raise NotArchISOEnvironment("You must run the script from an official Arch Linux live ISO.")
+        raise NotArchISOEnvironment()
 
     # The specs hold everything the install needs, so a temporary clone is only needed while loading them. The
     # working copy is cloned later from the repo itself, which stays on the ISO for the whole install.
@@ -181,4 +180,4 @@ def install(
     runner = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, force_wipe=force_wipe)
 
     if runner.status != "successful":
-        raise InstallationFailed(f"Installation {runner.status} (rc={runner.rc})")
+        raise InstallationFailed(runner.status, runner.rc)

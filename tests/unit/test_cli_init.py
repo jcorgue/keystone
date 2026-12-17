@@ -236,8 +236,8 @@ def test_init_refuses_content(init_env, init, tmp_path):
 
     result = init(None)
 
-    assert result.exit_code == 17
-    assert "already exists and is not an empty directory" in result.output
+    assert result.exit_code == 61
+    assert str(path) in result.output
     assert "Main username" not in result.output
     assert [p.name for p in path.iterdir()] == ["notes.txt"]
 
@@ -248,7 +248,7 @@ def test_init_refuses_a_file(init_env, init, tmp_path):
     """
     (tmp_path / "config").write_text("mine")
 
-    assert init(None).exit_code == 17
+    assert init(None).exit_code == 61
 
 
 def test_init_into_empty_directory(init_env, init, tmp_path):
@@ -280,7 +280,6 @@ def test_init_no_disk(init_env, init, tmp_path):
     result = init()
 
     assert result.exit_code == 18
-    assert "No disk found" in result.output
     assert list(tmp_path.iterdir()) == []
 
 
