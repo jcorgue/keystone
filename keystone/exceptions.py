@@ -163,22 +163,19 @@ class IncompatibleKeystoneVersion(KeystoneException):
     exit_code = 41
 
 
-class ProbeFailed(KeystoneException):
+class CommandFailed(KeystoneException):
     """
-    Raised when a command the `probe` module runs to inspect the live system fails, so the probe can't tell what is
-    there.
+    Base class for an external command keystone runs that fails, or that isn't installed.
 
-    Probes never report "nothing found" when they couldn't look: a failed `lsblk` isn't a missing disk. Carries the
-    command, its exit code and what it printed on stderr. Subclasses cover failures that need their own advice.
+    Carries the command, its exit code and what it printed on stderr. Never raised itself: each subclass names who ran
+    the command, and has its own exit code.
     """
-
-    exit_code = 100
 
     def __init__(self, command: list[str], returncode: int | None, stderr: str, msg: str | None = None) -> None:
         """
         Args:
             command: The command line that failed, e.g. `["lsblk", "--json"]`.
-            returncode: Its exit code, or None when it never ran (see `ProbeToolMissing`).
+            returncode: Its exit code, or None when it never ran because it isn't installed.
             stderr: What it printed on stderr.
             msg: A message built by a subclass, instead of the generic one.
         """
@@ -186,6 +183,18 @@ class ProbeFailed(KeystoneException):
         self.returncode = returncode
         self.stderr = stderr
         super().__init__(msg or f"`{shlex.join(command)}` failed (exit {returncode}): {stderr.strip()}")
+
+
+class ProbeFailed(CommandFailed):
+    """
+    Raised when a command the `probe` module runs to inspect the live system fails, so the probe can't tell what is
+    there.
+
+    Probes never report "nothing found" when they couldn't look: a failed `lsblk` isn't a missing disk. Subclasses
+    cover failures that need their own advice.
+    """
+
+    exit_code = 100
 
 
 class ProbeToolMissing(ProbeFailed):

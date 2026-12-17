@@ -6,6 +6,7 @@ import pytest
 
 from keystone import exceptions
 from keystone.exceptions import (
+    CommandFailed,
     ConfigFileNotFound,
     IncompatibleKeystoneVersion,
     InstallationFailed,
@@ -107,6 +108,21 @@ def test_probe_exceptions_are_probe_failures(exception):
     Test that every probe failure can be caught as a `ProbeFailed`.
     """
     assert issubclass(exception, ProbeFailed)
+
+
+def test_probe_failed_is_a_command_failure():
+    """
+    Test that a probe failure can be caught as any failed command.
+    """
+    assert issubclass(ProbeFailed, CommandFailed)
+
+
+def test_command_failed_has_no_exit_code_of_its_own():
+    """
+    Test that the base of failed commands, never raised itself, keeps the default exit code instead of taking one
+    from a range.
+    """
+    assert CommandFailed.exit_code == KeystoneException.exit_code
 
 
 def test_probe_failed_carries_the_command():
