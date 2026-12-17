@@ -473,6 +473,10 @@ def test_require_env_var_error_never_contains_value(live_system):
     assert "SOME_VAR=<secret> keystone install" in exc_info.value.message()
 
 
+_FULL_VALIDATION = cast(ValidationInfo, SimpleNamespace(context=None))
+"""Validation info for full validation, as `install` runs it: `_require_packages_exist` only reads `context`."""
+
+
 def test_require_packages_exist_missing(live_system):
     """
     Test that unresolved names fail, listing every one of them.
@@ -480,7 +484,7 @@ def test_require_packages_exist_missing(live_system):
     live_system.packages_not_found.return_value = ["foo", "bar"]
 
     with pytest.raises(PydanticCustomError) as exc_info:
-        contract._require_packages_exist(["neovim", "foo", "bar"])
+        contract._require_packages_exist(["neovim", "foo", "bar"], _FULL_VALIDATION)
 
     assert (exc_info.value.type, exc_info.value.context) == ("packages_not_found", {"packages": "foo, bar"})
 
@@ -492,7 +496,7 @@ def test_require_packages_exist_without_sync_dbs(live_system):
     live_system.pacman_sync_dbs_present.return_value = False
 
     with pytest.raises(PydanticCustomError) as exc_info:
-        contract._require_packages_exist(["neovim"])
+        contract._require_packages_exist(["neovim"], _FULL_VALIDATION)
 
     assert exc_info.value.type == "pacman_sync_dbs_missing"
     live_system.packages_not_found.assert_not_called()
@@ -500,13 +504,12 @@ def test_require_packages_exist_without_sync_dbs(live_system):
 
 def test_require_packages_exist_pacman_error(live_system):
     """
-    Test that a pacman failure, whatever its kind, becomes a validation error carrying the failure.
+    Test that a pacman failure stops full validation as it is, like any probe failure.
     """
     failure = ProbeToolMissing(["pacman", "-Sp"], "pacman")
     live_system.packages_not_found.side_effect = failure
 
-    with pytest.raises(PydanticCustomError) as exc_info:
-        contract._require_packages_exist(["neovim"])
+    with pytest.raises(ProbeToolMissing) as exc_info:
+        contract._require_packages_exist(["neovim"], _FULL_VALIDATION)
 
-    assert (exc_info.value.type, exc_info.value.context) == ("pacman_failed", {"error": failure.msg})
-    assert exc_info.value.__cause__ is failure
+    assert exc_info.value is failure
