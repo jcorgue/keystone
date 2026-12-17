@@ -544,7 +544,7 @@ class Plan:
 
         return hooks
 
-    def _build_encrypted_root_device(self, encryption_plan: _EncryptionPlan) -> dict[str, str]:
+    def _build_encrypted_root_device(self) -> dict[str, str]:
         """
         Builds a dictionary that contains the physical root encrypted device block, e.g: /dev/vda2,
         the logical device where the root filesystem shall be mounted, e.g: /dev/mapper/crypt_root
@@ -555,7 +555,9 @@ class Plan:
 
         # Encryption plan will containing something like: {"device": "/dev/vda2", "name": "crypt_root"}
         root_enc_info = next(
-            (item for item in encryption_plan if item["name"] in (lvm_container_name, standard_container_name)),
+            item
+            for item in self._build_encryption_plan()
+            if item["name"] in (lvm_container_name, standard_container_name)
         )
 
         physical_device = root_enc_info["device"]
@@ -593,79 +595,139 @@ class Plan:
 
     def _build_plan(self) -> dict[str, Any]:
         """
-        Builds the final dictionary to pass to ansible-runner.
+        Build the variables passed to ansible-runner: the config itself, and what keystone decides from it, grouped by
+        the role or play that reads it. Keys stay flat: a role may read another group's key, e.g. `boot` reads
+        `swap_device` to resume from it.
         """
-        # Both config specs keep the top-level sections as it was a single config file
-        plan = {
+        return {
+            **self._config_vars(),
+            **self._common_vars(),
+            **self._live_iso_vars(),
+            **self._setup_disks_vars(),
+            **self._pacstrap_vars(),
+            **self._packages_vars(),
+            **self._desktop_vars(),
+            **self._boot_vars(),
+            **self._finalize_vars(),
+        }
+
+    def _config_vars(self) -> dict[str, Any]:
+        """
+        Both specs, merged: their top-level sections keep the shape of a single config file. Secrets are left out.
+        """
+        return {
             **self._install.model_dump(exclude_none=True),
             **self._system.model_dump(exclude_none=True, exclude=_SECRET_SYSTEM_FIELDS),
         }
 
-        plan["parted_unit"] = _PARTED_UNIT
-        plan["system_root"] = _SYSTEM_ROOT
-        plan["disk_sentinel_path"] = str(DISK_SENTINEL)
-        plan["is_boot_efi"] = self._is_boot_efi
-        plan["lvm_enabled"] = self._is_lvm
-        plan["machine_file"] = {"path": str(MACHINE_FILE), "content": self._machine.render()}
+    def _common_vars(self) -> dict[str, Any]:
+        """
+        Variables several plays read, including `runner`, which builds the inventory from them.
+        """
+        return {"system_root": _SYSTEM_ROOT, "is_boot_efi": self._is_boot_efi}
 
-        # Clone the local repo as the user's working copy, where `machine.yml` points (`--clone-to` or the default)
-        if self._clone_from is not None:
-            plan["working_copy"] = {
+    def _live_iso_vars(self) -> dict[str, Any]:
+        """
+        Variables of the play that prepares the live ISO: the wireless interface to connect with, if Wi-Fi is enabled.
+        """
+        if not self._system.network.wifi.enabled:
+            return {}
+        return {"wifi_iface": wifi_interface()}
+
+    def _setup_disks_vars(self) -> dict[str, Any]:
+        """
+        Variables of the `setup_disks` role: what to wipe, the partitions, their LUKS containers and LVM volumes, swap
+        and the mounts.
+        """
+        disk_vars: dict[str, Any] = {
+            "parted_unit": _PARTED_UNIT,
+            "disk_sentinel_path": str(DISK_SENTINEL),
+            "lvm_enabled": self._is_lvm,
+            "partition_plan": self._partition_plan,
+            "mount_plan": self._build_mount_plan(),
+            "swap_device": self._get_swap_device(),
+            # Volume groups on the target disk, which the wipe removes whatever their name. Validation rejects any
+            # that also spans another disk, so removing them touches no other disk
+            "vgs_to_wipe": sorted(vg for vg, devices in list_volume_groups().items() if self._disk in devices),
+            # LUKS containers open on the target disk, at any depth. The wipe closes them after removing the volume
+            # groups, which may live on one of them
+            "crypts_to_close": list_crypt_devices(self._disk),
+        }
+
+        if self._is_encrypt:
+            disk_vars["encryption_plan"] = self._build_encryption_plan()
+
+        if self._is_lvm:
+            disk_vars["lvm_pesize"] = _PESIZE_MIB
+            disk_vars["lvm_volumes_plan"] = self._build_lvm_lv_plan()
+            disk_vars["lvm_pv_device"] = self._partition_plan_map[_LVM_PARTITION_NAME]["active_device"]
+
+        return disk_vars
+
+    def _pacstrap_vars(self) -> dict[str, Any]:
+        """
+        Variables of the `pacstrap` role: the machine file, and the LUKS containers to open at boot from crypttab.
+        """
+        pacstrap_vars: dict[str, Any] = {
+            "machine_file": {"path": str(MACHINE_FILE), "content": self._machine.render()},
+        }
+
+        if self._is_encrypt:
+            # The initramfs opens the root container; the others are opened at boot from crypttab, with a keyfile
+            root_container = self._build_encrypted_root_device()["container_name"]
+            pacstrap_vars["non_root_encryption_plan"] = [
+                entry for entry in self._build_encryption_plan() if entry["name"] != root_container
+            ]
+
+        return pacstrap_vars
+
+    def _packages_vars(self) -> dict[str, Any]:
+        """
+        Variables of the `packages` role: the video driver packages.
+        """
+        return {"gpu_drivers_packages": self._build_gpu_driver_packages()}
+
+    def _desktop_vars(self) -> dict[str, Any]:
+        """
+        Variables of the `desktop` role: the packages and display manager of the desktop environment, if any.
+        """
+        selected_de = self._system.desktop.environment
+        if selected_de == DesktopEnvEnum.NONE:
+            return {}
+        return {"de_packages": _DESKTOP_ENV_PACKAGES[selected_de], "dm_service": _DESKTOP_ENV_SERVICE[selected_de]}
+
+    def _boot_vars(self) -> dict[str, Any]:
+        """
+        Variables of the `boot` role: the initramfs hooks, whether to resume from swap, and the encrypted root device.
+        """
+        # Resume from hibernation wherever the initramfs can reach swap before mounting root. Not in an encrypted
+        # standard layout: crypt_swap is unlocked from a keyfile on root through crypttab, and the busybox initramfs
+        # only unlocks root's container (https://github.com/jcorgue/keystone/issues/97)
+        enable_resume = self._get_swap_device() is not None and (self._is_lvm or not self._is_encrypt)
+        boot_vars: dict[str, Any] = {
+            "enable_resume": enable_resume,
+            "mkinitcpio_hooks": self._build_mkinitcpio_hooks(enable_resume),
+        }
+
+        if self._is_encrypt:
+            boot_vars["encryption_root_device"] = self._build_encrypted_root_device()
+
+        return boot_vars
+
+    def _finalize_vars(self) -> dict[str, Any]:
+        """
+        Variables of the play that finalizes the install: the user's working copy of a local repo, cloned where
+        `machine.yml` points (`--clone-to` or the default). None for a URL.
+        """
+        if self._clone_from is None:
+            return {}
+        return {
+            "working_copy": {
                 "source": str(self._clone_from),
                 "dest": self._machine.repo,
                 "version": self._machine.ref,
             }
-
-        # Swap-related vars
-        swap_device = self._get_swap_device()
-        plan["swap_device"] = swap_device
-        # Resume from hibernation wherever the initramfs can reach swap before mounting root. Not in an encrypted
-        # standard layout: crypt_swap is unlocked from a keyfile on root through crypttab, and the busybox initramfs
-        # only unlocks root's container (https://github.com/jcorgue/keystone/issues/97)
-        enable_resume = swap_device is not None and (self._is_lvm or not self._is_encrypt)
-        plan["enable_resume"] = enable_resume
-
-        # Dynamic calculations
-        plan["mkinitcpio_hooks"] = self._build_mkinitcpio_hooks(enable_resume)
-        plan["partition_plan"] = self._partition_plan
-        plan["mount_plan"] = self._build_mount_plan()
-        plan["gpu_drivers_packages"] = self._build_gpu_driver_packages()
-        # Volume groups on the target disk, which the wipe removes whatever their name. Validation rejects any that also
-        # spans another disk, so removing them touches no other disk
-        plan["vgs_to_wipe"] = sorted(vg for vg, devices in list_volume_groups().items() if self._disk in devices)
-        # LUKS containers open on the target disk, at any depth. The wipe closes them after removing the volume groups,
-        # which may live on one of them
-        plan["crypts_to_close"] = list_crypt_devices(self._disk)
-
-        # Desktop environment selection
-        selected_de = self._system.desktop.environment
-        if selected_de != DesktopEnvEnum.NONE:
-            plan["de_packages"] = _DESKTOP_ENV_PACKAGES[selected_de]
-            plan["dm_service"] = _DESKTOP_ENV_SERVICE[selected_de]
-
-        # Detect the Wi-Fi interface
-        if self._system.network.wifi.enabled:
-            plan["wifi_iface"] = wifi_interface()
-
-        # Crypt-specific variables
-        if self._is_encrypt:
-            encryption_plan = self._build_encryption_plan()
-            root_device = self._build_encrypted_root_device(encryption_plan)
-            plan["encryption_plan"] = encryption_plan
-            plan["encryption_root_device"] = root_device
-            # The initramfs opens the root container; the others are opened at boot from crypttab, with a keyfile
-            plan["non_root_encryption_plan"] = [
-                entry for entry in encryption_plan if entry["name"] != root_device["container_name"]
-            ]
-
-        # LVM-specific variables
-        if self._is_lvm:
-            lvm_part = self._partition_plan_map[_LVM_PARTITION_NAME]
-            plan["lvm_pesize"] = _PESIZE_MIB
-            plan["lvm_volumes_plan"] = self._build_lvm_lv_plan()
-            plan["lvm_pv_device"] = lvm_part["active_device"]
-
-        return plan
+        }
 
     def _build_secrets(self) -> dict[str, str]:
         """
