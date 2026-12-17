@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from keystone.contract import InstallSpec, SystemSpec, load_host_config, load_spec_file
 from keystone.exceptions import (
+    CheckSkipped,
     ConfigFileNotFound,
     ConfigFileNotMapping,
     EmptyConfigFile,
@@ -19,6 +20,7 @@ from keystone.exceptions import (
     InvalidConfig,
     InvalidYAMLConfigFile,
     MalformedYAMLConfigFile,
+    ProbeFailed,
     RepoFileMissing,
     RepoNotADirectory,
     RepoWithoutManifest,
@@ -91,6 +93,19 @@ def test_load_rejects_file_of_the_other_model(path, model):
         load_spec_file(path, model, schema_only=True)
 
     assert "extra_forbidden" in {error_type for _, error_type, _ in validation_errors(exc_info.value)}
+
+
+@pytest.mark.parametrize("load", [load_spec_file, load_host_config])
+def test_load_passes_warn_unchecked(live_system, repo, load):
+    """
+    Test that `warn_unchecked` reaches validation through both loaders: a probe that fails skips its check with a
+    warning instead of stopping.
+    """
+    live_system.list_volume_groups.side_effect = ProbeFailed(["pvs"], 5, "Permission denied")
+    args = (repo / "hosts" / VALID_HOST / "install.yml", InstallSpec) if load is load_spec_file else (repo, VALID_HOST)
+
+    with pytest.warns(CheckSkipped):
+        load(*args, warn_unchecked=True)
 
 
 def test_load_runs_full_validation_by_default(live_system):

@@ -240,11 +240,12 @@ def make_install(live_system) -> Callable[..., InstallSpec]:
     """
     Factory that validates raw `install.yml` data against the mocked live system.
 
-    Full validation by default; pass `schema_only=True` to skip the live-system checks.
+    Full validation by default; pass `schema_only=True` to skip the live-system checks, or `warn_unchecked=True` to
+    skip those a probe can't run with a warning, as `validate` does.
     """
 
-    def _make(data: dict[str, Any], schema_only: bool = False) -> InstallSpec:
-        return InstallSpec.model_validate(data, context={"schema_only": schema_only})
+    def _make(data: dict[str, Any], schema_only: bool = False, warn_unchecked: bool = False) -> InstallSpec:
+        return InstallSpec.model_validate(data, context={"schema_only": schema_only, "warn_unchecked": warn_unchecked})
 
     return _make
 
@@ -254,10 +255,11 @@ def make_system(live_system) -> Callable[..., SystemSpec]:
     """
     Factory that validates raw `system.yml` data against the mocked live system.
 
-    Full validation by default; pass `schema_only=True` to skip the live-system checks.
+    Full validation by default; pass `schema_only=True` to skip the live-system checks, or `warn_unchecked=True` to
+    skip those a probe can't run with a warning, as `validate` does.
     """
 
-    def _make(data: dict[str, Any], schema_only: bool = False) -> SystemSpec:
-        return SystemSpec.model_validate(data, context={"schema_only": schema_only})
+    def _make(data: dict[str, Any], schema_only: bool = False, warn_unchecked: bool = False) -> SystemSpec:
+        return SystemSpec.model_validate(data, context={"schema_only": schema_only, "warn_unchecked": warn_unchecked})
 
     return _make

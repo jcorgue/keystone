@@ -2,6 +2,7 @@
 Suite of tests for the helpers shared by the CLI commands, `handle_exceptions` above all.
 """
 
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -21,14 +22,21 @@ from keystone.cli._shared import (
     print_invalid_config,
     print_success,
     print_validation_errors,
+    print_warning,
 )
 from keystone.exceptions import (
     ConfigFileNotFound,
     InstallationFailed,
     InvalidConfig,
     KeystoneException,
+    KeystoneWarning,
     MutuallyExclusiveOpts,
 )
+
+
+class _SomeWarning(KeystoneWarning):
+    """A keystone warning for the handler tests."""
+
 
 # ----------------------
 # Fixtures
@@ -104,7 +112,9 @@ def runner() -> CliRunner:
 # ----------------------
 
 
-@pytest.mark.parametrize("print_panel, title", [(print_success, "Success"), (print_error, "Error")])
+@pytest.mark.parametrize(
+    "print_panel, title", [(print_success, "Success"), (print_error, "Error"), (print_warning, "Warning")]
+)
 def test_print_titled_panel(console, print_panel, title):
     """
     Test that the success and error panels show their title and message.
@@ -386,3 +396,58 @@ def test_handle_exceptions_keeps_function_metadata():
 
     assert documented.__name__ == "documented"
     assert documented.__doc__ == "Command help."
+
+
+# ----------------------
+# Tests - handle_exceptions: warnings
+# ----------------------
+
+
+def _warning_app(*emitted: Warning) -> typer.Typer:
+    """
+    Typer app whose only command emits the given warnings, in order, wrapped in `handle_exceptions`.
+    """
+    app = typer.Typer()
+
+    @app.command()
+    @handle_exceptions
+    def warn() -> None:
+        for warning in emitted:
+            warnings.warn(warning, stacklevel=1)
+
+    return app
+
+
+def test_handle_exceptions_shows_keystone_warnings(runner):
+    """
+    Test that a keystone warning is shown as a panel on stderr, with its class name, and doesn't stop the command.
+    """
+    result = runner.invoke(_warning_app(_SomeWarning("mind the gap")), [])
+
+    assert result.exit_code == 0
+    assert "Warning" in result.stderr
+    assert "_SomeWarning: mind the gap" in result.stderr
+
+
+def test_handle_exceptions_shows_repeated_warnings(runner):
+    """
+    Test that the same warning emitted twice is shown twice: Python's default filter would show it only once.
+    """
+    result = runner.invoke(_warning_app(_SomeWarning("again"), _SomeWarning("again")), [])
+
+    assert result.stderr.count("_SomeWarning: again") == 2
+
+
+def test_handle_exceptions_passes_other_warnings_on(runner):
+    """
+    Test that a warning keystone didn't emit goes to the handler that was in place, not to a keystone panel, and that
+    the command's handler doesn't outlive it.
+    """
+    before = warnings.showwarning
+
+    with pytest.warns(DeprecationWarning, match="old api"):
+        result = runner.invoke(_warning_app(DeprecationWarning("old api")), [])
+
+    assert result.exit_code == 0
+    assert "old api" not in result.stderr
+    assert warnings.showwarning is before

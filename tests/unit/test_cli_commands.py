@@ -18,7 +18,7 @@ from typer.testing import CliRunner
 from keystone.__version__ import __version__
 from keystone.cli.main import _version_callback, app
 from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
-from keystone.exceptions import ConfigFileNotFound, RefNotFound, RepoNotGitRoot
+from keystone.exceptions import ConfigFileNotFound, RefNotFound, RepoNotGitRoot, VolumeGroupsUnreadable
 from tests.fixtures import DISK, VALID_HOST, VALID_REPO
 
 WORKING_COPY = "/home/tester/keystone-config"
@@ -167,6 +167,19 @@ def test_validate_schema_only(live_system, runner):
     assert result.exit_code == 0
     assert "schema only" in result.output
     live_system.disk_exists.assert_not_called()
+
+
+def test_validate_skips_what_it_cant_check(live_system, runner):
+    """
+    Test that a check this machine can't run (listing volume groups without root) is skipped with a warning naming
+    it, and the config is still reported valid.
+    """
+    live_system.list_volume_groups.side_effect = VolumeGroupsUnreadable(["pvs"], 5, "Permission denied")
+    result = _validate(runner)
+
+    assert result.exit_code == 0
+    assert "CheckSkipped" in result.stderr
+    assert "`pvs`" in result.stderr
 
 
 def test_validate_invalid_config(live_system, runner):

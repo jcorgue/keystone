@@ -17,7 +17,13 @@ from keystone.contract import (
     SSHPermitRootLoginEnum,
     load_spec_file,
 )
-from keystone.exceptions import VolumeGroupsUnreadable
+from keystone.exceptions import (
+    CheckSkipped,
+    IgnoredDriverPackages,
+    ProbeFailed,
+    UnableToHibernate,
+    VolumeGroupsUnreadable,
+)
 from tests.fixtures import (
     DISK,
     GIB,
@@ -29,6 +35,7 @@ from tests.fixtures import (
     WIFI_PASSPHRASE,
     WIFI_SSID,
     validation_errors,
+    warnings_of,
 )
 
 # ----------------------
@@ -182,7 +189,12 @@ def test_config_required_keys(request, kind, path):
         ("system", ("packages",)),
         ("system", ("desktop",)),
         ("system", ("desktop", "environment")),
-        ("system", ("packages", "video_drivers", "mode")),
+        # The mode falls back to none, so the full config's driver packages are ignored, with a warning
+        pytest.param(
+            "system",
+            ("packages", "video_drivers", "mode"),
+            marks=pytest.mark.filterwarnings("ignore::keystone.exceptions.IgnoredDriverPackages"),
+        ),
         ("system", ("packages", "extra")),
         ("system", ("security", "ssh", "permit_root_login")),
         ("system", ("system", "user", "shell")),
@@ -236,16 +248,16 @@ def test_unknown_keys_rejected(request, kind, path):
 # ----------------------
 
 
-@pytest.mark.parametrize("drivers_mode", ["manual", "auto"])
+@pytest.mark.parametrize("video_drivers", [{"mode": "manual", "packages": ["mesa"]}, {"mode": "auto"}])
 def test_schema_only_skips_every_live_check(
-    broken_system, make_install, make_system, full_install, full_system, drivers_mode
+    broken_system, make_install, make_system, full_install, full_system, video_drivers
 ):
     """
     Test that schema-only validation passes on a machine where every live check fails, without secrets set, and
     never asks the machine anything: encryption, disk, locale, time region, keymap, Wi-Fi, video drivers (manual
     packages and `auto` detection) and extra packages.
     """
-    full_system["packages"]["video_drivers"] = {"mode": drivers_mode, "packages": ["mesa"]}
+    full_system["packages"]["video_drivers"] = video_drivers
 
     make_install(full_install, schema_only=True)
     make_system(full_system, schema_only=True)
@@ -976,10 +988,16 @@ def test_drivers_manual_requires_packages(make_system, system_data, schema_only,
 @pytest.mark.parametrize("mode", ["none", "auto"])
 def test_drivers_packages_ignored_outside_manual(live_system, make_system, system_data, mode):
     """
-    Test that the package list isn't checked when the mode ignores it.
+    Test that the package list isn't checked when the mode ignores it, and that a warning says it is ignored, in
+    schema-only validation too.
     """
     system_data["packages"] = {"video_drivers": {"mode": mode, "packages": ["nvidia-typo"]}}
-    make_system(system_data)
+
+    for schema_only in (False, True):
+        with pytest.warns(IgnoredDriverPackages) as record:
+            make_system(system_data, schema_only=schema_only)
+        assert [(w.mode, w.packages) for w in warnings_of(record, IgnoredDriverPackages)] == [(mode, ["nvidia-typo"])]
+
     live_system.packages_not_found.assert_not_called()
 
 
@@ -1029,12 +1047,12 @@ def test_drivers_auto_legacy_nvidia(live_system, make_system, system_data, chip)
     assert validation_errors(exc_info.value) == [(("packages", "video_drivers"), "legacy_nvidia_gpu", {"chip": chip})]
 
 
-@pytest.mark.parametrize("mode", ["none", "manual"])
-def test_drivers_detection_only_in_auto(live_system, make_system, system_data, mode):
+@pytest.mark.parametrize("video_drivers", [{"mode": "none"}, {"mode": "manual", "packages": ["mesa"]}])
+def test_drivers_detection_only_in_auto(live_system, make_system, system_data, video_drivers):
     """
     Test that GPUs are only detected in auto mode.
     """
-    system_data["packages"] = {"video_drivers": {"mode": mode, "packages": ["mesa"]}}
+    system_data["packages"] = {"video_drivers": video_drivers}
     make_system(system_data)
     live_system.detect_gpus.assert_not_called()
 
@@ -1117,3 +1135,108 @@ def test_machine_rejects_unknown_keys():
     assert [(loc, error_type) for loc, error_type, _ in validation_errors(exc_info.value)] == [
         (("hots",), "extra_forbidden")
     ]
+
+
+# ----------------------
+# Tests - Warnings
+# ----------------------
+
+
+@pytest.mark.parametrize(
+    "layout, encrypted, swap",
+    [
+        ("standard", True, "4 GiB"),
+        pytest.param("standard", True, None, id="no-swap"),  # Nothing to resume from in any layout
+        ("standard", False, "4 GiB"),
+        ("lvm", True, "4 GiB"),  # Swap is a logical volume in the container the initramfs unlocks
+    ],
+)
+def test_hibernation_warning(make_install, install_data, layout, encrypted, swap):
+    """
+    Test that only the standard layout with encryption and swap warns that it can't hibernate, in schema-only
+    validation, as the config alone decides it. Any other config warns nothing: an unexpected warning fails the test.
+    """
+    install_data["disks"].update({"layout": layout, "encryption": {"enabled": encrypted}})
+    install_data["disks"]["partitions"]["swap"] = swap
+
+    if (layout, encrypted, swap) == ("standard", True, "4 GiB"):
+        with pytest.warns(UnableToHibernate):
+            make_install(install_data, schema_only=True)
+    else:
+        make_install(install_data, schema_only=True)
+
+
+def _wifi_enabled(data: dict) -> None:
+    data.setdefault("network", {})["wifi"] = {"enabled": True, "ssid": WIFI_SSID}
+
+
+def _auto_drivers(data: dict) -> None:
+    data["packages"] = {"video_drivers": {"mode": "auto"}}
+
+
+def _extra_packages(data: dict) -> None:
+    data["packages"] = {"extra": ["neovim"]}
+
+
+_PROBE_CHECKS = pytest.mark.parametrize(
+    "kind, probe, setup",
+    [
+        ("install", "disk_exists", None),
+        ("install", "disk_usable_space", None),
+        ("install", "list_volume_groups", None),
+        ("system", "wifi_interface", _wifi_enabled),
+        ("system", "keymap_exists", None),
+        ("system", "detect_gpus", _auto_drivers),
+        ("system", "packages_not_found", _extra_packages),
+    ],
+)
+"""Every check that runs a probe that can fail: the host file it validates, the probe, and how to make the config
+reach it."""
+
+
+@_PROBE_CHECKS
+def test_probe_failure_skips_the_check_with_a_warning(secrets_env, request, kind, probe, setup):
+    """
+    Test that, when validation asks for it (`validate`), a probe that fails skips its check with a warning carrying
+    the failure, and the config is still accepted.
+    """
+    make, data = _spec_fixtures(request, kind)
+    if setup:
+        setup(data)
+    failure = ProbeFailed([probe], 1, "boom")
+    getattr(secrets_env, probe).side_effect = failure
+
+    with pytest.warns(CheckSkipped) as record:
+        make(data, warn_unchecked=True)
+
+    assert [w.error for w in warnings_of(record, CheckSkipped)] == [failure]
+
+
+@_PROBE_CHECKS
+def test_probe_failure_stops_full_validation(secrets_env, request, kind, probe, setup):
+    """
+    Test that without the warning (`install`), a probe that fails stops validation with its failure.
+    """
+    make, data = _spec_fixtures(request, kind)
+    if setup:
+        setup(data)
+    failure = ProbeFailed([probe], 1, "boom")
+    getattr(secrets_env, probe).side_effect = failure
+
+    with pytest.raises(ProbeFailed) as exc_info:
+        make(data)
+
+    assert exc_info.value is failure
+
+
+def test_skipped_disk_check_reads_nothing_else(live_system, make_install, install_data):
+    """
+    Test that once a probe of the disk check fails, the check stops there: it doesn't go on to size a disk it
+    couldn't find.
+    """
+    live_system.disk_exists.side_effect = ProbeFailed(["lsblk"], 1, "boom")
+
+    with pytest.warns(CheckSkipped):
+        make_install(install_data, warn_unchecked=True)
+
+    live_system.disk_usable_space.assert_not_called()
