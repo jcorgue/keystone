@@ -15,8 +15,9 @@ from keystone.exceptions import (
     HostNotFound,
     IncompatibleKeystoneVersion,
     InvalidConfig,
-    InvalidRepo,
     InvalidYAMLConfigFile,
+    RepoNotADirectory,
+    RepoWithoutManifest,
     UnreadableConfigFile,
 )
 from tests.fixtures import VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE
@@ -208,8 +209,9 @@ def test_load_host_config_repo_not_a_directory(tmp_path, make_path):
     """
     path = make_path(tmp_path)
 
-    with pytest.raises(InvalidRepo, match=f"'{path}' is not a directory"):
+    with pytest.raises(RepoNotADirectory) as exc_info:
         load_host_config(path, VALID_HOST)
+    assert exc_info.value.path == path
 
 
 def test_load_host_config_without_manifest(repo):
@@ -218,8 +220,9 @@ def test_load_host_config_without_manifest(repo):
     """
     (repo / "keystone.yml").unlink()
 
-    with pytest.raises(InvalidRepo, match=r"is not a keystone config repo: there is no keystone\.yml"):
+    with pytest.raises(RepoWithoutManifest) as exc_info:
         load_host_config(repo, VALID_HOST)
+    assert exc_info.value.path == repo
 
 
 def test_load_host_config_checks_manifest_first(repo):

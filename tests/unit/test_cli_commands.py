@@ -18,7 +18,7 @@ from typer.testing import CliRunner
 from keystone.__version__ import __version__
 from keystone.cli.main import _version_callback, app
 from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
-from keystone.exceptions import ConfigFileNotFound, InvalidRepo, RefNotFound
+from keystone.exceptions import ConfigFileNotFound, RefNotFound, RepoNotGitRoot
 from tests.fixtures import DISK, VALID_HOST, VALID_REPO
 
 WORKING_COPY = "/home/tester/keystone-config"
@@ -213,12 +213,12 @@ def test_validate_reports_every_file(live_system, runner, tmp_path):
 
 def test_validate_not_a_repo(live_system, runner, tmp_path):
     """
-    Test that a directory without a manifest exits with the invalid repo code.
+    Test that a directory without a manifest exits with its own code, naming the directory.
     """
     result = _validate(runner, repo=tmp_path)
 
-    assert result.exit_code == 13
-    assert "is not a keystone config repo" in result.stderr
+    assert result.exit_code == 51
+    assert str(tmp_path) in result.stderr
 
 
 def test_validate_unknown_host(live_system, runner):
@@ -260,8 +260,8 @@ def test_validate_ref_not_found(live_system, runner, config_origin):
     """
     result = _validate(runner, "--ref", "v9", repo=config_origin.path)
 
-    assert result.exit_code == 16
-    assert "Ref 'v9' not found" in result.stderr
+    assert result.exit_code == 54
+    assert "'v9'" in result.stderr
 
 
 # ----------------------
@@ -391,7 +391,7 @@ def test_install_uncommitted_changes(install, install_env):
     install_env.uncommitted_paths.return_value = ["hosts/test/system.yml", "hosts/test/notes.txt"]
     result = install(confirm=None)
 
-    assert result.exit_code == 15
+    assert result.exit_code == 53
     assert "hosts/test/system.yml, hosts/test/notes.txt" in result.stderr
     assert "Are you sure" not in result.output
     install_env.run_install.assert_not_called()
@@ -399,13 +399,13 @@ def test_install_uncommitted_changes(install, install_env):
 
 def test_install_repo_not_git(install, install_env):
     """
-    Test that a local repo that isn't a git repository is rejected as invalid, with the reason.
+    Test that a local repo that isn't a git repository is rejected with its own code, naming it.
     """
-    install_env.uncommitted_paths.side_effect = InvalidRepo("'/x' is not the root of a git repository")
+    install_env.uncommitted_paths.side_effect = RepoNotGitRoot(Path("/x"))
     result = install(confirm=None)
 
-    assert result.exit_code == 13
-    assert "'/x' is not the root of a git repository" in result.stderr
+    assert result.exit_code == 52
+    assert "'/x'" in result.stderr
     install_env.run_install.assert_not_called()
 
 
@@ -413,11 +413,11 @@ def test_install_ref_not_found(install, install_env):
     """
     Test that an unknown ref stops the install before the prompt.
     """
-    install_env.checkout.side_effect = RefNotFound("Ref 'v9' not found")
+    install_env.checkout.side_effect = RefNotFound("v9", str(VALID_REPO))
     result = install("--ref", "v9", confirm=None)
 
-    assert result.exit_code == 16
-    assert "Ref 'v9' not found" in result.stderr
+    assert result.exit_code == 54
+    assert "'v9'" in result.stderr
     install_env.load_host_config.assert_not_called()
     install_env.run_install.assert_not_called()
 

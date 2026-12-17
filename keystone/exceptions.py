@@ -3,9 +3,10 @@ Custom exception classes used across the project.
 
 Exit codes, one range per area:
 
-- 10-29: config files, the config repo and the CLI
+- 10-29: config files and the CLI
 - 30: config validation
 - 40-49: schema and keystone versions
+- 50-69: the config repo and git
 - 70: unexpected error (a keystone bug)
 - 99: a KeystoneException without its own code
 - 100-109: probes of the live system
@@ -13,6 +14,7 @@ Exit codes, one range per area:
 """
 
 import shlex
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -59,6 +61,28 @@ class KeystoneException(_BaseException):
     pass
 
 
+class CommandFailed(KeystoneException):
+    """
+    Base class for an external command keystone runs that fails, or that isn't installed.
+
+    Carries the command, its exit code and what it printed on stderr. Never raised itself: each subclass names who ran
+    the command, and has its own exit code.
+    """
+
+    def __init__(self, command: list[str], returncode: int | None, stderr: str, msg: str | None = None) -> None:
+        """
+        Args:
+            command: The command line that failed, e.g. `["lsblk", "--json"]`.
+            returncode: Its exit code, or None when it never ran because it isn't installed.
+            stderr: What it printed on stderr.
+            msg: A message built by a subclass, instead of the generic one.
+        """
+        self.command = command
+        self.returncode = returncode
+        self.stderr = stderr
+        super().__init__(msg or f"`{shlex.join(command)}` failed (exit {returncode}): {stderr.strip()}")
+
+
 class ConfigFileNotFound(KeystoneException):
     """Raised when a config file is missing: in a config repo, a host without one of its files."""
 
@@ -94,31 +118,10 @@ class InvalidConfig(KeystoneException):
         super().__init__(f"{count} validation {plural} in {', '.join(errors)}")
 
 
-class InvalidRepo(KeystoneException):
-    """
-    Raised when the config repo can't be used: not a directory, no manifest, not a git repo, an unsupported URL, a
-    failed clone, or git missing.
-    """
-
-    exit_code = 13
-
-
 class HostNotFound(KeystoneException):
     """Raised when the requested host has no directory under `hosts/` in the config repo."""
 
     exit_code = 14
-
-
-class UncommittedChanges(KeystoneException):
-    """Raised when the config repo has changes that are not committed: only committed config is installed."""
-
-    exit_code = 15
-
-
-class RefNotFound(KeystoneException):
-    """Raised when `--ref` names no branch, tag or commit of the config repo."""
-
-    exit_code = 16
 
 
 class RepoPathNotEmpty(KeystoneException):
@@ -163,26 +166,124 @@ class IncompatibleKeystoneVersion(KeystoneException):
     exit_code = 41
 
 
-class CommandFailed(KeystoneException):
-    """
-    Base class for an external command keystone runs that fails, or that isn't installed.
+class InvalidRepo(KeystoneException):
+    """Base class for a config repo keystone can't read. Carries its path. Never raised itself."""
 
-    Carries the command, its exit code and what it printed on stderr. Never raised itself: each subclass names who ran
-    the command, and has its own exit code.
+    def __init__(self, path: Path, msg: str) -> None:
+        self.path = path
+        super().__init__(msg)
+
+
+class RepoNotADirectory(InvalidRepo):
+    """Raised when the config repo given doesn't exist or isn't a directory."""
+
+    exit_code = 50
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path, f"'{path}' is not a directory")
+
+
+class RepoWithoutManifest(InvalidRepo):
+    """Raised when the config repo given has no manifest at its root, so it isn't a keystone config repo."""
+
+    exit_code = 51
+
+    def __init__(self, path: Path) -> None:
+        # keystone.yml is contract.MANIFEST_FILE, which this module can't import: a test keeps them in step
+        super().__init__(path, f"'{path}' is not a keystone config repo: there is no keystone.yml at its root")
+
+
+class RepoNotGitRoot(InvalidRepo):
+    """Raised when the config repo given isn't the root of a git repository, so nothing in it is committed."""
+
+    exit_code = 52
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path, f"'{path}' is not the root of a git repository, and only committed config is installed")
+
+
+class UncommittedChanges(KeystoneException):
+    """Raised when the config repo has changes that are not committed: only committed config is installed."""
+
+    exit_code = 53
+
+
+class RefNotFound(KeystoneException):
+    """Raised when `--ref` names no branch, tag or commit of the config repo. Carries the ref and the repo."""
+
+    exit_code = 54
+
+    def __init__(self, ref: str, source: str) -> None:
+        self.ref = ref
+        self.source = source
+        super().__init__(f"Ref '{ref}' not found in '{source}': use a branch, a tag or a commit")
+
+
+class UnsupportedRepoURL(KeystoneException):
+    """
+    Base class for a repo URL keystone can't clone: only `https://` URLs without credentials are. Never raised itself.
+
+    Never carries the URL: it may hold credentials.
     """
 
-    def __init__(self, command: list[str], returncode: int | None, stderr: str, msg: str | None = None) -> None:
+
+class SSHRepoURL(UnsupportedRepoURL):
+    """Raised when the config repo is an SSH URL: SSH would need keys on the live ISO."""
+
+    exit_code = 55
+
+    def __init__(self) -> None:
+        super().__init__("SSH URLs are not supported: remote repos must be https:// URLs")
+
+
+class UnsupportedURLScheme(UnsupportedRepoURL):
+    """Raised when the config repo is a URL whose scheme isn't `https`. Carries the scheme."""
+
+    exit_code = 56
+
+    def __init__(self, scheme: str) -> None:
+        self.scheme = scheme
+        super().__init__(f"{scheme}:// URLs are not supported: remote repos must be https:// URLs")
+
+
+class RepoURLWithCredentials(UnsupportedRepoURL):
+    """Raised when the config repo URL holds credentials, which would end up on git's command line and in logs."""
+
+    exit_code = 57
+
+    def __init__(self) -> None:
+        super().__init__("The repo URL must not contain credentials: private repos are not supported yet")
+
+
+class GitFailed(CommandFailed):
+    """Raised when a git command keystone runs on the config repo fails. Also carries what keystone was doing."""
+
+    exit_code = 58
+
+    def __init__(
+        self, command: list[str], returncode: int | None, stderr: str, action: str, msg: str | None = None
+    ) -> None:
         """
         Args:
-            command: The command line that failed, e.g. `["lsblk", "--json"]`.
-            returncode: Its exit code, or None when it never ran because it isn't installed.
+            command: The git command line that failed.
+            returncode: Its exit code, or None when git isn't installed (see `GitMissing`).
             stderr: What it printed on stderr.
+            action: What keystone was doing, completing "git can't ...", e.g. `clone 'https://example.com/c.git'`.
             msg: A message built by a subclass, instead of the generic one.
         """
-        self.command = command
-        self.returncode = returncode
-        self.stderr = stderr
-        super().__init__(msg or f"`{shlex.join(command)}` failed (exit {returncode}): {stderr.strip()}")
+        self.action = action
+        super().__init__(command, returncode, stderr, msg or f"git can't {action}: {stderr.strip()}")
+
+
+class GitMissing(GitFailed):
+    """Raised when git isn't installed."""
+
+    exit_code = 59
+
+    def __init__(self, command: list[str], action: str) -> None:
+        super().__init__(
+            command, None, "", action, f"git isn't installed, so it can't {action}: install the `git` package"
+        )
 
 
 class ProbeFailed(CommandFailed):

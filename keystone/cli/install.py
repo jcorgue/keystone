@@ -90,7 +90,8 @@ def _require_committed_repo(repo: Path) -> None:
     (ADR-0008, ADR-0009). Otherwise the first `apply` would undo the uncommitted edits.
 
     Raises:
-        InvalidRepo: If `repo` is not the root of a git repository, or git can't read it.
+        RepoNotGitRoot: If `repo` is not the root of a git repository.
+        GitFailed: If git can't read it.
         UncommittedChanges: If `keystone.yml` or anything under `hosts/` is not committed.
     """
     uncommitted = uncommitted_paths(repo, [MANIFEST_FILE, HOSTS_DIR])

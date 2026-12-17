@@ -12,7 +12,17 @@ import pytest
 
 from keystone import repo
 from keystone.contract import load_host_config
-from keystone.exceptions import InvalidRepo, InvalidYAMLConfigFile, RefNotFound
+from keystone.exceptions import (
+    GitFailed,
+    GitMissing,
+    InvalidYAMLConfigFile,
+    RefNotFound,
+    RepoNotGitRoot,
+    RepoURLWithCredentials,
+    SSHRepoURL,
+    UnsupportedRepoURL,
+    UnsupportedURLScheme,
+)
 from tests.fixtures import VALID_HOST, ConfigOrigin
 
 # ----------------------
@@ -130,29 +140,27 @@ def test_checkout_ref_not_found(config_origin: ConfigOrigin, ref):
     """
     Test that a ref that is no branch, tag or commit is reported, and never taken for a git option.
     """
-    with pytest.raises(RefNotFound, match=f"Ref '{ref}' not found in "), repo.checkout(str(config_origin.path), ref):
+    with pytest.raises(RefNotFound) as exc_info, repo.checkout(str(config_origin.path), ref):
         pass
+    assert (exc_info.value.ref, exc_info.value.source) == (ref, str(config_origin.path))
 
 
 def test_checkout_clone_fails(real_git, tmp_path):
     """
     Test that a source git can't clone is reported with git's own message.
     """
-    with (
-        pytest.raises(InvalidRepo, match=r"Can't clone '.*missing': fatal: .*"),
-        repo.checkout(str(tmp_path / "missing"), "main"),
-    ):
+    with pytest.raises(GitFailed) as exc_info, repo.checkout(str(tmp_path / "missing"), "main"):
         pass
+    assert exc_info.value.command[:2] == ["git", "clone"]
+    assert exc_info.value.action == f"clone '{tmp_path / 'missing'}'"
+    assert exc_info.value.stderr.startswith("fatal: ")
 
 
 def test_checkout_remote_default_branch(fake_git):
     """
     Test that a URL without a ref is cloned as it is, at its default branch, and that git never prompts.
     """
-    with (
-        pytest.raises(InvalidRepo, match="could not read from remote"),
-        repo.checkout("https://example.com/config.git"),
-    ):
+    with pytest.raises(GitFailed, match="could not read from remote"), repo.checkout("https://example.com/config.git"):
         pass
 
     assert fake_git[0]["cmd"][:4] == ["git", "clone", "--quiet", "--"]
@@ -180,22 +188,37 @@ def test_is_remote(source, remote):
 
 
 @pytest.mark.parametrize(
-    "url, match",
+    "url, error",
     [
-        ("http://example.com/config.git", "http:// URLs are not supported"),
-        ("ssh://git@example.com/config.git", "ssh:// URLs are not supported"),
-        ("file:///srv/config.git", "file:// URLs are not supported"),
-        ("git@github.com:me/config.git", "SSH URLs are not supported"),
-        ("https://user:token@example.com/config.git", "must not contain credentials"),
-        ("https://token@example.com/config.git", "must not contain credentials"),
+        ("git@github.com:me/config.git", SSHRepoURL),
+        ("https://user:token@example.com/config.git", RepoURLWithCredentials),
+        ("https://token@example.com/config.git", RepoURLWithCredentials),
     ],
 )
-def test_checkout_rejected_urls(fake_git, url, match):
+def test_checkout_rejected_urls(fake_git, url, error):
     """
-    Test that only https:// URLs without credentials are accepted, before running git.
+    Test that SSH URLs and URLs with credentials are rejected, before running git.
     """
-    with pytest.raises(InvalidRepo, match=match), repo.checkout(url):
+    with pytest.raises(error), repo.checkout(url):
         pass
+    assert fake_git == []
+
+
+@pytest.mark.parametrize(
+    "url, scheme",
+    [
+        ("http://example.com/config.git", "http"),
+        ("ssh://git@example.com/config.git", "ssh"),
+        ("file:///srv/config.git", "file"),
+    ],
+)
+def test_checkout_rejected_schemes(fake_git, url, scheme):
+    """
+    Test that only the https:// scheme is accepted, before running git.
+    """
+    with pytest.raises(UnsupportedURLScheme) as exc_info, repo.checkout(url):
+        pass
+    assert exc_info.value.scheme == scheme
     assert fake_git == []
 
 
@@ -204,23 +227,27 @@ def test_checkout_rejected_urls(fake_git, url, match):
 )
 def test_checkout_credentials_not_echoed(fake_git, url):
     """
-    Test that the error for a URL with credentials never repeats them, whatever its scheme.
+    Test that the error for a URL with credentials never repeats them, whatever its scheme, nor keeps them.
     """
-    with pytest.raises(InvalidRepo) as exc_info, repo.checkout(url):
+    with pytest.raises(UnsupportedRepoURL) as exc_info, repo.checkout(url):
         pass
     assert "s3cret" not in exc_info.value.msg
+    assert "s3cret" not in repr(vars(exc_info.value))
 
 
 @pytest.fixture
 def scripted_git(monkeypatch) -> dict[str, subprocess.CompletedProcess]:
     """
     Replace `subprocess.run` with a fake git that answers by subcommand. Unscripted subcommands succeed silently.
+
+    A scripted answer gives the outcome; like the real `subprocess.run`, the fake returns it with the command run.
     """
     script: dict[str, subprocess.CompletedProcess] = {}
 
     def _run(cmd, **kwargs):
         subcommand = cmd[3] if cmd[1] == "-C" else cmd[1]
-        return script.get(subcommand, subprocess.CompletedProcess(cmd, 0, "", ""))
+        answer = script.get(subcommand, subprocess.CompletedProcess(cmd, 0, "", ""))
+        return subprocess.CompletedProcess(cmd, answer.returncode, answer.stdout, answer.stderr)
 
     monkeypatch.setattr(subprocess, "run", _run)
     return script
@@ -243,11 +270,11 @@ def test_checkout_detach_fails(scripted_git):
     scripted_git["rev-parse"] = subprocess.CompletedProcess([], 0, "abc123\n", "")
     scripted_git["checkout"] = subprocess.CompletedProcess([], 1, "", "error: unable to write file\n")
 
-    with (
-        pytest.raises(InvalidRepo, match=r"Can't check out 'v1' of 'https://example.com/c.git': error: unable to"),
-        repo.checkout("https://example.com/c.git", "v1"),
-    ):
+    with pytest.raises(GitFailed) as exc_info, repo.checkout("https://example.com/c.git", "v1"):
         pass
+    assert exc_info.value.command[:4] == ["git", "-C", exc_info.value.command[2], "checkout"]
+    assert exc_info.value.action == "check out 'v1' of 'https://example.com/c.git'"
+    assert exc_info.value.stderr == "error: unable to write file\n"
 
 
 def test_git_missing(monkeypatch):
@@ -260,8 +287,10 @@ def test_git_missing(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", _run)
 
-    with pytest.raises(InvalidRepo, match="git is not installed"), repo.checkout("https://example.com/c.git"):
+    with pytest.raises(GitMissing) as exc_info, repo.checkout("https://example.com/c.git"):
         pass
+    assert exc_info.value.command[:2] == ["git", "clone"]
+    assert exc_info.value.returncode is None
 
 
 # ----------------------
@@ -302,8 +331,9 @@ def test_uncommitted_paths_not_a_repo_root(config_origin: ConfigOrigin, fake_git
     """
     Test that a directory without `.git` is rejected without running git, even inside a working tree.
     """
-    with pytest.raises(InvalidRepo, match="is not the root of a git repository"):
+    with pytest.raises(RepoNotGitRoot) as exc_info:
         repo.uncommitted_paths(config_origin.path / "hosts", ["test"])
+    assert exc_info.value.path == config_origin.path / "hosts"
     assert fake_git == []
 
 
@@ -313,8 +343,11 @@ def test_uncommitted_paths_git_fails(fake_git, tmp_path):
     """
     (tmp_path / ".git").mkdir()
 
-    with pytest.raises(InvalidRepo, match=r"git can't read '.*': fatal: could not read from remote$"):
+    with pytest.raises(GitFailed) as exc_info:
         repo.uncommitted_paths(tmp_path, ["hosts"])
+    assert exc_info.value.command[3] == "status"
+    assert exc_info.value.action == f"read '{tmp_path}'"
+    assert "could not read from remote" in exc_info.value.stderr
 
 
 # ----------------------
@@ -355,8 +388,10 @@ def test_head_ref_not_a_repo(real_git, monkeypatch, tmp_path):
     """
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
 
-    with pytest.raises(InvalidRepo, match=r"git can't read the HEAD of '.*': fatal: not a git repository"):
+    with pytest.raises(GitFailed) as exc_info:
         repo.head_ref(tmp_path)
+    assert exc_info.value.action == f"read the HEAD of '{tmp_path}'"
+    assert "not a git repository" in exc_info.value.stderr
 
 
 # ----------------------
@@ -400,5 +435,8 @@ def test_init_repo_git_fails(real_git, tmp_path):
     """
     Test that a failing git step is reported with git's own message.
     """
-    with pytest.raises(InvalidRepo, match=r"git can't create a repo in '.*': fatal: cannot change to"):
+    with pytest.raises(GitFailed) as exc_info:
         repo.init_repo(tmp_path / "missing", "Initial commit")
+    assert exc_info.value.command[3] == "init"
+    assert exc_info.value.action == f"create a repo in '{tmp_path / 'missing'}'"
+    assert "cannot change to" in exc_info.value.stderr

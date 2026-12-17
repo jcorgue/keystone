@@ -119,7 +119,7 @@ def create_repo(path: Path, answers: RepoAnswers) -> None:
 
     Raises:
         InvalidConfig: If the rendered repo doesn't validate (schema only): a template out of sync with the contract.
-        InvalidRepo: If git can't create the repo.
+        GitFailed: If git can't create the repo.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     # Same filesystem as `path`, so the final rename is atomic. Removed on exit, with whatever is left inside
