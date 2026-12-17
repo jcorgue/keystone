@@ -4,7 +4,6 @@ Live-system probing functions used for semantic config validation and to prefill
 
 # TODO: Improve the way of getting the disk available size since `lsblk` doesn't care about used/free space
 # TODO: Add probe functions to ensure user has enough RAM for installation
-# TODO: Improve the general usage of `subprocess.run` and the handling of exceptions
 
 import json
 import os
@@ -16,44 +15,9 @@ from pathlib import Path
 
 from .exceptions import ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable
 
-_FIRST_PARTITION_START_RESERVED = 1 * (1024**2)  # 1 MiB - the first start partition offset
-_GPT_END_BYTES_RESERVED = 1 * (1024**2)  # 1 MiB - saved at the end of disk for GPT backup
-_LVM_PE_RESERVED = 4 * (1024**2)  # 4 MiB - 1 Physical Extend reserved for LVM metadata
-_LUKS2_CONTAINER_RESERVED = 16 * (1024**2)  # 16 MiB - LUKS container size
-_RESERVED_BYTES = _FIRST_PARTITION_START_RESERVED + _GPT_END_BYTES_RESERVED
-
-_ZONEINFO_ROOT = Path("/usr/share/zoneinfo")
-_LOCALTIME = Path("/etc/localtime")
-_VCONSOLE_CONF = Path("/etc/vconsole.conf")
-_LOCALE_GEN = Path("/etc/locale.gen")
-_ISO_BOOT_MOUNT = "/run/archiso/bootmnt"
-"""Where the live ISO mounts the medium it booted from: that disk is never a target."""
-
-_NON_TARGET_DISK_PREFIXES = ("zram", "fd")
-"""Names of devices lsblk lists as disks that are never a target: zram swap and floppy drives."""
-_EFI_CHECK_FILE = Path("/sys/firmware/efi/fw_platform_size")
-_ARCHISO_ROOT = Path("/run/archiso/airootfs")
-_PACMAN_SYNC_DIR = Path("/var/lib/pacman/sync")
-
-DISK_SENTINEL = Path("/run/keystone/disk_done")
-"""Written by the `setup_disks` role once the destructive phase completes. Lives in /run: one ISO session only."""
-_PACMAN_TARGET_NOT_FOUND = re.compile(r"^error: target not found: (\S+)$", re.MULTILINE)
-
-_SIGNATURE_TO_VENDOR = [
-    ("nvidia", "nvidia"),
-    ("advanced micro", "amd"),
-    ("intel", "intel"),
-    ("red hat", "qemu"),
-    ("virtio", "qemu"),
-    ("innotek", "virtualbox"),
-    ("vmware", "vmware"),
-]
-"""Tuple association between `lscpi` output signature with GPU vendor."""
-_DISPLAY_CLASS = re.compile(r"\[03[0-9a-f]{2}\]$")
-"""PCI class 03 (display controller) as printed by `lspci -nn`: VGA (0300), 3D (0302, e.g. Optimus), other (0380)."""
-
-_NVIDIA_LEGACY_FAMILIES = frozenset({"GV", "GP", "GM", "GK", "GF", "GT"})
-"""List of Nvidia chips considered legacy (Volta through Tesla)."""
+# ----------------------
+# Constants
+# ----------------------
 
 _PACKAGE_OF_COMMAND = {
     "lsblk": "util-linux",
@@ -65,15 +29,48 @@ _PACKAGE_OF_COMMAND = {
 }
 """The Arch package that provides each command the probes run, to name it when the command is missing."""
 
+_ARCHISO_ROOT = Path("/run/archiso/airootfs")
+_EFI_CHECK_FILE = Path("/sys/firmware/efi/fw_platform_size")
+DISK_SENTINEL = Path("/run/keystone/disk_done")
+"""Written by the `setup_disks` role once the destructive phase completes. Lives in /run: one ISO session only."""
 
-@dataclass(frozen=True)
-class Disk:
-    """A whole disk keystone could install to."""
+_FIRST_PARTITION_START_RESERVED = 1 * (1024**2)  # 1 MiB - the first start partition offset
+_GPT_END_BYTES_RESERVED = 1 * (1024**2)  # 1 MiB - saved at the end of disk for GPT backup
+_LVM_PE_RESERVED = 4 * (1024**2)  # 4 MiB - 1 Physical Extend reserved for LVM metadata
+_LUKS2_CONTAINER_RESERVED = 16 * (1024**2)  # 16 MiB - LUKS container size
+_RESERVED_BYTES = _FIRST_PARTITION_START_RESERVED + _GPT_END_BYTES_RESERVED
+_ISO_BOOT_MOUNT = "/run/archiso/bootmnt"
+"""Where the live ISO mounts the medium it booted from: that disk is never a target."""
+_NON_TARGET_DISK_PREFIXES = ("zram", "fd")
+"""Names of devices lsblk lists as disks that are never a target: zram swap and floppy drives."""
 
-    path: str
-    size: int
-    """Size in bytes."""
-    model: str | None
+_ZONEINFO_ROOT = Path("/usr/share/zoneinfo")
+_LOCALTIME = Path("/etc/localtime")
+_VCONSOLE_CONF = Path("/etc/vconsole.conf")
+_LOCALE_GEN = Path("/etc/locale.gen")
+
+_PACMAN_SYNC_DIR = Path("/var/lib/pacman/sync")
+_PACMAN_TARGET_NOT_FOUND = re.compile(r"^error: target not found: (\S+)$", re.MULTILINE)
+
+_SIGNATURE_TO_VENDOR = [
+    ("nvidia", "nvidia"),
+    ("advanced micro", "amd"),
+    ("intel", "intel"),
+    ("red hat", "qemu"),
+    ("virtio", "qemu"),
+    ("innotek", "virtualbox"),
+    ("vmware", "vmware"),
+]
+"""Tuple association between `lspci` output signature with GPU vendor."""
+_DISPLAY_CLASS = re.compile(r"\[03[0-9a-f]{2}\]$")
+"""PCI class 03 (display controller) as printed by `lspci -nn`: VGA (0300), 3D (0302, e.g. Optimus), other (0380)."""
+_NVIDIA_LEGACY_FAMILIES = frozenset({"GV", "GP", "GM", "GK", "GF", "GT"})
+"""List of Nvidia chips considered legacy (Volta through Tesla)."""
+
+
+# ----------------------
+# Commands
+# ----------------------
 
 
 def _run(*cmd: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -103,6 +100,11 @@ def _run(*cmd: str, check: bool = True, env: dict[str, str] | None = None) -> su
     return result
 
 
+# ----------------------
+# ISO and boot
+# ----------------------
+
+
 def is_archiso() -> bool:
     """
     Check whether script is running in the official Arch Linux live ISO or not.
@@ -115,6 +117,18 @@ def disk_setup_done() -> bool:
     Check whether the disks were already set up in this ISO session, so a re-run won't wipe them.
     """
     return DISK_SENTINEL.exists()
+
+
+def is_boot_efi() -> bool:
+    """
+    Check whether the system boot in UEFI mode or not.
+    """
+    return _EFI_CHECK_FILE.exists()
+
+
+# ----------------------
+# Environment
+# ----------------------
 
 
 def env_var(name: str) -> str | None:
@@ -133,11 +147,19 @@ def env_var(name: str) -> str | None:
     return os.environ.get(name) or None
 
 
-def is_boot_efi() -> bool:
-    """
-    Check whether the system boot in UEFI mode or not.
-    """
-    return _EFI_CHECK_FILE.exists()
+# ----------------------
+# Disks and LVM
+# ----------------------
+
+
+@dataclass(frozen=True)
+class Disk:
+    """A whole disk keystone could install to."""
+
+    path: str
+    size: int
+    """Size in bytes."""
+    model: str | None
 
 
 def disk_exists(device: str) -> bool:
@@ -185,6 +207,38 @@ def list_disks() -> list[Disk]:
         and not dev["name"].startswith(_NON_TARGET_DISK_PREFIXES)
         and dev["name"] not in iso_media
     ]
+
+
+def disk_usable_space(device: str, is_encrypted: bool, is_lvm: bool) -> int:
+    """
+    Space safely available for user partitions, accounting for all reserves:
+    1 MiB start offset, GPT end, LVM PE overhead, LUKS metadata.
+    Used by contract to validate that the user's requested sizes fit.
+
+    Args:
+        device (str): Device path, e.g. "/dev/nvme0n1".
+        is_encrypted (bool): Whether the disk will be encrypted or not.
+        is_lvm (bool): Whether the partition layout is `lvm` or not.
+
+    Returns:
+        int: Device usable space in bytes; 0 if lsblk doesn't list the device or gives it no size.
+
+    Raises:
+        ProbeFailed: If lsblk is missing or fails, so it can't tell.
+    """
+    lvm_reserved = _LVM_PE_RESERVED if is_lvm else 0
+    luks_reserved = _LUKS2_CONTAINER_RESERVED if is_encrypted and is_lvm else 0
+    reserved_total = luks_reserved + _RESERVED_BYTES + lvm_reserved
+
+    result = _run("lsblk", "-J", "-b", "-o", "PATH,SIZE")
+    data = json.loads(result.stdout)
+
+    for dev in data.get("blockdevices", []):
+        if dev.get("path") == device and dev.get("size") is not None:
+            size = int(dev["size"])
+            return size - reserved_total
+
+    return 0
 
 
 def _devices_of_type(device: str, kind: str, inverse: bool = False) -> list[str]:
@@ -270,36 +324,9 @@ def list_crypt_devices(disk: str) -> list[str]:
     return _devices_of_type(disk, "crypt")
 
 
-def disk_usable_space(device: str, is_encrypted: bool, is_lvm: bool) -> int:
-    """
-    Space safely available for user partitions, accounting for all reserves:
-    1 MiB start offset, GPT end, LVM PE overhead, LUKS metadata.
-    Used by contract to validate that the user's requested sizes fit.
-
-    Args:
-        device (str): Device path, e.g. "/dev/nvme0n1".
-        is_encrypted (bool): Whether the disk will be encrypted or not.
-        is_lvm (bool): Whether the partition layout is `lvm` or not.
-
-    Returns:
-        int: Device usable space in bytes; 0 if lsblk doesn't list the device or gives it no size.
-
-    Raises:
-        ProbeFailed: If lsblk is missing or fails, so it can't tell.
-    """
-    lvm_reserved = _LVM_PE_RESERVED if is_lvm else 0
-    luks_reserved = _LUKS2_CONTAINER_RESERVED if is_encrypted and is_lvm else 0
-    reserved_total = luks_reserved + _RESERVED_BYTES + lvm_reserved
-
-    result = _run("lsblk", "-J", "-b", "-o", "PATH,SIZE")
-    data = json.loads(result.stdout)
-
-    for dev in data.get("blockdevices", []):
-        if dev.get("path") == device and dev.get("size") is not None:
-            size = int(dev["size"])
-            return size - reserved_total
-
-    return 0
+# ----------------------
+# Locale, timezone and keymap
+# ----------------------
 
 
 def locale_exists(locale: str) -> bool:
@@ -387,6 +414,11 @@ def keymap_exists(keymap: str) -> bool:
     return keymap in result.stdout.splitlines()
 
 
+# ----------------------
+# Network
+# ----------------------
+
+
 def wifi_interface() -> str | None:
     """Detect the first available wireless interface on the system.
 
@@ -402,6 +434,11 @@ def wifi_interface() -> str | None:
 
     match = re.search(r"Interface (\w+)", result.stdout)
     return match.group(1) if match else None
+
+
+# ----------------------
+# Packages
+# ----------------------
 
 
 def pacman_sync_dbs_present() -> bool:
@@ -443,6 +480,19 @@ def packages_not_found(names: list[str]) -> list[str]:
     return missing
 
 
+# ----------------------
+# GPUs
+# ----------------------
+
+
+def _extract_nvidia_chip(line: str) -> str:
+    """Extract the chip from lspci output e.g. 'TU104', 'GM204', or 'TU117' from the mobile 'TU117M'."""
+    chips_pattern = r"\b(G[A-Z]\d+|T[A-Z]\d+|AD\d+|GB\d+)M?\b"
+    match = re.search(chips_pattern, line, re.IGNORECASE)
+    chip = match.group(1).upper() if match else ""  # Extract the two first chip letters ('AD', 'GV, etc.)
+    return chip
+
+
 def detect_gpus() -> list[tuple[str, str]]:
     """
     Detect GPU vendor(s) and chip codes present in the system via PCI bus.
@@ -455,13 +505,6 @@ def detect_gpus() -> list[tuple[str, str]]:
         ProbeFailed: If lspci is missing or fails, so it can't tell.
     """
     result = _run("lspci", "-mm", "-nn")
-
-    def _extract_nvidia_chip(line: str) -> str:
-        """Extract the chip from lspci output e.g. 'TU104', 'GM204', or 'TU117' from the mobile 'TU117M'."""
-        chips_pattern = r"\b(G[A-Z]\d+|T[A-Z]\d+|AD\d+|GB\d+)M?\b"
-        match = re.search(chips_pattern, line, re.IGNORECASE)
-        chip = match.group(1).upper() if match else ""  # Extract the two first chip letters ('AD', 'GV, etc.)
-        return chip
 
     vendors = []
     seen = set()
