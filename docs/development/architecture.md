@@ -29,7 +29,7 @@ config repo ──► contract (validate) ──► plan (compute) ──► run
 | `probe.py` | Read-only live-system queries (disks, locale, timezone, keymap, GPUs, pacman, environment variables). The only module that reads the environment. Never imports the models |
 | `repo.py` | Where the config repo comes from: local working tree or a temporary clone at a ref, and the committed-config check. The only module that runs git (it passes the environment through to git, but reads nothing from it) |
 | `scaffold.py` | Renders the templates in `templates/` into a new config repo and commits it (`keystone init`); hashes the password |
-| `plan.py` | Turns a validated config into the concrete variables Ansible needs (partition table, mounts, LVM, LUKS, hooks, packages) |
+| `plan.py` | Turns a validated config into the concrete variables Ansible needs (partition table, mounts, LVM, LUKS, hooks, packages), grouped by the role or play that reads them |
 | `runner.py` | The **only** module that touches `ansible-runner` |
 | `exceptions.py` | Exceptions carrying structured data and an `exit_code`; they never terminate the process |
 | `cli/` | Typer app, one module per subcommand; renders exceptions; owns process exit |

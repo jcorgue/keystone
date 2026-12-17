@@ -68,6 +68,9 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
 ## Ansible boundary
 
 - `runner.py` is the only module that imports `ansible_runner`.
+- `Plan.ansible_vars` is built by one method per role or play that reads it (`_setup_disks_vars`, `_boot_vars`…),
+  merged by `_build_plan`. A new variable goes in the group of the role that reads it; one read by several plays
+  goes in `_common_vars`. Keys stay flat, so any role can read any of them.
 - Secrets go in `Plan.secrets`, never in `ansible_vars`, `extravars` or `envvars`: those end up on the command
   line and in runner artifacts. See `docs/development/architecture.md` § Secrets and ansible-runner.
 
