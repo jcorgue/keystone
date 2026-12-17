@@ -26,6 +26,7 @@ from keystone.exceptions import (
     MutuallyExclusiveOpts,
     NoDiskFound,
     NotArchISOEnvironment,
+    PackageDatabasesMissing,
     ProbeFailed,
     ProbeToolMissing,
     RefNotFound,
@@ -74,6 +75,7 @@ _EXIT_CODES = {
     ProbeFailed: 100,
     ProbeToolMissing: 101,
     VolumeGroupsUnreadable: 102,
+    PackageDatabasesMissing: 103,
 }
 """The documented exit code of every exception keystone raises."""
 
@@ -148,7 +150,7 @@ def test_message_is_prefixed_with_class_name(error, message):
     assert str(error) == error.msg
 
 
-@pytest.mark.parametrize("exception", [ProbeToolMissing, VolumeGroupsUnreadable])
+@pytest.mark.parametrize("exception", [ProbeToolMissing, VolumeGroupsUnreadable, PackageDatabasesMissing])
 def test_probe_exceptions_are_probe_failures(exception):
     """
     Test that every probe failure can be caught as a `ProbeFailed`.
@@ -216,6 +218,17 @@ def test_volume_groups_unreadable_carries_stderr():
     assert error.stderr == "  Permission denied\n"
     assert "`pvs --noheadings`" in error.msg
     assert error.msg.endswith("Permission denied")
+
+
+def test_package_databases_missing_carries_pacman_failure():
+    """
+    Test that the error keeps pacman's command, exit code and stderr, and says how to download the databases.
+    """
+    error = PackageDatabasesMissing(["pacman", "-Sp", "--", "neovim"], 1, "error: target not found: neovim\n")
+
+    assert (error.command, error.returncode) == (["pacman", "-Sp", "--", "neovim"], 1)
+    assert error.stderr == "error: target not found: neovim\n"
+    assert "`pacman -Sy`" in error.msg
 
 
 @pytest.mark.parametrize("exception", [RepoNotADirectory, RepoWithoutManifest, RepoNotGitRoot])

@@ -67,7 +67,6 @@ from .probe import (
     list_volume_groups,
     locale_exists,
     packages_not_found,
-    pacman_sync_dbs_present,
     timezone_exists,
     wifi_interface,
 )
@@ -463,16 +462,10 @@ def _require_packages_exist(names: list[str], info: ValidationInfo) -> None:
         info: The validation info, for `_skip_check`.
 
     Raises:
-        PydanticCustomError: `pacman_sync_dbs_missing` or `packages_not_found`.
-        ProbeFailed: If pacman can't be queried, unless validation warns about the checks it skips.
+        PydanticCustomError: `packages_not_found`.
+        ProbeFailed: If pacman can't be queried or its sync databases are missing, unless validation warns about the
+            checks it skips.
     """
-    if not pacman_sync_dbs_present():
-        raise PydanticCustomError(
-            "pacman_sync_dbs_missing",
-            "pacman sync databases are missing, so packages can't be checked. Run `pacman -Sy` first "
-            "(bootstrap.sh does it on the ISO), or validate with --schema-only.",
-        )
-
     try:
         missing = packages_not_found(names)
     except ProbeFailed as e:

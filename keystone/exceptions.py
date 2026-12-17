@@ -457,6 +457,24 @@ class VolumeGroupsUnreadable(ProbeFailed):
         )
 
 
+class PackageDatabasesMissing(ProbeFailed):
+    """
+    Raised when pacman can't resolve packages because its sync databases were never downloaded (`pacman -Sy`), e.g. on
+    the Arch ISO before `bootstrap.sh` or in a fresh container: every name is then "not found".
+    """
+
+    exit_code = 103
+
+    def __init__(self, command: list[str], returncode: int | None, stderr: str) -> None:
+        super().__init__(
+            command,
+            returncode,
+            stderr,
+            "pacman's sync databases are missing, so packages can't be checked. Run `pacman -Sy` first "
+            "(bootstrap.sh does it on the ISO).",
+        )
+
+
 # ----------------------
 # Warnings
 # ----------------------

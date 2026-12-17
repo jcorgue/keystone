@@ -135,7 +135,6 @@ class LiveSystem:
     keymap_exists: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
     wifi_interface: MagicMock = field(default_factory=lambda: MagicMock(return_value=WIFI_IFACE))
     detect_gpus: MagicMock = field(default_factory=lambda: MagicMock(return_value=[("qemu", "")]))
-    pacman_sync_dbs_present: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
     packages_not_found: MagicMock = field(default_factory=lambda: MagicMock(return_value=[]))
     list_volume_groups: MagicMock = field(default_factory=lambda: MagicMock(return_value={}))
     list_crypt_devices: MagicMock = field(default_factory=lambda: MagicMock(return_value=[]))
@@ -155,7 +154,6 @@ _PROBES_BY_MODULE = {
         "keymap_exists",
         "wifi_interface",
         "detect_gpus",
-        "pacman_sync_dbs_present",
         "packages_not_found",
         "list_volume_groups",
         "env_var",
