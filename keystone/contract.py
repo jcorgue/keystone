@@ -411,6 +411,24 @@ def _is_warn_unchecked(info: ValidationInfo) -> bool:
     return bool(info.context.get("warn_unchecked", False))
 
 
+def _skip_check(error: ProbeFailed, info: ValidationInfo) -> None:
+    """
+    Handle a check this machine can't run: warn that it was skipped if validation asks for it, raise otherwise.
+
+    Callers return right after it, so the rest of the check doesn't run on what the probe couldn't tell.
+
+    Args:
+        error: The probe's failure.
+        info: The validation info, whose context says whether to warn (see `_is_warn_unchecked`).
+
+    Raises:
+        ProbeFailed: `error`, unless validation warns about the checks it skips.
+    """
+    if not _is_warn_unchecked(info):
+        raise error
+    warnings.warn(CheckSkipped(error), stacklevel=1)
+
+
 def _require_env_var(name: str, feature: str) -> None:
     """
     Ensure that a secret environment variable is set and non-empty.
@@ -433,7 +451,7 @@ def _require_env_var(name: str, feature: str) -> None:
         )
 
 
-def _require_packages_exist(names: list[str]) -> None:
+def _require_packages_exist(names: list[str], info: ValidationInfo) -> None:
     """
     Ensure every name resolves in the official repositories (packages, groups or providers).
 
@@ -442,9 +460,11 @@ def _require_packages_exist(names: list[str]) -> None:
 
     Args:
         names: Package names as written in the config.
+        info: The validation info, for `_skip_check`.
 
     Raises:
-        PydanticCustomError: `pacman_sync_dbs_missing`, `pacman_failed` or `packages_not_found`.
+        PydanticCustomError: `pacman_sync_dbs_missing` or `packages_not_found`.
+        ProbeFailed: If pacman can't be queried, unless validation warns about the checks it skips.
     """
     if not pacman_sync_dbs_present():
         raise PydanticCustomError(
@@ -456,9 +476,8 @@ def _require_packages_exist(names: list[str]) -> None:
     try:
         missing = packages_not_found(names)
     except ProbeFailed as e:
-        raise PydanticCustomError(
-            "pacman_failed", "Could not check packages with pacman: {error}", {"error": e.msg}
-        ) from e
+        _skip_check(e, info)
+        return
 
     if missing:
         raise PydanticCustomError(
@@ -726,14 +745,24 @@ class DiskConfig(_StrictModel):
         if _is_schema_only(info):
             return self
 
-        if not disk_exists(self.disk):
+        try:
+            found = disk_exists(self.disk)
+        except ProbeFailed as e:
+            _skip_check(e, info)
+            return self
+
+        if not found:
             raise PydanticCustomError(
                 "disk_not_found", "Disk '{disk}' was not found on this machine", {"disk": self.disk}
             )
 
         is_lvm = self.layout == "lvm"
         requested_bytes = 0
-        available_bytes = disk_usable_space(self.disk, is_encrypted=self.encryption.enabled, is_lvm=is_lvm)
+        try:
+            available_bytes = disk_usable_space(self.disk, is_encrypted=self.encryption.enabled, is_lvm=is_lvm)
+        except ProbeFailed as e:
+            _skip_check(e, info)
+            return self
 
         partition_dict = self.partitions.model_dump(exclude_none=True)
         dynamic_partition = ""
@@ -798,14 +827,8 @@ class DiskConfig(_StrictModel):
         try:
             volume_groups = list_volume_groups()
         except ProbeFailed as e:
-            if _is_warn_unchecked(info):
-                warnings.warn(
-                    CheckSkipped(e),
-                    stacklevel=1,
-                )
-                return self
-            else:
-                raise
+            _skip_check(e, info)
+            return self
 
         # Wiping the target disk would take away part of a volume group's physical volumes, destroying the volume group
         # and the data it keeps on the other disks
@@ -894,7 +917,16 @@ class WifiConfig(_StrictModel):
         if _is_schema_only(info):
             return self
 
-        if self.enabled and wifi_interface() is None:
+        if not self.enabled:
+            return self
+
+        try:
+            interface = wifi_interface()
+        except ProbeFailed as e:
+            _skip_check(e, info)
+            return self
+
+        if interface is None:
             raise PydanticCustomError(
                 "no_wifi_interface", "WiFi is configured but no wireless interface was detected on this system."
             )
@@ -952,7 +984,13 @@ class SystemConfig(_StrictModel):
             raise PydanticCustomError(
                 "time_region_not_found", "Time region '{time_region}' does not exist", {"time_region": self.time_region}
             )
-        if not keymap_exists(self.keymap):
+        try:
+            keymap_found = keymap_exists(self.keymap)
+        except ProbeFailed as e:
+            _skip_check(e, info)
+            return self
+
+        if not keymap_found:
             raise PydanticCustomError("keymap_not_found", "Keymap '{keymap}' is not available", {"keymap": self.keymap})
 
         return self
@@ -1030,7 +1068,7 @@ class VideoDrivers(_StrictModel):
             PydanticCustomError: See `_require_packages_exist`.
         """
         if self.mode == DriversModeEnum.MANUAL and self.packages and not _is_schema_only(info):
-            _require_packages_exist(self.packages)
+            _require_packages_exist(self.packages, info)
         return self
 
     @model_validator(mode="after")
@@ -1042,7 +1080,11 @@ class VideoDrivers(_StrictModel):
         if self.mode != DriversModeEnum.AUTO:
             return self
 
-        gpus = detect_gpus()
+        try:
+            gpus = detect_gpus()
+        except ProbeFailed as e:
+            _skip_check(e, info)
+            return self
 
         if not gpus:
             raise PydanticCustomError(
@@ -1101,7 +1143,7 @@ class PackagesConfig(_StrictModel):
             PydanticCustomError: See `_require_packages_exist`.
         """
         if value and not _is_schema_only(info):
-            _require_packages_exist(value)
+            _require_packages_exist(value, info)
         return value
 
 
