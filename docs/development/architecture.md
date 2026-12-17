@@ -133,7 +133,8 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
 - **LUKS and Wi-Fi passphrases** come from environment variables (ADR-0005).
 - **`packages.extra`** and manual **`packages.video_drivers.packages`** must resolve in the official
   repositories. Semantic validation checks them with `pacman -Sp` (packages, groups and providers) before any
-  disk is touched. It needs the sync databases, which `bootstrap.sh` downloads on the ISO.
+  disk is touched. It needs the sync databases, which `bootstrap.sh` downloads on the ISO; pacman runs first, so a
+  machine without pacman is told so rather than told to download them.
 - **Volume groups:** in every layout, no volume group may span the target disk and another one: wiping the target
   would destroy it, with the data it keeps on the other disks. A volume group only on the target disk is fine, the
   install wipes it. In the LVM layout, **`lvm_config.vg_name`** must also not name a volume group with a physical
@@ -146,7 +147,8 @@ Semantic checks never take a probe that couldn't look for "nothing there". When 
 the command:
 
 - `install` stops with the `ProbeFailed` (exit codes 100-109): `ProbeToolMissing` names the package to install,
-  `VolumeGroupsUnreadable` asks for root. It must not touch a disk without every check.
+  `VolumeGroupsUnreadable` asks for root, `PackageDatabasesMissing` asks for `pacman -Sy`. It must not touch a disk
+  without every check.
 - `validate` skips that check with a `CheckSkipped` warning carrying the failure, and checks the rest of the config.
   It runs anywhere, often outside the ISO, without root or on another distribution, where some probes can't run.
 
