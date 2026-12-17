@@ -226,7 +226,7 @@ def list_volume_groups() -> dict[str, set[str]]:
     except FileNotFoundError:
         return {}
     except subprocess.CalledProcessError as exc:
-        raise VolumeGroupsUnreadable(exc.stderr) from exc
+        raise VolumeGroupsUnreadable(exc.cmd, exc.returncode, exc.stderr) from exc
 
     volume_groups: dict[str, set[str]] = {}
     for line in result.stdout.splitlines():

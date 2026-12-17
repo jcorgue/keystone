@@ -13,6 +13,8 @@ from keystone.exceptions import (
     KeystoneException,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
+    ProbeFailed,
+    ProbeToolMissing,
     UnreadableConfigFile,
     UnsupportedSchemaVersion,
     VolumeGroupsUnreadable,
@@ -29,6 +31,9 @@ _ALL_EXCEPTIONS = [
     IncompatibleKeystoneVersion,
 ]
 
+_PROBE_EXCEPTIONS = [ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable]
+"""Built from the failed command's data, not from a message."""
+
 # ----------------------
 # Tests
 # ----------------------
@@ -40,12 +45,14 @@ _ALL_EXCEPTIONS = [
         (ConfigFileNotFound, 10),
         (UnreadableConfigFile, 11),
         (InvalidYAMLConfigFile, 12),
-        (VolumeGroupsUnreadable, 19),
         (InstallationFailed, 20),
         (NotArchISOEnvironment, 21),
         (MutuallyExclusiveOpts, 22),
         (UnsupportedSchemaVersion, 40),
         (IncompatibleKeystoneVersion, 41),
+        (ProbeFailed, 100),
+        (ProbeToolMissing, 101),
+        (VolumeGroupsUnreadable, 102),
     ],
 )
 def test_exit_codes(exception, exit_code):
@@ -59,7 +66,7 @@ def test_exit_codes_are_unique():
     """
     Test that no two exceptions share an exit code, nor collide with the generic ones.
     """
-    codes = [e.exit_code for e in _ALL_EXCEPTIONS]
+    codes = [e.exit_code for e in _ALL_EXCEPTIONS + _PROBE_EXCEPTIONS]
     generic = {exceptions.ERROR_UNEXPECTED, exceptions.ERROR_VALIDATION_ERROR, exceptions.ERROR_KEYBOARD_INTERRUPTED}
 
     assert len(codes) == len(set(codes))
@@ -75,7 +82,7 @@ def test_generic_exit_codes():
     assert exceptions.ERROR_KEYBOARD_INTERRUPTED == 130
 
 
-@pytest.mark.parametrize("exception", _ALL_EXCEPTIONS)
+@pytest.mark.parametrize("exception", _ALL_EXCEPTIONS + _PROBE_EXCEPTIONS)
 def test_exceptions_are_keystone_exceptions(exception):
     """
     Test that every exception can be caught as a `KeystoneException`.
@@ -94,14 +101,49 @@ def test_message_is_prefixed_with_class_name(exception):
     assert str(error) == error.msg
 
 
+@pytest.mark.parametrize("exception", [ProbeToolMissing, VolumeGroupsUnreadable])
+def test_probe_exceptions_are_probe_failures(exception):
+    """
+    Test that every probe failure can be caught as a `ProbeFailed`.
+    """
+    assert issubclass(exception, ProbeFailed)
+
+
+def test_probe_failed_carries_the_command():
+    """
+    Test that the error keeps the command, its exit code and its stderr, and shows the command line and the stripped
+    stderr.
+    """
+    error = ProbeFailed(["lsblk", "--output", "PATH,TYPE"], 32, "lsblk: /dev/vdz: not a block device\n")
+
+    assert (error.command, error.returncode) == (["lsblk", "--output", "PATH,TYPE"], 32)
+    assert error.stderr == "lsblk: /dev/vdz: not a block device\n"
+    assert "`lsblk --output PATH,TYPE`" in error.msg
+    assert error.msg.endswith("lsblk: /dev/vdz: not a block device")
+
+
+def test_probe_tool_missing_names_the_package():
+    """
+    Test that a missing command has no exit code nor stderr, and the error names the package that provides it.
+    """
+    error = ProbeToolMissing(["lspci", "-mm", "-nn"], "pciutils")
+
+    assert (error.command, error.returncode, error.stderr) == (["lspci", "-mm", "-nn"], None, "")
+    assert error.package == "pciutils"
+    assert "`lspci`" in error.msg
+    assert "`pciutils`" in error.msg
+
+
 def test_volume_groups_unreadable_carries_stderr():
     """
     Test that the error keeps what `pvs` printed and shows it, stripped, after saying how to fix it.
     """
-    error = VolumeGroupsUnreadable("  Permission denied\n")
+    error = VolumeGroupsUnreadable(["pvs", "--noheadings"], 5, "  Permission denied\n")
 
+    assert (error.command, error.returncode) == (["pvs", "--noheadings"], 5)
     assert error.stderr == "  Permission denied\n"
-    assert error.msg.endswith("(run keystone as root): Permission denied")
+    assert "Run keystone as root" in error.msg
+    assert error.msg.endswith("`pvs --noheadings` said: Permission denied")
 
 
 def test_repr():

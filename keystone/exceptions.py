@@ -1,6 +1,18 @@
 """
 Custom exception classes used across the project.
+
+Exit codes, one range per area:
+
+- 10-29: config files, the config repo and the CLI
+- 30: config validation
+- 40-49: schema and keystone versions
+- 70: unexpected error (a keystone bug)
+- 99: a KeystoneException without its own code
+- 100-109: probes of the live system
+- 130: interrupted (Ctrl-C)
 """
+
+import shlex
 
 from pydantic import ValidationError
 
@@ -121,20 +133,6 @@ class NoDiskFound(KeystoneException):
     exit_code = 18
 
 
-class VolumeGroupsUnreadable(KeystoneException):
-    """
-    Raised when `pvs` can't list the LVM volume groups of this machine, e.g. when keystone doesn't run as root.
-
-    Carries what `pvs` printed on stderr.
-    """
-
-    exit_code = 19
-
-    def __init__(self, stderr: str) -> None:
-        self.stderr = stderr
-        super().__init__(f"Can't list the LVM volume groups of this machine (run keystone as root): {stderr.strip()}")
-
-
 class InstallationFailed(KeystoneException):
     """Raised when Ansible returns a non-successful status."""
 
@@ -163,3 +161,57 @@ class IncompatibleKeystoneVersion(KeystoneException):
     """Raised when the installed keystone version is outside the specifier the repo manifest requires."""
 
     exit_code = 41
+
+
+class ProbeFailed(KeystoneException):
+    """
+    Raised when a command the `probe` module runs to inspect the live system fails, so the probe can't tell what is
+    there.
+
+    Probes never report "nothing found" when they couldn't look: a failed `lsblk` isn't a missing disk. Carries the
+    command, its exit code and what it printed on stderr. Subclasses cover failures that need their own advice.
+    """
+
+    exit_code = 100
+
+    def __init__(self, command: list[str], returncode: int | None, stderr: str, msg: str | None = None) -> None:
+        """
+        Args:
+            command: The command line that failed, e.g. `["lsblk", "--json"]`.
+            returncode: Its exit code, or None when it never ran (see `ProbeToolMissing`).
+            stderr: What it printed on stderr.
+            msg: A message built by a subclass, instead of the generic one.
+        """
+        self.command = command
+        self.returncode = returncode
+        self.stderr = stderr
+        super().__init__(msg or f"`{shlex.join(command)}` failed (exit {returncode}): {stderr.strip()}")
+
+
+class ProbeToolMissing(ProbeFailed):
+    """Raised when a command a probe runs isn't installed. Carries the package that provides it."""
+
+    exit_code = 101
+
+    def __init__(self, command: list[str], package: str) -> None:
+        self.package = package
+        super().__init__(command, None, "", f"`{command[0]}` isn't installed: install the `{package}` package")
+
+
+class VolumeGroupsUnreadable(ProbeFailed):
+    """
+    Raised when `pvs` can't list the LVM volume groups of this machine, e.g. when keystone doesn't run as root.
+
+    Validation needs them to check that an install leaves the volume groups of other disks alone.
+    """
+
+    exit_code = 102
+
+    def __init__(self, command: list[str], returncode: int | None, stderr: str) -> None:
+        super().__init__(
+            command,
+            returncode,
+            stderr,
+            "Can't list the LVM volume groups of this machine, so keystone can't check that the install leaves those "
+            f"of other disks alone. Run keystone as root. `{shlex.join(command)}` said: {stderr.strip()}",
+        )

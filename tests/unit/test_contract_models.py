@@ -653,7 +653,7 @@ def test_vg_name_unreadable_volume_groups(live_system, make_install, install_dat
     """
     Test that failing to list the volume groups stops validation with that error instead of skipping the check.
     """
-    live_system.list_volume_groups.side_effect = VolumeGroupsUnreadable("Permission denied")
+    live_system.list_volume_groups.side_effect = VolumeGroupsUnreadable(["pvs"], 5, "Permission denied")
 
     with pytest.raises(VolumeGroupsUnreadable):
         make_install(install_data)
