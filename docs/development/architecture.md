@@ -141,6 +141,10 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
   volume groups with `pvs`, which needs root: without it, validation fails (`VolumeGroupsUnreadable`) instead of
   skipping the check. Outside the ISO, run `keystone validate` with `sudo` or `--schema-only`.
 
+Semantic checks never take a probe that couldn't look for "nothing there". When a command a probe runs (`lsblk`,
+`pvs`, `localectl`, `iw`, `pacman`, `lspci`) is missing or fails, validation stops with a `ProbeFailed` (exit codes
+100-109): `ProbeToolMissing` names the package to install, `VolumeGroupsUnreadable` asks for root.
+
 ### Two-pass validation, one call
 
 The pass is selected by Pydantic's validation context, which propagates into nested models:
