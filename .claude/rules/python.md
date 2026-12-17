@@ -28,9 +28,9 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
   consumer or a clearly separate responsibility.
 - No duplication: logic used twice goes into a helper; constants go into named module-level constants.
 - Section headers (a `# Name` line between two `# ----------------------` lines) go in every test file, and in
-  source modules long enough to mix several kinds of content (constants, validators, models…), e.g.
-  `contract.py`. Short or homogeneous modules (`cli/init.py`, `probe.py`) go without; add them once a module
-  grows into that.
+  source modules long enough to mix several kinds of content or topics, e.g. `contract.py` (constants,
+  validators, models…) or `probe.py` (one section per topic). Short or homogeneous modules (`cli/init.py`) go
+  without; add them once a module grows into that.
 
 ## Contract (`contract.py`)
 
