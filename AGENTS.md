@@ -141,8 +141,9 @@ commit silently takes them in. Don't hide the exit code behind a pipe (`git comm
 
 ## Branches and PRs
 
-`main` is protected: it only changes through PRs whose `lint-and-unit-tests` workflow checks pass, and it keeps a
-linear history. Never commit on `main`; check the current branch before committing.
+`main` is protected: it only changes through PRs that are up to date with it and whose `lint-and-unit-tests` checks
+and `Integration results` pass, and it keeps a linear history. Never commit on `main`; check the current branch
+before committing.
 
 - Work on a branch per issue, named after its number (`fix/96-duplicate-lv-names`); external contributions
   always do. While the roadmap is organised in phases, the maintainer works on a branch per phase

@@ -1,20 +1,12 @@
 name: integration-tests
 
-# Installs Arch Linux in QEMU VMs from the official ISO (about 30 minutes): on demand, on PRs to main that change what
-# an install runs, and weekly, to catch breakage from Arch itself (a rolling release). Not a required check: a PR can
-# merge before it finishes.
+# Installs Arch Linux in QEMU VMs from the official ISO (about 15 minutes): on demand, on PRs to main that change what
+# an install runs, and weekly, to catch breakage from Arch itself (a rolling release). `Integration results` is a
+# required check of the main ruleset: it runs on every PR so that PRs that don't touch the install can merge too.
 on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths:
-      - keystone/**
-      - bootstrap.sh
-      - sandbox.sh
-      - pyproject.toml
-      - poetry.lock
-      - tests/integration/**
-      - .github/workflows/integration-tests.yml
   schedule:
     - cron: "0 4 * * 1"  # Mondays at 04:00 UTC
 
@@ -33,8 +25,44 @@ env:
   SANDBOX_ISO_DIR: ${{ github.workspace }}/.iso
 
 jobs:
+  # A `paths:` filter on the trigger would skip the whole workflow, and a required check that never runs blocks the
+  # PR. This job decides instead, and the scenarios are skipped when the PR doesn't change what an install runs.
+  changes:
+    name: Check what the PR changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read  # List the PR's files
+    outputs:
+      run: ${{ steps.check-files.outputs.run }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+
+    steps:
+      - name: Check the files edited on the current PR
+        id: check-files
+        run: |
+          # Outside a PR, run every scenario
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(gh api "repos/${REPO}/pulls/${PR}/files" --paginate --jq '.[].filename')"
+          run=false
+          while IFS= read -r file; do
+            case "$file" in
+              keystone/*|bootstrap.sh|sandbox.sh|pyproject.toml|poetry.lock|tests/integration/*|.github/workflows/integration-tests.yml)
+                run=true ;;
+            esac
+          done <<< "$files"
+          echo "run=${run}" >> "$GITHUB_OUTPUT"
+
   iso:
     name: Fetch the Arch ISO
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -68,7 +96,8 @@ jobs:
 
   integration:
     name: Integration (${{ matrix.scenario }})
-    needs: iso
+    needs: [changes, iso]
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     # An install takes about 10 minutes on a 4-core host; leave room for a slower runner
     timeout-minutes: 60
@@ -146,3 +175,18 @@ jobs:
           path: ${{ runner.temp }}/artifacts
           if-no-files-found: ignore
           retention-days: 7
+
+  # The one check the main ruleset requires, so adding or renaming a scenario doesn't touch the ruleset. A job skipped
+  # because a job it needs failed counts as passed, hence `always()` and the explicit check of every result: a failed
+  # or cancelled job fails this one, skipped scenarios (a PR that doesn't touch the install) pass.
+  integration-results:
+    name: Integration results
+    needs: [changes, iso, integration]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
