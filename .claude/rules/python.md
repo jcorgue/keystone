@@ -39,6 +39,8 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
   a function returning one doesn't type-check.
 - Semantic checks (anything that depends on the running machine, **including environment variables**) live on
   the model that owns the data, call into `probe.py`, and return early when `_is_schema_only(info)` is true.
+- A check that calls a probe catches its `ProbeFailed`, passes it to `_skip_check` and returns: `validate` warns and
+  goes on, `install` raises.
 - Validators raise `PydanticCustomError(type, template, ctx)`, never a bare `ValueError`: a stable snake_case `type`,
   the offending data in `ctx` (never a secret), the message a template over it.
 - Follow the config conventions in `docs/development/architecture.md` § Config contract (IEC sizes, `100%FREE`, hashes only).
@@ -53,6 +55,9 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
   has no `exit_code` of its own.
 - One exit code per raised exception, in its family's range (listed in the `exceptions.py` docstring). Add it to the
   table in `tests/unit/test_exceptions.py`, which fails for any exception missing from it.
+- A valid config that may not do what the user expects gets a warning, not an error: a `KeystoneWarning` subclass
+  built like an exception (data in, own message), emitted with `warnings.warn(SomeWarning(...), stacklevel=1)` from the
+  contract or `plan.py`. Domain code never prints it; the CLI does.
 - `@app.command()` must sit **above** `@handle_exceptions`. Reversed, Typer registers the undecorated function and
   the handler never runs.
 - `typer.Exit` subclasses `RuntimeError`, so `except (typer.Exit, typer.Abort): raise` must come before any broad
@@ -75,5 +80,8 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
 - Assert on data, not wording: exit codes, exception attributes, and `(loc, type, ctx)` of validation errors (via
   `tests.fixtures.validation_errors`). In CLI output, check the data the user needs (paths, commands, option names).
   Keep a sentence only when its wording is the feature (the wipe warning, a secret never shown).
+- An unexpected keystone warning fails the test (`filterwarnings` in `pyproject.toml`). Check an expected one with
+  `pytest.warns`, and its data with `tests.fixtures.warnings_of`; silence one that is beside the point with
+  `pytest.mark.filterwarnings("ignore::...")` and a comment saying why.
 - No negative asserts on prose (`"some sentence" not in output`): they pass silently once the text changes. Prove the
   same through the exit code or a mock instead.
