@@ -290,308 +290,9 @@ class Plan:
         self.secrets = self._build_secrets()
         self.secret_env_vars = self._build_secret_env_vars()
 
-    def _calculate_partition_size(self) -> _PartitionSizeMap:
-        """
-        Parses user input sizes (i.e "50 MiB") into exact MiB integers, dinamically resolving "100%FREE".
-        Returns a key-value map where key is the partition name and value is the size.
-        """
-        partition_size_map = {}
-        allocated_bytes = 0
-        dynamic_partition = None
-
-        partitions_raw = self._install.disks.partitions.model_dump(exclude_none=True)
-
-        """
-        NOTE: model_dump() preserves the field declaration order from `contract.PartitionsConfig`.
-        The partition layout therefore follows the order defined in the Pydantic model.
-        """
-
-        # Calculate fixed sizes
-        for part_name, size_str in partitions_raw.items():
-            if size_str == REST_OF_DISK_KEYWORD:
-                dynamic_partition = part_name
-                continue
-
-            size_bytes = convert_size_to_bytes(size_str)
-
-            allocated_bytes += size_bytes
-            partition_size_map[part_name] = _bytes_to_mib(size_bytes)
-
-        # Allocate remaining space to the 100%FREE partition (if any)
-        if dynamic_partition:
-            remaining_bytes = self._disk_total_usable_bytes - allocated_bytes
-            partition_size_map[dynamic_partition] = _bytes_to_mib(remaining_bytes)
-
-        return partition_size_map
-
-    def _calculate_lvm_partition_size(self) -> _PartitionSizeMap:
-        """
-        Combines all `_LVM_PARTITIONS` into one single partition that will be used to create LVM Physical Volume.
-        Returns a key-value map where key is the partition name and value is the size.
-        """
-        partition_size_map_lvm = self._partition_size_map.copy()
-        partition_size_map_lvm[_LVM_PARTITION_NAME] = _PESIZE_MIB
-
-        # Ensure that the PV has enough space for LUKS container + VG
-        if self._is_encrypt:
-            partition_size_map_lvm[_LVM_PARTITION_NAME] += _LUKS_CONTAINER_SIZE_MIB
-
-        for partition in _LVM_PARTITIONS:
-            if partition in self._partition_size_map:
-                del partition_size_map_lvm[partition]
-                partition_size_map_lvm[_LVM_PARTITION_NAME] += self._partition_size_map.get(partition, 0)
-
-        return partition_size_map_lvm
-
-    def _get_active_device(self, part_name: str, part_number: int) -> str:
-        """
-        Returns the final block device path for a given partition.
-        Resolves to the LUKS mapper device when encryption is enabled, for every partition except /boot (swap
-        included); otherwise returns the raw partition device path.
-        """
-        raw_device = _partition_device_name(self._disk, part_number)
-
-        if self._is_encrypt and part_name != "boot":
-            return _encrypted_device_name(part_name)
-
-        return raw_device
-
-    def _get_swap_device(self) -> str | None:
-        """
-        Resolve the device swap is created and activated on.
-
-        In an LVM layout, swap is a logical volume of the VG, so it is encrypted along with the PV. In a standard
-        layout, it is its own partition, or its LUKS mapping when encryption is enabled.
-
-        Returns:
-            str | None: The swap device, or None if the config declares no swap.
-        """
-        if "swap" not in self._partition_size_map:
-            return None
-
-        if self._is_lvm:
-            return _lvm_device_name(self._lvm_config.vg_name, self._lvm_config.get_lv_name("swap"))
-
-        return self._partition_plan_map["swap"]["active_device"]
-
-    def _build_partition_plan(self) -> _PartitionPlan:
-        """
-        Builds a sequential list of dictionaries ready to be consumed by Ansible's `parted` module.
-        """
-        partition_plan = []
-        current_start_mib = _FIRST_PARTITION_START_MIB
-        current_part_number = 1
-        selected_partitions = self._partition_size_map_lvm if self._is_lvm else self._partition_size_map
-        label = "gpt" if self._is_boot_efi else "msdos"  # Parted partition scheme
-
-        for part_name, part_size in selected_partitions.items():
-            partition: _PartitionEntry = {
-                "number": current_part_number,
-                "device": _partition_device_name(self._disk, current_part_number),
-                "active_device": self._get_active_device(part_name, current_part_number),
-                "mount_path": _mount_path(part_name),
-                "part_start": current_start_mib,
-                "part_end": current_start_mib + part_size,
-                "label": label,
-                "name": part_name,
-                "flags": [],
-            }
-
-            if part_name == "boot":
-                partition["flags"] = ["esp"] if self._is_boot_efi else ["boot"]
-
-            elif part_name == _LVM_PARTITION_NAME:
-                partition["flags"] = ["lvm"]
-
-            partition_plan.append(partition)
-            current_part_number += 1
-            current_start_mib += part_size
-
-        return partition_plan
-
-    def _build_encryption_plan(self) -> _EncryptionPlan:
-        """
-        Build the list of disk partitions that will be encrypted using LUKS: every partition except /boot.
-        In an LVM layout, that is the PV, and with it every logical volume, swap included.
-        """
-        encryption_plan: _EncryptionPlan = [
-            {
-                "device": p["device"],
-                "name": _encrypted_container_name(p["name"]),
-            }
-            for p in self._partition_plan_map.values()
-            if p["name"] != "boot"
-        ]
-
-        return encryption_plan
-
-    def _build_mount_plan_standard(self) -> _MountPlan:
-        """
-        Build mount entries for a standard (non-LVM) layout.
-        Swap is excluded, it is activated separately, not mounted.
-        """
-        mount_plan: _MountPlan = [
-            {
-                "path": p["mount_path"],
-                "src": p["active_device"],
-                "fstype": _BOOT_FSTYPE if p["name"] == "boot" else _STANDARD_FSTYPE,
-            }
-            for p in self._partition_plan_map.values()
-            if p["name"] != "swap"
-        ]
-
-        return mount_plan
-
-    def _build_mount_plan_lvm(self) -> _MountPlan:
-        """
-        Build mount entries for an LVM layout.
-
-        Sources differ by partition type:
-        - LVM members (root, var, home): virtual devices under /dev/mapper, sourced
-            from `_partitions_size_map` - which still holds the original names, unlike
-            `_partition_plan_map` where they collapsed into a single `lvm_pv` entry.
-            Swap is an LVM member too, but it is activated, not mounted.
-        - boot: a real partition; device path derived from its number in
-            `_partition_plan_map`.
-        """
-        vg = self._lvm_config.vg_name
-
-        # Build `mount_plan` using list comprehension
-        mount_plan: _MountPlan = [
-            {
-                "path": _mount_path(partition),
-                "src": _lvm_device_name(vg, self._lvm_config.get_lv_name(partition)),
-                "fstype": _STANDARD_FSTYPE,
-            }
-            for partition in _LVM_PARTITIONS
-            if partition in self._partition_size_map and partition != "swap"
-        ]
-
-        # /boot is always a real partition, outside the VG (`PartitionsConfig.boot` is required)
-        boot_part = self._partition_plan_map["boot"]
-        boot_entry: _MountEntry = {
-            "path": boot_part["mount_path"],
-            "src": boot_part["active_device"],
-            "fstype": _BOOT_FSTYPE,
-        }
-        mount_plan.append(boot_entry)
-
-        return mount_plan
-
-    def _build_mount_plan(self) -> _MountPlan:
-        """
-        Builds the partition device and destination paths for each mountpoint.
-
-        Dispatches to layout-specific helpers since the two layouts source their
-        device information differently.
-        """
-        mount_plan = self._build_mount_plan_lvm() if self._is_lvm else self._build_mount_plan_standard()
-
-        # Sort by path length so shorter root path (/mnt) are mounted before nested ones (/mnt/boot, /mnt/home)
-        mount_plan.sort(key=lambda x: len(x["path"]))
-
-        return mount_plan
-
-    def _build_lvm_lv_plan(self) -> _LogicalVolumePlan:
-        """
-        Calculate the logical volumes size ensuring they're multiple of `_PESIZE_MIB` (rounded down if necessary).
-        """
-        lvm_plan = []
-
-        for partition in _LVM_PARTITIONS:
-            size = self._partition_size_map.get(partition)
-            if size:
-                lvm_plan.append({"lv": self._lvm_config.get_lv_name(partition), "size": _align_down(size, _PESIZE_MIB)})
-
-        return lvm_plan
-
-    def _build_mkinitcpio_hooks(self, enable_resume: bool) -> list[str]:
-        """
-        Builds the ordered list of mkinitcpio hooks for a busybox-based initramfs.
-        Order is critical: block -> encrypt (optional) -> lvm2 (optional) -> resume (optional) -> filesystems.
-        `resume` must find the swap device, so it runs once encrypt and lvm2 have created it, and before root is
-        mounted.
-
-        Args:
-            enable_resume: Whether the initramfs resumes from a hibernation image in swap.
-
-        Returns:
-            list[str]: The hooks, in order.
-        """
-        hooks = [
-            "base",
-            "udev",
-            "autodetect",
-            "microcode",
-            "modconf",
-            "kms",
-            "keyboard",
-            "keymap",
-            "consolefont",
-            "block",
-        ]  # Standard Arch busy-box hooks
-
-        if self._is_encrypt:
-            hooks.append("encrypt")
-
-        if self._is_lvm:
-            hooks.append("lvm2")
-
-        if enable_resume:
-            hooks.append("resume")
-
-        hooks.extend(["filesystems", "fsck"])
-
-        return hooks
-
-    def _build_encrypted_root_device(self) -> dict[str, str]:
-        """
-        Builds a dictionary that contains the physical root encrypted device block, e.g: /dev/vda2,
-        the logical device where the root filesystem shall be mounted, e.g: /dev/mapper/crypt_root
-        and the container name (e.g: crypt_root).
-        """
-        lvm_container_name = _encrypted_container_name(_LVM_PARTITION_NAME)
-        standard_container_name = _encrypted_container_name("root")
-
-        # Encryption plan will containing something like: {"device": "/dev/vda2", "name": "crypt_root"}
-        root_enc_info = next(
-            item
-            for item in self._build_encryption_plan()
-            if item["name"] in (lvm_container_name, standard_container_name)
-        )
-
-        physical_device = root_enc_info["device"]
-        container_name = root_enc_info["name"]
-
-        # In LVM layouts, `logical_device` will point to the root logical volume (e.g: /dev/mapper/vg0-lv_root)
-        # and in standard layouts it will point to the encrypted logical device (e.g: /dev/mapper/crypt_root)
-        logical_device = (
-            _lvm_device_name(self._lvm_config.vg_name, self._lvm_config.get_lv_name("root"))
-            if self._is_lvm
-            else _encrypted_device_name("root")
-        )
-
-        return {"physical_device": physical_device, "logical_device": logical_device, "container_name": container_name}
-
-    def _build_gpu_driver_packages(self) -> list[str]:
-        """
-        Builds the list of packages needed for GPU drivers depending on the user hardware.
-        Dynamical detection only will be performed if `packages.video_drivers.mode` is auto, will return
-        the user input otherwise.
-        """
-        match self._system.packages.video_drivers.mode:
-            case DriversModeEnum.NONE:
-                return []
-            case DriversModeEnum.MANUAL:
-                return self._system.packages.video_drivers.packages or []
-            case DriversModeEnum.AUTO:
-                packages = []
-                for vendor, _ in detect_gpus():
-                    packages.extend(_GPU_VENDOR_TO_DRIVERS_MAP[vendor])
-                # Return a deduplicated list
-                return list(dict.fromkeys(packages))
-            case unknown:  # pragma: no cover - exhaustiveness guard, unreachable by construction
-                assert_never(unknown)
+    # ----------------------
+    # Ansible variables
+    # ----------------------
 
     def _build_plan(self) -> dict[str, Any]:
         """
@@ -728,6 +429,325 @@ class Plan:
                 "version": self._machine.ref,
             }
         }
+
+    # ----------------------
+    # setup_disks helpers
+    # ----------------------
+
+    def _calculate_partition_size(self) -> _PartitionSizeMap:
+        """
+        Parses user input sizes (i.e "50 MiB") into exact MiB integers, dinamically resolving "100%FREE".
+        Returns a key-value map where key is the partition name and value is the size.
+        """
+        partition_size_map = {}
+        allocated_bytes = 0
+        dynamic_partition = None
+
+        partitions_raw = self._install.disks.partitions.model_dump(exclude_none=True)
+
+        """
+        NOTE: model_dump() preserves the field declaration order from `contract.PartitionsConfig`.
+        The partition layout therefore follows the order defined in the Pydantic model.
+        """
+
+        # Calculate fixed sizes
+        for part_name, size_str in partitions_raw.items():
+            if size_str == REST_OF_DISK_KEYWORD:
+                dynamic_partition = part_name
+                continue
+
+            size_bytes = convert_size_to_bytes(size_str)
+
+            allocated_bytes += size_bytes
+            partition_size_map[part_name] = _bytes_to_mib(size_bytes)
+
+        # Allocate remaining space to the 100%FREE partition (if any)
+        if dynamic_partition:
+            remaining_bytes = self._disk_total_usable_bytes - allocated_bytes
+            partition_size_map[dynamic_partition] = _bytes_to_mib(remaining_bytes)
+
+        return partition_size_map
+
+    def _calculate_lvm_partition_size(self) -> _PartitionSizeMap:
+        """
+        Combines all `_LVM_PARTITIONS` into one single partition that will be used to create LVM Physical Volume.
+        Returns a key-value map where key is the partition name and value is the size.
+        """
+        partition_size_map_lvm = self._partition_size_map.copy()
+        partition_size_map_lvm[_LVM_PARTITION_NAME] = _PESIZE_MIB
+
+        # Ensure that the PV has enough space for LUKS container + VG
+        if self._is_encrypt:
+            partition_size_map_lvm[_LVM_PARTITION_NAME] += _LUKS_CONTAINER_SIZE_MIB
+
+        for partition in _LVM_PARTITIONS:
+            if partition in self._partition_size_map:
+                del partition_size_map_lvm[partition]
+                partition_size_map_lvm[_LVM_PARTITION_NAME] += self._partition_size_map.get(partition, 0)
+
+        return partition_size_map_lvm
+
+    def _get_active_device(self, part_name: str, part_number: int) -> str:
+        """
+        Returns the final block device path for a given partition.
+        Resolves to the LUKS mapper device when encryption is enabled, for every partition except /boot (swap
+        included); otherwise returns the raw partition device path.
+        """
+        raw_device = _partition_device_name(self._disk, part_number)
+
+        if self._is_encrypt and part_name != "boot":
+            return _encrypted_device_name(part_name)
+
+        return raw_device
+
+    def _build_partition_plan(self) -> _PartitionPlan:
+        """
+        Builds a sequential list of dictionaries ready to be consumed by Ansible's `parted` module.
+        """
+        partition_plan = []
+        current_start_mib = _FIRST_PARTITION_START_MIB
+        current_part_number = 1
+        selected_partitions = self._partition_size_map_lvm if self._is_lvm else self._partition_size_map
+        label = "gpt" if self._is_boot_efi else "msdos"  # Parted partition scheme
+
+        for part_name, part_size in selected_partitions.items():
+            partition: _PartitionEntry = {
+                "number": current_part_number,
+                "device": _partition_device_name(self._disk, current_part_number),
+                "active_device": self._get_active_device(part_name, current_part_number),
+                "mount_path": _mount_path(part_name),
+                "part_start": current_start_mib,
+                "part_end": current_start_mib + part_size,
+                "label": label,
+                "name": part_name,
+                "flags": [],
+            }
+
+            if part_name == "boot":
+                partition["flags"] = ["esp"] if self._is_boot_efi else ["boot"]
+
+            elif part_name == _LVM_PARTITION_NAME:
+                partition["flags"] = ["lvm"]
+
+            partition_plan.append(partition)
+            current_part_number += 1
+            current_start_mib += part_size
+
+        return partition_plan
+
+    def _build_encryption_plan(self) -> _EncryptionPlan:
+        """
+        Build the list of disk partitions that will be encrypted using LUKS: every partition except /boot.
+        In an LVM layout, that is the PV, and with it every logical volume, swap included.
+        """
+        encryption_plan: _EncryptionPlan = [
+            {
+                "device": p["device"],
+                "name": _encrypted_container_name(p["name"]),
+            }
+            for p in self._partition_plan_map.values()
+            if p["name"] != "boot"
+        ]
+
+        return encryption_plan
+
+    def _build_mount_plan(self) -> _MountPlan:
+        """
+        Builds the partition device and destination paths for each mountpoint.
+
+        Dispatches to layout-specific helpers since the two layouts source their
+        device information differently.
+        """
+        mount_plan = self._build_mount_plan_lvm() if self._is_lvm else self._build_mount_plan_standard()
+
+        # Sort by path length so shorter root path (/mnt) are mounted before nested ones (/mnt/boot, /mnt/home)
+        mount_plan.sort(key=lambda x: len(x["path"]))
+
+        return mount_plan
+
+    def _build_mount_plan_standard(self) -> _MountPlan:
+        """
+        Build mount entries for a standard (non-LVM) layout.
+        Swap is excluded, it is activated separately, not mounted.
+        """
+        mount_plan: _MountPlan = [
+            {
+                "path": p["mount_path"],
+                "src": p["active_device"],
+                "fstype": _BOOT_FSTYPE if p["name"] == "boot" else _STANDARD_FSTYPE,
+            }
+            for p in self._partition_plan_map.values()
+            if p["name"] != "swap"
+        ]
+
+        return mount_plan
+
+    def _build_mount_plan_lvm(self) -> _MountPlan:
+        """
+        Build mount entries for an LVM layout.
+
+        Sources differ by partition type:
+        - LVM members (root, var, home): virtual devices under /dev/mapper, sourced
+            from `_partitions_size_map` - which still holds the original names, unlike
+            `_partition_plan_map` where they collapsed into a single `lvm_pv` entry.
+            Swap is an LVM member too, but it is activated, not mounted.
+        - boot: a real partition; device path derived from its number in
+            `_partition_plan_map`.
+        """
+        vg = self._lvm_config.vg_name
+
+        # Build `mount_plan` using list comprehension
+        mount_plan: _MountPlan = [
+            {
+                "path": _mount_path(partition),
+                "src": _lvm_device_name(vg, self._lvm_config.get_lv_name(partition)),
+                "fstype": _STANDARD_FSTYPE,
+            }
+            for partition in _LVM_PARTITIONS
+            if partition in self._partition_size_map and partition != "swap"
+        ]
+
+        # /boot is always a real partition, outside the VG (`PartitionsConfig.boot` is required)
+        boot_part = self._partition_plan_map["boot"]
+        boot_entry: _MountEntry = {
+            "path": boot_part["mount_path"],
+            "src": boot_part["active_device"],
+            "fstype": _BOOT_FSTYPE,
+        }
+        mount_plan.append(boot_entry)
+
+        return mount_plan
+
+    def _build_lvm_lv_plan(self) -> _LogicalVolumePlan:
+        """
+        Calculate the logical volumes size ensuring they're multiple of `_PESIZE_MIB` (rounded down if necessary).
+        """
+        lvm_plan = []
+
+        for partition in _LVM_PARTITIONS:
+            size = self._partition_size_map.get(partition)
+            if size:
+                lvm_plan.append({"lv": self._lvm_config.get_lv_name(partition), "size": _align_down(size, _PESIZE_MIB)})
+
+        return lvm_plan
+
+    def _get_swap_device(self) -> str | None:
+        """
+        Resolve the device swap is created and activated on.
+
+        In an LVM layout, swap is a logical volume of the VG, so it is encrypted along with the PV. In a standard
+        layout, it is its own partition, or its LUKS mapping when encryption is enabled.
+
+        Returns:
+            str | None: The swap device, or None if the config declares no swap.
+        """
+        if "swap" not in self._partition_size_map:
+            return None
+
+        if self._is_lvm:
+            return _lvm_device_name(self._lvm_config.vg_name, self._lvm_config.get_lv_name("swap"))
+
+        return self._partition_plan_map["swap"]["active_device"]
+
+    # ----------------------
+    # boot helpers
+    # ----------------------
+
+    def _build_mkinitcpio_hooks(self, enable_resume: bool) -> list[str]:
+        """
+        Builds the ordered list of mkinitcpio hooks for a busybox-based initramfs.
+        Order is critical: block -> encrypt (optional) -> lvm2 (optional) -> resume (optional) -> filesystems.
+        `resume` must find the swap device, so it runs once encrypt and lvm2 have created it, and before root is
+        mounted.
+
+        Args:
+            enable_resume: Whether the initramfs resumes from a hibernation image in swap.
+
+        Returns:
+            list[str]: The hooks, in order.
+        """
+        hooks = [
+            "base",
+            "udev",
+            "autodetect",
+            "microcode",
+            "modconf",
+            "kms",
+            "keyboard",
+            "keymap",
+            "consolefont",
+            "block",
+        ]  # Standard Arch busy-box hooks
+
+        if self._is_encrypt:
+            hooks.append("encrypt")
+
+        if self._is_lvm:
+            hooks.append("lvm2")
+
+        if enable_resume:
+            hooks.append("resume")
+
+        hooks.extend(["filesystems", "fsck"])
+
+        return hooks
+
+    def _build_encrypted_root_device(self) -> dict[str, str]:
+        """
+        Builds a dictionary that contains the physical root encrypted device block, e.g: /dev/vda2,
+        the logical device where the root filesystem shall be mounted, e.g: /dev/mapper/crypt_root
+        and the container name (e.g: crypt_root).
+        """
+        lvm_container_name = _encrypted_container_name(_LVM_PARTITION_NAME)
+        standard_container_name = _encrypted_container_name("root")
+
+        # Encryption plan will containing something like: {"device": "/dev/vda2", "name": "crypt_root"}
+        root_enc_info = next(
+            item
+            for item in self._build_encryption_plan()
+            if item["name"] in (lvm_container_name, standard_container_name)
+        )
+
+        physical_device = root_enc_info["device"]
+        container_name = root_enc_info["name"]
+
+        # In LVM layouts, `logical_device` will point to the root logical volume (e.g: /dev/mapper/vg0-lv_root)
+        # and in standard layouts it will point to the encrypted logical device (e.g: /dev/mapper/crypt_root)
+        logical_device = (
+            _lvm_device_name(self._lvm_config.vg_name, self._lvm_config.get_lv_name("root"))
+            if self._is_lvm
+            else _encrypted_device_name("root")
+        )
+
+        return {"physical_device": physical_device, "logical_device": logical_device, "container_name": container_name}
+
+    # ----------------------
+    # packages helpers
+    # ----------------------
+
+    def _build_gpu_driver_packages(self) -> list[str]:
+        """
+        Builds the list of packages needed for GPU drivers depending on the user hardware.
+        Dynamical detection only will be performed if `packages.video_drivers.mode` is auto, will return
+        the user input otherwise.
+        """
+        match self._system.packages.video_drivers.mode:
+            case DriversModeEnum.NONE:
+                return []
+            case DriversModeEnum.MANUAL:
+                return self._system.packages.video_drivers.packages or []
+            case DriversModeEnum.AUTO:
+                packages = []
+                for vendor, _ in detect_gpus():
+                    packages.extend(_GPU_VENDOR_TO_DRIVERS_MAP[vendor])
+                # Return a deduplicated list
+                return list(dict.fromkeys(packages))
+            case unknown:  # pragma: no cover - exhaustiveness guard, unreachable by construction
+                assert_never(unknown)
+
+    # ----------------------
+    # Secrets
+    # ----------------------
 
     def _build_secrets(self) -> dict[str, str]:
         """
