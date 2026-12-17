@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pytest
 from pydantic import TypeAdapter, ValidationError, ValidationInfo
+from pydantic_core import PydanticCustomError
 
 from keystone import contract
 from keystone.contract import (
@@ -38,7 +39,7 @@ from keystone.contract import (
     convert_size_to_bytes,
 )
 from keystone.exceptions import ProbeToolMissing
-from tests.fixtures import GIB, MIB, PASSWORD_HASH, SSH_KEY
+from tests.fixtures import GIB, MIB, PASSWORD_HASH, SSH_KEY, validation_errors
 
 # ----------------------
 # Fixtures
@@ -133,8 +134,10 @@ def test_size_types_minimum(validate, size_type, minimum, below):
     """
     assert validate(size_type, minimum) == minimum
 
-    with pytest.raises(ValidationError, match="below the minimum size"):
+    with pytest.raises(ValidationError) as exc_info:
         validate(size_type, below)
+
+    assert validation_errors(exc_info.value) == [((), "size_below_minimum", {"value": below, "minimum": minimum})]
 
 
 @pytest.mark.parametrize("size_type", [SizeBoot, SizeRoot, SizeSwap, SizeHome, SizeVar])
@@ -150,8 +153,10 @@ def test_size_types_reject_bad_format(validate, value):
     """
     Test that sizes outside the "<integer> MiB|GiB" format are rejected with a hint.
     """
-    with pytest.raises(ValidationError, match="is not a valid size"):
+    with pytest.raises(ValidationError) as exc_info:
         validate(SizeRoot, value)
+
+    assert validation_errors(exc_info.value) == [((), "invalid_size", {"value": value})]
 
 
 def test_size_types_keep_original_string(validate):
@@ -182,8 +187,10 @@ def test_lvm_name_invalid(validate, value):
     """
     Test that a leading hyphen, reserved names and illegal characters are rejected.
     """
-    with pytest.raises(ValidationError, match="is not a valid LVM name"):
+    with pytest.raises(ValidationError) as exc_info:
         validate(LVMName, value)
+
+    assert validation_errors(exc_info.value) == [((), "invalid_lvm_name", {"value": value})]
 
 
 @pytest.mark.parametrize("value", ["keystone", "my-box", "box1", "a", "a" * 63, "1box", "BOX"])
@@ -204,8 +211,10 @@ def test_hostname_invalid(validate, value):
 
     A dotted hostname would end up duplicated in /etc/hosts, where keystone appends the domain to build the FQDN.
     """
-    with pytest.raises(ValidationError, match="is not a valid hostname"):
+    with pytest.raises(ValidationError) as exc_info:
         validate(Hostname, value)
+
+    assert validation_errors(exc_info.value) == [((), "invalid_hostname", {"value": value})]
 
 
 @pytest.mark.parametrize(
@@ -230,8 +239,10 @@ def test_domain(validate, value, valid):
     if valid:
         assert validate(Domain, value) == value
     else:
-        with pytest.raises(ValidationError, match="is not a valid domain"):
+        with pytest.raises(ValidationError) as exc_info:
             validate(Domain, value)
+
+        assert validation_errors(exc_info.value) == [((), "invalid_domain", {"value": value})]
 
 
 @pytest.mark.parametrize("value", ["tester", "_svc", "user_1", "user-1", "a", "a" * 32])
@@ -247,8 +258,10 @@ def test_username_invalid(validate, value):
     """
     Test that an uppercase or non-letter start, illegal characters and names over 32 chars are rejected.
     """
-    with pytest.raises(ValidationError, match="is not a valid username"):
+    with pytest.raises(ValidationError) as exc_info:
         validate(Username, value)
+
+    assert validation_errors(exc_info.value) == [((), "invalid_username", {"value": value})]
 
 
 @pytest.mark.parametrize("value", [PASSWORD_HASH, "$6$s$h", "$6$rounds=5000$salt$hash"])
@@ -267,8 +280,10 @@ def test_password_hash_invalid(validate, value):
     """
     Test that plaintext passwords and every non SHA-512 scheme are rejected, pointing to `mkpasswd`.
     """
-    with pytest.raises(ValidationError, match="mkpasswd -m sha-512"):
+    with pytest.raises(ValidationError) as exc_info:
         validate(PasswordHash, value)
+
+    assert validation_errors(exc_info.value) == [((), "password_not_hashed", None)]
 
 
 @pytest.mark.parametrize("value", ["home", "My Network!", "a", "a" * 32, "free ascii ~"])
@@ -321,8 +336,10 @@ def test_ssh_public_key_invalid(validate, value):
     """
     Test that private keys, unsupported types and malformed lines are rejected.
     """
-    with pytest.raises(ValidationError, match="never a private key"):
+    with pytest.raises(ValidationError) as exc_info:
         validate(SSHPublicKey, value)
+
+    assert validation_errors(exc_info.value) == [((), "invalid_ssh_public_key", None)]
 
 
 @pytest.mark.parametrize("value", ["neovim", "base-devel", "lib32-mesa", "gtk3", "python3.12", "c++utilities", "0ad"])
@@ -338,8 +355,10 @@ def test_package_name_invalid(validate, value):
     """
     Test that uppercase, a leading symbol, spaces and version constraints are rejected.
     """
-    with pytest.raises(ValidationError, match="is not a valid package name"):
+    with pytest.raises(ValidationError) as exc_info:
         validate(PackageName, value)
+
+    assert validation_errors(exc_info.value) == [((), "invalid_package_name", {"value": value})]
 
 
 # ----------------------
@@ -447,8 +466,11 @@ def test_require_env_var_error_never_contains_value(live_system):
     """
     Test that the error message shows a placeholder, never a secret.
     """
-    with pytest.raises(ValueError, match=r"SOME_VAR=<secret> keystone install"):
+    with pytest.raises(PydanticCustomError) as exc_info:
         contract._require_env_var("SOME_VAR", "WiFi")
+
+    assert (exc_info.value.type, exc_info.value.context) == ("env_var_unset", {"name": "SOME_VAR", "feature": "WiFi"})
+    assert "SOME_VAR=<secret> keystone install" in exc_info.value.message()
 
 
 def test_require_packages_exist_missing(live_system):
@@ -457,8 +479,10 @@ def test_require_packages_exist_missing(live_system):
     """
     live_system.packages_not_found.return_value = ["foo", "bar"]
 
-    with pytest.raises(ValueError, match="Not found in the official repositories: foo, bar"):
+    with pytest.raises(PydanticCustomError) as exc_info:
         contract._require_packages_exist(["neovim", "foo", "bar"])
+
+    assert (exc_info.value.type, exc_info.value.context) == ("packages_not_found", {"packages": "foo, bar"})
 
 
 def test_require_packages_exist_without_sync_dbs(live_system):
@@ -467,8 +491,10 @@ def test_require_packages_exist_without_sync_dbs(live_system):
     """
     live_system.pacman_sync_dbs_present.return_value = False
 
-    with pytest.raises(ValueError, match=r"pacman -Sy"):
+    with pytest.raises(PydanticCustomError) as exc_info:
         contract._require_packages_exist(["neovim"])
+
+    assert exc_info.value.type == "pacman_sync_dbs_missing"
     live_system.packages_not_found.assert_not_called()
 
 
@@ -479,6 +505,8 @@ def test_require_packages_exist_pacman_error(live_system):
     failure = ProbeToolMissing(["pacman", "-Sp"], "pacman")
     live_system.packages_not_found.side_effect = failure
 
-    with pytest.raises(ValueError, match="`pacman` isn't installed") as exc_info:
+    with pytest.raises(PydanticCustomError) as exc_info:
         contract._require_packages_exist(["neovim"])
+
+    assert (exc_info.value.type, exc_info.value.context) == ("pacman_failed", {"error": failure.msg})
     assert exc_info.value.__cause__ is failure

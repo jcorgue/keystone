@@ -20,7 +20,7 @@ import re
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, LiteralString
 
 import yaml
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -36,6 +36,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from .__version__ import __version__
 from .exceptions import (
@@ -294,14 +295,18 @@ def _format_bytes(size_bytes: int) -> str:
 # ----------------------
 
 
-def _pattern_validator(pattern: re.Pattern[str], err_msg: str) -> Callable[[str], str]:
+def _pattern_validator(
+    pattern: re.Pattern[str], error_type: LiteralString, err_msg: LiteralString
+) -> Callable[[str], str]:
     """
     Build a validator function that enforces a regex pattern.
 
     Args:
         pattern: Compiled regex the value must fully match.
-        err_msg: Error message raised when the value does not match. May include
-            a `{value}` placeholder, filled in with the offending value.
+        error_type: The error's `type`, e.g. `invalid_hostname`.
+        err_msg: Error message raised when the value does not match. May include a `{value}` placeholder, filled in
+            with the offending value, which then goes in the error's context. Without it, the value stays out of the
+            context: a password or a private key must not be repeated.
 
     Returns:
         A callable suitable for `Annotated[str, AfterValidator(...)]`.
@@ -309,7 +314,7 @@ def _pattern_validator(pattern: re.Pattern[str], err_msg: str) -> Callable[[str]
 
     def _validate(value: str) -> str:
         if not pattern.match(value):
-            raise ValueError(err_msg.format(value=value))
+            raise PydanticCustomError(error_type, err_msg, {"value": value} if "{value}" in err_msg else None)
         return value
 
     return _validate
@@ -334,7 +339,7 @@ def _default_if_none(default_value: Any) -> Callable[[Any], Any]:
     return _coerce
 
 
-def _size_validator(pattern: re.Pattern[str], min_size_bytes: int, err_msg: str) -> Callable[[str], str]:
+def _size_validator(pattern: re.Pattern[str], min_size_bytes: int, err_msg: LiteralString) -> Callable[[str], str]:
     """
     Build a validator function that enforces a pattern and a minimum size.
 
@@ -356,13 +361,17 @@ def _size_validator(pattern: re.Pattern[str], min_size_bytes: int, err_msg: str)
 
         m = pattern.match(value)
         if m is None:
-            raise ValueError(err_msg.format(value=value))
+            raise PydanticCustomError("invalid_size", err_msg, {"value": value})
 
         # Parsed without extra validation - the pattern already guarantees expected input
         size_bytes = convert_size_to_bytes(value)
 
         if size_bytes < min_size_bytes:
-            raise ValueError(f"'{value}' is below the minimum size of {_format_bytes(min_size_bytes)} for this field")
+            raise PydanticCustomError(
+                "size_below_minimum",
+                "'{value}' is below the minimum size of {minimum} for this field",
+                {"value": value, "minimum": _format_bytes(min_size_bytes)},
+            )
 
         return value
 
@@ -398,12 +407,14 @@ def _require_env_var(name: str, feature: str) -> None:
         feature: Human-readable feature that needs it, used in the error message.
 
     Raises:
-        ValueError: If the variable is unset or empty.
+        PydanticCustomError: `env_var_unset`, if the variable is unset or empty.
     """
     if env_var(name) is None:
-        raise ValueError(
-            f"You must set the environment variable '{name}' to enable {feature}. "
-            f"E.g: `{name}=<secret> keystone install`"
+        raise PydanticCustomError(
+            "env_var_unset",
+            "You must set the environment variable '{name}' to enable {feature}. "
+            "E.g: `{name}=<secret> keystone install`",
+            {"name": name, "feature": feature},
         )
 
 
@@ -418,21 +429,28 @@ def _require_packages_exist(names: list[str]) -> None:
         names: Package names as written in the config.
 
     Raises:
-        ValueError: If the sync databases are missing, pacman can't be queried, or a name doesn't resolve.
+        PydanticCustomError: `pacman_sync_dbs_missing`, `pacman_failed` or `packages_not_found`.
     """
     if not pacman_sync_dbs_present():
-        raise ValueError(
+        raise PydanticCustomError(
+            "pacman_sync_dbs_missing",
             "pacman sync databases are missing, so packages can't be checked. Run `pacman -Sy` first "
-            "(bootstrap.sh does it on the ISO), or validate with --schema-only."
+            "(bootstrap.sh does it on the ISO), or validate with --schema-only.",
         )
 
     try:
         missing = packages_not_found(names)
     except ProbeFailed as e:
-        raise ValueError(f"Could not check packages with pacman: {e}") from e
+        raise PydanticCustomError(
+            "pacman_failed", "Could not check packages with pacman: {error}", {"error": e.msg}
+        ) from e
 
     if missing:
-        raise ValueError(f"Not found in the official repositories: {', '.join(missing)}")
+        raise PydanticCustomError(
+            "packages_not_found",
+            "Not found in the official repositories: {packages}",
+            {"packages": ", ".join(missing)},
+        )
 
 
 # ----------------------
@@ -464,6 +482,7 @@ LVMName = Annotated[
     AfterValidator(
         _pattern_validator(
             pattern=_LVM_NAME_PATTERN,
+            error_type="invalid_lvm_name",
             err_msg="'{value}' is not a valid LVM name. Must contain only letters, numbers, "
             "underscores, periods, or plus signs, cannot start with a hyphen, "
             "and cannot be a reserved name (such as '.', '..', 'snapshot', or 'pvmove').",
@@ -476,6 +495,7 @@ Hostname = Annotated[
     AfterValidator(
         _pattern_validator(
             pattern=_HOSTNAME_PATTERN,
+            error_type="invalid_hostname",
             err_msg="'{value}' is not a valid hostname (a single RFC 1123 label: up to 63 alphanumeric "
             "characters or hyphens, no leading/trailing hyphen, no dots; set the domain in `network.domain`)",
         )
@@ -484,7 +504,11 @@ Hostname = Annotated[
 
 Domain = Annotated[
     str,
-    AfterValidator(_pattern_validator(pattern=_DOMAIN_PATTERN, err_msg="'{value}' is not a valid domain")),
+    AfterValidator(
+        _pattern_validator(
+            pattern=_DOMAIN_PATTERN, error_type="invalid_domain", err_msg="'{value}' is not a valid domain"
+        )
+    ),
 ]
 
 Username = Annotated[
@@ -492,6 +516,7 @@ Username = Annotated[
     AfterValidator(
         _pattern_validator(
             pattern=_USERNAME_PATTERN,
+            error_type="invalid_username",
             err_msg="'{value}' is not a valid username "
             "(lowercase start, alphanumeric/underscore/hyphen, max 32 characters)",
         )
@@ -503,6 +528,7 @@ PasswordHash = Annotated[
     AfterValidator(
         _pattern_validator(
             pattern=_PASSWORD_HASH_PATTERN,
+            error_type="password_not_hashed",
             err_msg="system.password must be a SHA-512 crypt hash (format: $6$<salt>$<hash>), "
             "never a plaintext password. Generate one with `mkpasswd -m sha-512`",
         )
@@ -519,6 +545,7 @@ SSHPublicKey = Annotated[
     AfterValidator(
         _pattern_validator(
             pattern=_SSH_PUBKEY_PATTERN,
+            error_type="invalid_ssh_public_key",
             err_msg="security.ssh.ssh_key must be a public key line (e.g. 'ssh-ed25519 "
             "AAAA... user@host'), never a private key",
         )
@@ -527,7 +554,13 @@ SSHPublicKey = Annotated[
 
 PackageName = Annotated[
     str,
-    AfterValidator(_pattern_validator(pattern=_PACKAGE_NAME_PATTERN, err_msg="'{value}' is not a valid package name")),
+    AfterValidator(
+        _pattern_validator(
+            pattern=_PACKAGE_NAME_PATTERN,
+            error_type="invalid_package_name",
+            err_msg="'{value}' is not a valid package name",
+        )
+    ),
 ]
 
 SSHPermitRootLogin = Annotated[
@@ -571,7 +604,8 @@ class EncryptionConfig(_StrictModel):
         Skipped when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If encryption is enabled but the environment variable is unset or empty.
+            PydanticCustomError: `env_var_unset`, if encryption is enabled but the environment variable is unset or
+                empty.
         """
         if self.enabled and not _is_schema_only(info):
             _require_env_var(self.passphrase_env_var, "encryption")
@@ -595,7 +629,7 @@ class LVMConfig(_StrictModel):
         Check that each logical volume has a distinct name within the volume group.
 
         Raises:
-            ValueError: If two or more LV fields share a name.
+            PydanticCustomError: `duplicate_lv_name`, if two or more LV fields share a name.
         """
         fields_by_name: dict[str, list[str]] = {}
         for field, name in self.model_dump(exclude={"vg_name"}).items():
@@ -603,7 +637,11 @@ class LVMConfig(_StrictModel):
 
         for name, fields in fields_by_name.items():
             if len(fields) > 1:
-                raise ValueError(f"Duplicate LV name '{name}' in {', '.join(fields)}")
+                raise PydanticCustomError(
+                    "duplicate_lv_name",
+                    "Duplicate LV name '{name}' in {fields}",
+                    {"name": name, "fields": ", ".join(fields)},
+                )
         return self
 
     def get_lv_name(self, partition: str) -> str:
@@ -637,11 +675,15 @@ class PartitionsConfig(_StrictModel):
         validation too.
 
         Raises:
-            ValueError: If more than one partition uses `REST_OF_DISK_KEYWORD`.
+            PydanticCustomError: `several_rest_of_disk`, if more than one partition uses `REST_OF_DISK_KEYWORD`.
         """
         sizes = self.model_dump(exclude_none=True).values()
         if list(sizes).count(REST_OF_DISK_KEYWORD) > 1:
-            raise ValueError(f"Only one partition can use the value '{REST_OF_DISK_KEYWORD}'")
+            raise PydanticCustomError(
+                "several_rest_of_disk",
+                "Only one partition can use the value '{keyword}'",
+                {"keyword": REST_OF_DISK_KEYWORD},
+            )
         return self
 
 
@@ -664,13 +706,15 @@ class DiskConfig(_StrictModel):
         Skipped entirely when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If the disk doesn't exist, or the requested partitions exceed the disk's available space.
+            PydanticCustomError: `disk_not_found`, `disk_too_small` or `rest_of_disk_too_small`.
         """
         if _is_schema_only(info):
             return self
 
         if not disk_exists(self.disk):
-            raise ValueError(f"Disk '{self.disk}' was not found on this machine")
+            raise PydanticCustomError(
+                "disk_not_found", "Disk '{disk}' was not found on this machine", {"disk": self.disk}
+            )
 
         is_lvm = self.layout == "lvm"
         requested_bytes = 0
@@ -689,9 +733,14 @@ class DiskConfig(_StrictModel):
             requested_bytes += convert_size_to_bytes(size)
 
         if requested_bytes > available_bytes:
-            raise ValueError(
-                f"Requested partitions total {_format_bytes(requested_bytes)} but "
-                f"'{self.disk}' only has {_format_bytes(available_bytes)} available"
+            raise PydanticCustomError(
+                "disk_too_small",
+                "Requested partitions total {requested} but '{disk}' only has {available} available",
+                {
+                    "disk": self.disk,
+                    "requested": _format_bytes(requested_bytes),
+                    "available": _format_bytes(available_bytes),
+                },
             )
 
         # Ensure that remaining space is enough for the partition which choose it (if any)
@@ -700,10 +749,15 @@ class DiskConfig(_StrictModel):
             min_partition_size = _MIN_SIZE_MAP[dynamic_partition]
 
             if remaining_space < min_partition_size:
-                raise ValueError(
-                    f"Minimum size for partition '{dynamic_partition}' "
-                    f"is {_format_bytes(min_partition_size)} "
-                    f"and there's only {_format_bytes(remaining_space)} left in '{self.disk}'"
+                raise PydanticCustomError(
+                    "rest_of_disk_too_small",
+                    "Minimum size for partition '{partition}' is {minimum} and there's only {left} left in '{disk}'",
+                    {
+                        "disk": self.disk,
+                        "partition": dynamic_partition,
+                        "minimum": _format_bytes(min_partition_size),
+                        "left": _format_bytes(remaining_space),
+                    },
                 )
 
         return self
@@ -720,8 +774,9 @@ class DiskConfig(_StrictModel):
         Skipped when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If a volume group spans the target disk and another one, or, in the LVM layout, if a volume
-                group with the configured name has a physical volume on another disk.
+            PydanticCustomError: `vg_spans_disks` if a volume group spans the target disk and another one, or, in the
+                LVM layout, `vg_name_taken` if a volume group with the configured name has a physical volume on
+                another disk.
         """
         if _is_schema_only(info):
             return self
@@ -733,9 +788,11 @@ class DiskConfig(_StrictModel):
         for vg, devices in volume_groups.items():
             other_disks = devices - {self.disk}
             if self.disk in devices and other_disks:
-                raise ValueError(
-                    f"Volume group '{vg}' spans '{self.disk}' and {', '.join(sorted(other_disks))}: "
-                    "installing would destroy it; move it off the disk or choose another one"
+                raise PydanticCustomError(
+                    "vg_spans_disks",
+                    "Volume group '{vg}' spans '{disk}' and {other_disks}: installing would destroy it; move it off "
+                    "the disk or choose another one",
+                    {"vg": vg, "disk": self.disk, "other_disks": ", ".join(sorted(other_disks))},
                 )
 
         # Two volume groups with the same name can't be active at once
@@ -744,9 +801,10 @@ class DiskConfig(_StrictModel):
             other_disks = volume_groups.get(vg_name, set()) - {self.disk}
 
             if other_disks:
-                raise ValueError(
-                    f"A volume group named '{vg_name}' already exists on {', '.join(sorted(other_disks))}: choose "
-                    "another `lvm_config.vg_name`"
+                raise PydanticCustomError(
+                    "vg_name_taken",
+                    "A volume group named '{vg}' already exists on {other_disks}: choose another `lvm_config.vg_name`",
+                    {"vg": vg_name, "other_disks": ", ".join(sorted(other_disks))},
                 )
 
         return self
@@ -767,10 +825,10 @@ class WifiConfig(_StrictModel):
         Ensure that `ssid` has a value if `enabled` is True.
 
         Raises:
-            ValueError: If wifi.enabled is True but no ssid is set.
+            PydanticCustomError: `wifi_without_ssid`, if wifi.enabled is True but no ssid is set.
         """
         if self.enabled and not self.ssid:
-            raise ValueError("You must set an SSID to enable WiFi")
+            raise PydanticCustomError("wifi_without_ssid", "You must set an SSID to enable WiFi")
         return self
 
     @model_validator(mode="after")
@@ -781,7 +839,7 @@ class WifiConfig(_StrictModel):
         Skipped when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If WiFi is enabled but the environment variable is unset or empty.
+            PydanticCustomError: `env_var_unset`, if WiFi is enabled but the environment variable is unset or empty.
         """
         if self.enabled and not _is_schema_only(info):
             _require_env_var(self.passphrase_env_var, "WiFi")
@@ -793,13 +851,15 @@ class WifiConfig(_StrictModel):
         Check that a wireless interface is available if WiFi is configured.
 
         Raises:
-            ValueError: If wifi.enabled but no wireless interface was found.
+            PydanticCustomError: `no_wifi_interface`, if wifi.enabled but no wireless interface was found.
         """
         if _is_schema_only(info):
             return self
 
         if self.enabled and wifi_interface() is None:
-            raise ValueError("WiFi is configured but no wireless interface was detected on this system.")
+            raise PydanticCustomError(
+                "no_wifi_interface", "WiFi is configured but no wireless interface was detected on this system."
+            )
         return self
 
 
@@ -841,17 +901,21 @@ class SystemConfig(_StrictModel):
         Skipped entirely when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If any of locale, time_region, or keymap is not available.
+            PydanticCustomError: `locale_not_found`, `time_region_not_found` or `keymap_not_found`.
         """
         if _is_schema_only(info):
             return self
 
         if not locale_exists(self.locale):
-            raise ValueError(f"Locale '{self.locale}' is not available on this system")
+            raise PydanticCustomError(
+                "locale_not_found", "Locale '{locale}' is not available on this system", {"locale": self.locale}
+            )
         if not timezone_exists(self.time_region):
-            raise ValueError(f"Time region '{self.time_region}' does not exist")
+            raise PydanticCustomError(
+                "time_region_not_found", "Time region '{time_region}' does not exist", {"time_region": self.time_region}
+            )
         if not keymap_exists(self.keymap):
-            raise ValueError(f"Keymap '{self.keymap}' is not available")
+            raise PydanticCustomError("keymap_not_found", "Keymap '{keymap}' is not available", {"keymap": self.keymap})
 
         return self
 
@@ -872,12 +936,13 @@ class SSHConfig(_StrictModel):
         Ensure SSH is not enabled without a key to authorize.
 
         Raises:
-            ValueError: If ssh.enabled is True but no ssh_key is set.
+            PydanticCustomError: `ssh_without_key`, if ssh.enabled is True but no ssh_key is set.
         """
         if self.enabled and not self.ssh_key:
-            raise ValueError(
-                "security.ssh.enabled is true but no ssh_key was provided - "
-                "SSH would be enabled with no way to authenticate"
+            raise PydanticCustomError(
+                "ssh_without_key",
+                "security.ssh.enabled is true but no ssh_key was provided - SSH would be enabled with no way to "
+                "authenticate",
             )
         return self
 
@@ -909,9 +974,10 @@ class VideoDrivers(_StrictModel):
     @model_validator(mode="after")
     def validate_manual_requires_packages(self) -> VideoDrivers:
         if self.mode == DriversModeEnum.MANUAL and not self.packages:
-            raise ValueError(
-                "packages.video_drivers.mode is 'manual' but no packages were provided - "
-                "set packages.video_drivers.packages to a list of driver package names."
+            raise PydanticCustomError(
+                "manual_drivers_without_packages",
+                "packages.video_drivers.mode is 'manual' but no packages were provided - set "
+                "packages.video_drivers.packages to a list of driver package names.",
             )
         return self
 
@@ -923,7 +989,7 @@ class VideoDrivers(_StrictModel):
         Skipped when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If the sync databases are missing, pacman can't be queried, or a name doesn't resolve.
+            PydanticCustomError: See `_require_packages_exist`.
         """
         if self.mode == DriversModeEnum.MANUAL and self.packages and not _is_schema_only(info):
             _require_packages_exist(self.packages)
@@ -941,19 +1007,22 @@ class VideoDrivers(_StrictModel):
         gpus = detect_gpus()
 
         if not gpus:
-            raise ValueError(
+            raise PydanticCustomError(
+                "no_gpu_detected",
                 "No GPU detected (or unrecognized). If this is unexpected, set `packages.video_drivers.mode` to "
                 "'manual' and list the packages. To skip driver installation, set `packages.video_drivers.mode` to "
-                "'none'."
+                "'none'.",
             )
 
         for vendor, chip in gpus:
             chip_prefix = chip[:2] if chip else ""  # Extract the two first letter of the chip
             if vendor == "nvidia" and is_legacy_nvidia_gpu(chip_prefix):
-                raise ValueError(
-                    f"Legacy NVIDIA GPU detected ({chip}) - automatic driver selection is not supported. "
+                raise PydanticCustomError(
+                    "legacy_nvidia_gpu",
+                    "Legacy NVIDIA GPU detected ({chip}) - automatic driver selection is not supported. "
                     "Set `packages.video_drivers.mode` to 'manual'. See: https://wiki.archlinux.org/title/NVIDIA. "
-                    "If want to skip drivers installation, set `packages.video_drivers.mode` to 'none'."
+                    "If want to skip drivers installation, set `packages.video_drivers.mode` to 'none'.",
+                    {"chip": chip},
                 )
 
         return self
@@ -978,7 +1047,7 @@ class PackagesConfig(_StrictModel):
         Skipped when schema_only=True (see `_is_schema_only` docstring).
 
         Raises:
-            ValueError: If the sync databases are missing, pacman can't be queried, or a name doesn't resolve.
+            PydanticCustomError: See `_require_packages_exist`.
         """
         if value and not _is_schema_only(info):
             _require_packages_exist(value)
@@ -1038,16 +1107,20 @@ class RepoManifest(_StrictModel):
     @classmethod
     def validate_keystone_specifier_set(cls, value: str) -> str:
         """Validate that `keystone` is a non-empty PEP 440 version specifier, e.g. '>=0.3,<0.4'."""
-        err_msg = f"'{value}' is not a valid version specifier (PEP 440), e.g. '>=0.3,<0.4' or '==0.3.2'"
+        error = PydanticCustomError(
+            "invalid_version_specifier",
+            "'{value}' is not a valid version specifier (PEP 440), e.g. '>=0.3,<0.4' or '==0.3.2'",
+            {"value": value},
+        )
 
         try:
             specifier = SpecifierSet(value)
         except InvalidSpecifier:
-            raise ValueError(err_msg) from None
+            raise error from None
 
         # `packaging` parses an empty string as a specifier that matches every version, i.e. no requirement at all
         if not specifier:
-            raise ValueError(err_msg)
+            raise error
 
         return value
 

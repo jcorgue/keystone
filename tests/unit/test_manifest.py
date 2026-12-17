@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from keystone import contract
 from keystone.contract import CONFIG_SCHEMA_VERSION, RepoManifest, check_manifest
 from keystone.exceptions import IncompatibleKeystoneVersion, UnsupportedSchemaVersion
+from tests.fixtures import validation_errors
 
 # ----------------------
 # Fixtures
@@ -84,10 +85,10 @@ def test_manifest_invalid_specifiers(specifier):
     """
     Test that a value that isn't a non-empty PEP 440 specifier is rejected, with an example of the expected format.
     """
-    with pytest.raises(ValidationError, match="is not a valid version specifier") as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         _manifest(keystone=specifier)
 
-    assert exc_info.value.errors()[0]["loc"] == ("keystone",)
+    assert validation_errors(exc_info.value) == [(("keystone",), "invalid_version_specifier", {"value": specifier})]
     assert "'>=0.3,<0.4'" in str(exc_info.value)
 
 

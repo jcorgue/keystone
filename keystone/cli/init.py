@@ -54,7 +54,7 @@ def _check_with[T](adapter: TypeAdapter[T]) -> Callable[[T], T]:
         try:
             return adapter.validate_python(value)
         except ValidationError as e:
-            raise click.BadParameter(e.errors()[0]["msg"].removeprefix("Value error, ")) from e
+            raise click.BadParameter(e.errors()[0]["msg"]) from e
 
     return _check
 

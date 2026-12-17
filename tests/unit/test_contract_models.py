@@ -28,6 +28,7 @@ from tests.fixtures import (
     WIFI_ENV_VAR,
     WIFI_PASSPHRASE,
     WIFI_SSID,
+    validation_errors,
 )
 
 # ----------------------
@@ -277,8 +278,10 @@ def test_schema_only_still_checks_schema(make_system, system_data):
     """
     system_data["system"]["user"]["password"] = "plaintext"
 
-    with pytest.raises(ValidationError, match="mkpasswd"):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(system_data, schema_only=True)
+
+    assert validation_errors(exc_info.value) == [(("system", "user", "password"), "password_not_hashed", None)]
 
 
 # ----------------------
@@ -287,7 +290,7 @@ def test_schema_only_still_checks_schema(make_system, system_data):
 
 
 _PASSPHRASES = pytest.mark.parametrize(
-    "kind, path, section, env_var, passphrase, message",
+    "kind, path, section, env_var, passphrase, feature",
     [
         pytest.param(
             "install",
@@ -295,7 +298,7 @@ _PASSPHRASES = pytest.mark.parametrize(
             {"enabled": True},
             LUKS_ENV_VAR,
             LUKS_PASSPHRASE,
-            "to enable encryption",
+            "encryption",
             id="luks",
         ),
         pytest.param(
@@ -304,7 +307,7 @@ _PASSPHRASES = pytest.mark.parametrize(
             {"enabled": True, "ssid": WIFI_SSID},
             WIFI_ENV_VAR,
             WIFI_PASSPHRASE,
-            "to enable WiFi",
+            "WiFi",
             id="wifi",
         ),
     ],
@@ -322,18 +325,20 @@ def _with_section(request: pytest.FixtureRequest, kind: str, path: tuple[str, st
 
 
 @_PASSPHRASES
-def test_passphrase_env_var_required(request, kind, path, section, env_var, passphrase, message):
+def test_passphrase_env_var_required(request, kind, path, section, env_var, passphrase, feature):
     """
     Test that enabling the feature without its passphrase variable fails, naming the variable.
     """
     make, data = _with_section(request, kind, path, section)
 
-    with pytest.raises(ValidationError, match=f"'{env_var}' {message}"):
+    with pytest.raises(ValidationError) as exc_info:
         make(data)
+
+    assert validation_errors(exc_info.value) == [(path, "env_var_unset", {"name": env_var, "feature": feature})]
 
 
 @_PASSPHRASES
-def test_passphrase_env_var_set(live_system, request, kind, path, section, env_var, passphrase, message):
+def test_passphrase_env_var_set(live_system, request, kind, path, section, env_var, passphrase, feature):
     """
     Test that the feature passes once its passphrase variable is set.
     """
@@ -344,15 +349,16 @@ def test_passphrase_env_var_set(live_system, request, kind, path, section, env_v
 
 
 @_PASSPHRASES
-def test_passphrase_custom_env_var(live_system, request, kind, path, section, env_var, passphrase, message):
+def test_passphrase_custom_env_var(live_system, request, kind, path, section, env_var, passphrase, feature):
     """
     Test that a custom `passphrase_env_var` is the one checked: the default variable doesn't count.
     """
     live_system.env[env_var] = passphrase
     make, data = _with_section(request, kind, path, {**section, "passphrase_env_var": "MY_PASSPHRASE"})
 
-    with pytest.raises(ValidationError, match=f"'MY_PASSPHRASE' {message}"):
+    with pytest.raises(ValidationError) as exc_info:
         make(data)
+    assert validation_errors(exc_info.value) == [(path, "env_var_unset", {"name": "MY_PASSPHRASE", "feature": feature})]
 
     live_system.env["MY_PASSPHRASE"] = passphrase
     make(data)
@@ -360,7 +366,7 @@ def test_passphrase_custom_env_var(live_system, request, kind, path, section, en
 
 @_PASSPHRASES
 def test_passphrase_empty_env_var_counts_as_unset(
-    live_system, request, kind, path, section, env_var, passphrase, message
+    live_system, request, kind, path, section, env_var, passphrase, feature
 ):
     """
     Test that an empty passphrase variable is rejected like an unset one.
@@ -368,8 +374,10 @@ def test_passphrase_empty_env_var_counts_as_unset(
     live_system.env[env_var] = ""
     make, data = _with_section(request, kind, path, section)
 
-    with pytest.raises(ValidationError, match=env_var):
+    with pytest.raises(ValidationError) as exc_info:
         make(data)
+
+    assert validation_errors(exc_info.value) == [(path, "env_var_unset", {"name": env_var, "feature": feature})]
 
 
 # ----------------------
@@ -453,10 +461,13 @@ def test_lvm_config_rejects_duplicate_lv_names(
     with pytest.raises(ValidationError) as exc_info:
         make_install(install_data, schema_only=schema_only)
 
-    (error,) = exc_info.value.errors()
-    assert error["loc"] == ("disks", "lvm_config")
-    for field in fields:
-        assert field in error["msg"]
+    assert validation_errors(exc_info.value) == [
+        (
+            ("disks", "lvm_config"),
+            "duplicate_lv_name",
+            {"name": next(iter(names.values())), "fields": ", ".join(fields)},
+        )
+    ]
 
 
 def test_lvm_config_allows_vg_and_lv_to_share_a_name() -> None:
@@ -476,8 +487,10 @@ def test_disk_not_found(live_system, make_install, install_data):
     """
     live_system.disk_exists.return_value = False
 
-    with pytest.raises(ValidationError, match=f"Disk '{DISK}' was not found"):
+    with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
+
+    assert validation_errors(exc_info.value) == [(("disks",), "disk_not_found", {"disk": DISK})]
     live_system.disk_usable_space.assert_not_called()
 
 
@@ -506,8 +519,12 @@ def test_disk_requested_exceeds_available(live_system, make_install, install_dat
     """
     live_system.disk_usable_space.return_value = 40 * GIB
 
-    with pytest.raises(ValidationError, match=f"Requested partitions total 40.5 GiB but '{DISK}' only has 40 GiB"):
+    with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
+
+    assert validation_errors(exc_info.value) == [
+        (("disks",), "disk_too_small", {"disk": DISK, "requested": "40.5 GiB", "available": "40 GiB"})
+    ]
 
 
 def test_disk_counts_every_fixed_partition(live_system, make_install, install_data):
@@ -517,8 +534,12 @@ def test_disk_counts_every_fixed_partition(live_system, make_install, install_da
     live_system.disk_usable_space.return_value = 60 * GIB
     install_data["disks"]["partitions"].update({"boot": "1 GiB", "swap": "4 GiB", "var": "5 GiB", "home": "11 GiB"})
 
-    with pytest.raises(ValidationError, match="Requested partitions total 61 GiB"):
+    with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
+
+    assert validation_errors(exc_info.value) == [
+        (("disks",), "disk_too_small", {"disk": DISK, "requested": "61 GiB", "available": "60 GiB"})
+    ]
 
 
 @pytest.mark.parametrize("partition", ["swap", "root", "var", "home"])
@@ -540,23 +561,27 @@ def test_disk_rest_of_disk_only_once(make_install, install_data, schema_only):
     """
     install_data["disks"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
 
-    with pytest.raises(ValidationError, match="Only one partition can use the value '100%FREE'") as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         make_install(install_data, schema_only=schema_only)
 
-    assert ("disks", "partitions") in _error_locations(exc_info)
+    assert (("disks", "partitions"), "several_rest_of_disk", {"keyword": "100%FREE"}) in validation_errors(
+        exc_info.value
+    )
 
 
 @pytest.mark.parametrize(
-    "partition, minimum, minimum_text",
+    "partition, minimum, minimum_text, short_text",
     [
-        ("boot", 512 * MIB, "512 MiB"),
-        ("swap", 512 * MIB, "512 MiB"),
-        ("root", 10 * GIB, "10 GiB"),
-        ("var", 2 * GIB, "2 GiB"),
-        ("home", 1 * GIB, "1 GiB"),
+        ("boot", 512 * MIB, "512 MiB", "511 MiB"),
+        ("swap", 512 * MIB, "512 MiB", "511 MiB"),
+        ("root", 10 * GIB, "10 GiB", "9.99 GiB"),
+        ("var", 2 * GIB, "2 GiB", "1.99 GiB"),
+        ("home", 1 * GIB, "1 GiB", "1023 MiB"),
     ],
 )
-def test_disk_rest_of_disk_minimum(live_system, make_install, install_data, partition, minimum, minimum_text):
+def test_disk_rest_of_disk_minimum(
+    live_system, make_install, install_data, partition, minimum, minimum_text, short_text
+):
     """
     Test that the remaining space must clear the minimum of the partition taking it, and exactly the minimum passes.
     """
@@ -569,8 +594,16 @@ def test_disk_rest_of_disk_minimum(live_system, make_install, install_data, part
     make_install(install_data)
 
     live_system.disk_usable_space.return_value = fixed + minimum - MIB
-    with pytest.raises(ValidationError, match=f"Minimum size for partition '{partition}' is {minimum_text}"):
+    with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
+
+    assert validation_errors(exc_info.value) == [
+        (
+            ("disks",),
+            "rest_of_disk_too_small",
+            {"disk": DISK, "partition": partition, "minimum": minimum_text, "left": short_text},
+        )
+    ]
 
 
 @pytest.mark.parametrize(
@@ -602,9 +635,10 @@ def test_vg_name_taken_on_another_disk(live_system, make_install, install_data, 
     """
     live_system.list_volume_groups.return_value = volume_groups
 
-    with pytest.raises(ValidationError, match=f"'vg0' already exists on {disks}:") as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
-    assert _error_locations(exc_info) == [("disks",)]
+
+    assert validation_errors(exc_info.value) == [(("disks",), "vg_name_taken", {"vg": "vg0", "other_disks": disks})]
 
 
 def test_vg_name_not_checked_without_lvm(live_system, make_install, install_data):
@@ -633,9 +667,12 @@ def test_vg_shared_with_another_disk(live_system, make_install, install_data, la
     install_data["disks"]["layout"] = layout
     live_system.list_volume_groups.return_value = volume_groups
 
-    with pytest.raises(ValidationError, match=f"Volume group 'data' spans '{DISK}' and {disks}:") as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
-    assert _error_locations(exc_info) == [("disks",)]
+
+    assert validation_errors(exc_info.value) == [
+        (("disks",), "vg_spans_disks", {"vg": "data", "disk": DISK, "other_disks": disks})
+    ]
 
 
 @pytest.mark.parametrize("layout", ["standard", "lvm"])
@@ -684,16 +721,25 @@ def wifi_data(system_data):
 
 
 @pytest.mark.parametrize("schema_only", [False, True])
-@pytest.mark.parametrize("ssid", [None, ""])
-def test_wifi_requires_ssid(live_system, make_system, wifi_data, schema_only, ssid):
+@pytest.mark.parametrize(
+    "ssid, location, error_type",
+    [
+        (None, ("network", "wifi"), "wifi_without_ssid"),
+        ("", ("network", "wifi", "ssid"), "string_pattern_mismatch"),  # An SSID has 1 to 32 characters
+    ],
+)
+def test_wifi_requires_ssid(live_system, make_system, wifi_data, schema_only, ssid, location, error_type):
     """
     Test that enabled Wi-Fi requires an SSID, in schema-only validation too.
     """
     live_system.env[WIFI_ENV_VAR] = WIFI_PASSPHRASE
     wifi_data["network"]["wifi"]["ssid"] = ssid
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(wifi_data, schema_only=schema_only)
+
+    ((error_location, error, _),) = validation_errors(exc_info.value)
+    assert (error_location, error) == (location, error_type)
 
 
 def test_wifi_requires_interface(live_system, make_system, wifi_data):
@@ -703,8 +749,10 @@ def test_wifi_requires_interface(live_system, make_system, wifi_data):
     live_system.env[WIFI_ENV_VAR] = WIFI_PASSPHRASE
     live_system.wifi_interface.return_value = None
 
-    with pytest.raises(ValidationError, match="no wireless interface was detected"):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(wifi_data)
+
+    assert validation_errors(exc_info.value) == [(("network", "wifi"), "no_wifi_interface", None)]
 
 
 def test_wifi_disabled_skips_every_check(live_system, make_system, system_data):
@@ -752,21 +800,23 @@ def test_user_root_password_must_be_a_hash(make_system, system_data):
 
 
 @pytest.mark.parametrize(
-    "probe, field, message",
+    "probe, field, value",
     [
-        ("locale_exists", "locale", "Locale 'en_US.UTF-8' is not available"),
-        ("timezone_exists", "time_region", "Time region 'UTC' does not exist"),
-        ("keymap_exists", "keymap", "Keymap 'us' is not available"),
+        ("locale_exists", "locale", "en_US.UTF-8"),
+        ("timezone_exists", "time_region", "UTC"),
+        ("keymap_exists", "keymap", "us"),
     ],
 )
-def test_system_semantic_checks(live_system, make_system, system_data, probe, field, message):
+def test_system_semantic_checks(live_system, make_system, system_data, probe, field, value):
     """
     Test that the locale, time region and keymap must exist on this machine.
     """
     getattr(live_system, probe).return_value = False
 
-    with pytest.raises(ValidationError, match=message):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(system_data)
+
+    assert validation_errors(exc_info.value) == [(("system",), f"{field}_not_found", {field: value})]
 
 
 def test_system_semantic_checks_use_configured_values(live_system, make_system, system_data):
@@ -793,8 +843,10 @@ def test_ssh_enabled_requires_key(make_system, system_data, schema_only):
     """
     system_data["security"] = {"ssh": {"enabled": True}}
 
-    with pytest.raises(ValidationError, match="no ssh_key was provided"):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(system_data, schema_only=schema_only)
+
+    assert validation_errors(exc_info.value) == [(("security", "ssh"), "ssh_without_key", None)]
 
 
 def test_ssh_disabled_without_key(make_system, system_data):
@@ -878,10 +930,10 @@ def test_package_list_missing(live_system, make_system, system_data, packages, l
     live_system.packages_not_found.return_value = ["neovm"]
     system_data["packages"] = packages(["neovm"])
 
-    with pytest.raises(ValidationError, match="Not found in the official repositories: neovm") as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         make_system(system_data)
 
-    assert location in _error_locations(exc_info)
+    assert validation_errors(exc_info.value) == [(location, "packages_not_found", {"packages": "neovm"})]
 
 
 @_PACKAGE_LISTS
@@ -892,8 +944,10 @@ def test_package_list_without_sync_dbs(live_system, make_system, system_data, pa
     live_system.pacman_sync_dbs_present.return_value = False
     system_data["packages"] = packages(["neovim"])
 
-    with pytest.raises(ValidationError, match="pacman sync databases are missing"):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(system_data)
+
+    assert validation_errors(exc_info.value) == [(location, "pacman_sync_dbs_missing", None)]
 
 
 # ----------------------
@@ -909,8 +963,12 @@ def test_drivers_manual_requires_packages(make_system, system_data, schema_only,
     """
     system_data["packages"] = {"video_drivers": {"mode": "manual", "packages": packages}}
 
-    with pytest.raises(ValidationError, match="no packages were provided"):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(system_data, schema_only=schema_only)
+
+    assert validation_errors(exc_info.value) == [
+        (("packages", "video_drivers"), "manual_drivers_without_packages", None)
+    ]
 
 
 @pytest.mark.parametrize("mode", ["none", "auto"])
@@ -949,8 +1007,10 @@ def test_drivers_auto_no_gpu(live_system, make_system, system_data):
     live_system.detect_gpus.return_value = []
     system_data["packages"] = {"video_drivers": {"mode": "auto"}}
 
-    with pytest.raises(ValidationError, match="No GPU detected"):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(system_data)
+
+    assert validation_errors(exc_info.value) == [(("packages", "video_drivers"), "no_gpu_detected", None)]
 
 
 @pytest.mark.parametrize("chip", ["GP104", "GM204", "GK110", "GV100", "GF100", "GT200"])
@@ -961,8 +1021,10 @@ def test_drivers_auto_legacy_nvidia(live_system, make_system, system_data, chip)
     live_system.detect_gpus.return_value = [("nvidia", chip)]
     system_data["packages"] = {"video_drivers": {"mode": "auto"}}
 
-    with pytest.raises(ValidationError, match=f"Legacy NVIDIA GPU detected \\({chip}\\)"):
+    with pytest.raises(ValidationError) as exc_info:
         make_system(system_data)
+
+    assert validation_errors(exc_info.value) == [(("packages", "video_drivers"), "legacy_nvidia_gpu", {"chip": chip})]
 
 
 @pytest.mark.parametrize("mode", ["none", "manual"])
