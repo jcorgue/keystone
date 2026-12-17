@@ -2,22 +2,36 @@
 Suite of tests for the exception classes and exit codes in `exceptions`.
 """
 
+from pathlib import Path
+
 import pytest
 
-from keystone import exceptions
+from keystone import contract, exceptions
 from keystone.exceptions import (
     CommandFailed,
     ConfigFileNotFound,
+    GitFailed,
+    GitMissing,
     IncompatibleKeystoneVersion,
     InstallationFailed,
+    InvalidRepo,
     InvalidYAMLConfigFile,
     KeystoneException,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
     ProbeFailed,
     ProbeToolMissing,
+    RefNotFound,
+    RepoNotADirectory,
+    RepoNotGitRoot,
+    RepoURLWithCredentials,
+    RepoWithoutManifest,
+    SSHRepoURL,
+    UncommittedChanges,
     UnreadableConfigFile,
+    UnsupportedRepoURL,
     UnsupportedSchemaVersion,
+    UnsupportedURLScheme,
     VolumeGroupsUnreadable,
 )
 
@@ -32,8 +46,21 @@ _ALL_EXCEPTIONS = [
     IncompatibleKeystoneVersion,
 ]
 
-_PROBE_EXCEPTIONS = [ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable]
-"""Built from the failed command's data, not from a message."""
+_DATA_EXCEPTIONS = [
+    RepoNotADirectory,
+    RepoWithoutManifest,
+    RepoNotGitRoot,
+    RefNotFound,
+    SSHRepoURL,
+    UnsupportedURLScheme,
+    RepoURLWithCredentials,
+    GitFailed,
+    GitMissing,
+    ProbeFailed,
+    ProbeToolMissing,
+    VolumeGroupsUnreadable,
+]
+"""Built from the data of what went wrong, not from a message."""
 
 # ----------------------
 # Tests
@@ -51,6 +78,16 @@ _PROBE_EXCEPTIONS = [ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable]
         (MutuallyExclusiveOpts, 22),
         (UnsupportedSchemaVersion, 40),
         (IncompatibleKeystoneVersion, 41),
+        (RepoNotADirectory, 50),
+        (RepoWithoutManifest, 51),
+        (RepoNotGitRoot, 52),
+        (UncommittedChanges, 53),
+        (RefNotFound, 54),
+        (SSHRepoURL, 55),
+        (UnsupportedURLScheme, 56),
+        (RepoURLWithCredentials, 57),
+        (GitFailed, 58),
+        (GitMissing, 59),
         (ProbeFailed, 100),
         (ProbeToolMissing, 101),
         (VolumeGroupsUnreadable, 102),
@@ -67,7 +104,7 @@ def test_exit_codes_are_unique():
     """
     Test that no two exceptions share an exit code, nor collide with the generic ones.
     """
-    codes = [e.exit_code for e in _ALL_EXCEPTIONS + _PROBE_EXCEPTIONS]
+    codes = [e.exit_code for e in _ALL_EXCEPTIONS + _DATA_EXCEPTIONS]
     generic = {exceptions.ERROR_UNEXPECTED, exceptions.ERROR_VALIDATION_ERROR, exceptions.ERROR_KEYBOARD_INTERRUPTED}
 
     assert len(codes) == len(set(codes))
@@ -83,7 +120,7 @@ def test_generic_exit_codes():
     assert exceptions.ERROR_KEYBOARD_INTERRUPTED == 130
 
 
-@pytest.mark.parametrize("exception", _ALL_EXCEPTIONS + _PROBE_EXCEPTIONS)
+@pytest.mark.parametrize("exception", _ALL_EXCEPTIONS + _DATA_EXCEPTIONS)
 def test_exceptions_are_keystone_exceptions(exception):
     """
     Test that every exception can be caught as a `KeystoneException`.
@@ -110,19 +147,28 @@ def test_probe_exceptions_are_probe_failures(exception):
     assert issubclass(exception, ProbeFailed)
 
 
-def test_probe_failed_is_a_command_failure():
+@pytest.mark.parametrize(
+    "base, exceptions",
+    [
+        (CommandFailed, [ProbeFailed, GitFailed]),
+        (InvalidRepo, [RepoNotADirectory, RepoWithoutManifest, RepoNotGitRoot]),
+        (UnsupportedRepoURL, [SSHRepoURL, UnsupportedURLScheme, RepoURLWithCredentials]),
+    ],
+)
+def test_families(base, exceptions):
     """
-    Test that a probe failure can be caught as any failed command.
+    Test that each exception of a family can be caught as the family.
     """
-    assert issubclass(ProbeFailed, CommandFailed)
+    assert all(issubclass(exception, base) for exception in exceptions)
 
 
-def test_command_failed_has_no_exit_code_of_its_own():
+@pytest.mark.parametrize("base", [CommandFailed, InvalidRepo, UnsupportedRepoURL])
+def test_family_bases_have_no_exit_code_of_their_own(base):
     """
-    Test that the base of failed commands, never raised itself, keeps the default exit code instead of taking one
-    from a range.
+    Test that the base of a family, never raised itself, keeps the default exit code instead of taking one from a
+    range.
     """
-    assert CommandFailed.exit_code == KeystoneException.exit_code
+    assert base.exit_code == KeystoneException.exit_code
 
 
 def test_probe_failed_carries_the_command():
@@ -160,6 +206,66 @@ def test_volume_groups_unreadable_carries_stderr():
     assert error.stderr == "  Permission denied\n"
     assert "Run keystone as root" in error.msg
     assert error.msg.endswith("`pvs --noheadings` said: Permission denied")
+
+
+@pytest.mark.parametrize("exception", [RepoNotADirectory, RepoWithoutManifest, RepoNotGitRoot])
+def test_invalid_repo_carries_the_path(exception):
+    """
+    Test that every invalid repo keeps the path, and names it.
+    """
+    error = exception(Path("/srv/config"))
+
+    assert error.path == Path("/srv/config")
+    assert "'/srv/config'" in error.msg
+
+
+def test_repo_without_manifest_names_the_manifest():
+    """
+    Test that a repo without a manifest names the manifest file the contract reads, which this module can't import.
+    """
+    assert contract.MANIFEST_FILE in RepoWithoutManifest(Path("/srv/config")).msg
+
+
+def test_ref_not_found_carries_the_ref():
+    """
+    Test that the error keeps the ref and the repo, and names both.
+    """
+    error = RefNotFound("v9", "https://example.com/c.git")
+
+    assert (error.ref, error.source) == ("v9", "https://example.com/c.git")
+    assert "'v9'" in error.msg
+    assert "'https://example.com/c.git'" in error.msg
+
+
+def test_unsupported_url_scheme_names_the_scheme():
+    """
+    Test that an unsupported scheme is kept, and named.
+    """
+    error = UnsupportedURLScheme("http")
+
+    assert error.scheme == "http"
+    assert "http://" in error.msg
+
+
+def test_git_failed_says_what_keystone_was_doing():
+    """
+    Test that a git failure keeps the command and what keystone was doing, and shows both with git's stripped stderr.
+    """
+    error = GitFailed(["git", "clone", "--", "https://example.com/c.git"], 128, "fatal: not found\n", "clone 'c'")
+
+    assert (error.returncode, error.action) == (128, "clone 'c'")
+    assert error.msg.endswith("clone 'c': fatal: not found")
+
+
+def test_git_missing_names_the_package():
+    """
+    Test that a missing git has no exit code and says what it couldn't do and what to install.
+    """
+    error = GitMissing(["git", "clone"], "clone 'c'")
+
+    assert (error.returncode, error.stderr, error.action) == (None, "", "clone 'c'")
+    assert "clone 'c'" in error.msg
+    assert "`git`" in error.msg
 
 
 def test_repr():

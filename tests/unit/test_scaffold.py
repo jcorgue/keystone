@@ -19,7 +19,7 @@ from keystone.contract import (
     load_host_config,
     load_spec_file,
 )
-from keystone.exceptions import InvalidConfig, InvalidRepo
+from keystone.exceptions import GitFailed, InvalidConfig
 from keystone.scaffold import RepoAnswers
 from tests.fixtures import ConfigOrigin
 
@@ -220,11 +220,11 @@ def test_create_repo_git_fails(monkeypatch, tmp_path):
     """
 
     def _fail(path: Path, message: str) -> None:
-        raise InvalidRepo("git can't create a repo")
+        raise GitFailed(["git", "init"], 128, "fatal: cannot create\n", f"create a repo in '{path}'")
 
     monkeypatch.setattr(scaffold, "init_repo", _fail)
 
-    with pytest.raises(InvalidRepo):
+    with pytest.raises(GitFailed):
         scaffold.create_repo(tmp_path / "config", ANSWERS)
     assert list(tmp_path.iterdir()) == []
 

@@ -43,9 +43,10 @@ from .exceptions import (
     HostNotFound,
     IncompatibleKeystoneVersion,
     InvalidConfig,
-    InvalidRepo,
     InvalidYAMLConfigFile,
     ProbeFailed,
+    RepoNotADirectory,
+    RepoWithoutManifest,
     UnreadableConfigFile,
     UnsupportedSchemaVersion,
 )
@@ -1179,7 +1180,8 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
         tuple[InstallSpec, SystemSpec]: The validated `install.yml` and `system.yml` of the host.
 
     Raises:
-        InvalidRepo: If `repo` is not a directory or has no `keystone.yml` at its root.
+        RepoNotADirectory: If `repo` is not a directory.
+        RepoWithoutManifest: If `repo` has no `keystone.yml` at its root.
         IncompatibleKeystoneVersion, UnsupportedSchemaVersion: If this keystone can't use the repo.
         HostNotFound: If `host` is not a directory under `hosts/`.
         ConfigFileNotFound: If the host lacks one of its files: the repo doesn't have the expected layout.
@@ -1187,11 +1189,11 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
         InvalidConfig: If the manifest, or either host file, doesn't validate. Carries the errors of each file.
     """
     if not repo.is_dir():
-        raise InvalidRepo(f"'{repo}' is not a directory")
+        raise RepoNotADirectory(repo)
 
     manifest_file = repo / MANIFEST_FILE
     if not manifest_file.is_file():
-        raise InvalidRepo(f"'{repo}' is not a keystone config repo: there is no {MANIFEST_FILE} at its root")
+        raise RepoWithoutManifest(repo)
 
     errors: dict[str, ValidationError] = {}
 

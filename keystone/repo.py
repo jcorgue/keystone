@@ -14,7 +14,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from keystone.exceptions import InvalidRepo, KeystoneException, RefNotFound
+from keystone.exceptions import (
+    GitFailed,
+    GitMissing,
+    KeystoneException,
+    RefNotFound,
+    RepoNotGitRoot,
+    RepoURLWithCredentials,
+    SSHRepoURL,
+    UnsupportedURLScheme,
+)
 
 _KEYSTONE_IDENTITY = {
     f"GIT_{role}_{field}": value
@@ -27,27 +36,36 @@ _SCP_LIKE_URL = re.compile(r"^[\w.-]+@[\w.-]+:")
 """git's scp-like syntax for SSH (`git@github.com:me/config.git`), which has no `://`."""
 
 
-def _git(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def _git(*args: str, action: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """
     Run git, capturing its output, without ever prompting: a repo that needs credentials fails instead of waiting.
 
     Args:
         *args: git's arguments.
+        action: What keystone is doing, for the errors: completes "git can't ...", e.g. `clone 'https://…'`.
         env: Extra environment variables for git.
 
     Raises:
-        InvalidRepo: If git is not installed.
+        GitMissing: If git is not installed.
     """
+    command = ["git", *args]
     try:
         return subprocess.run(
-            ["git", *args],
+            command,
             capture_output=True,
             text=True,
             check=False,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})},
         )
     except FileNotFoundError as e:
-        raise InvalidRepo("git is not installed") from e
+        raise GitMissing(command, action) from e
+
+
+def _failed(result: subprocess.CompletedProcess[str], action: str) -> GitFailed:
+    """
+    Build the error for a git command that exited non-zero.
+    """
+    return GitFailed(list(result.args), result.returncode, result.stderr, action)
 
 
 def is_remote(source: str) -> bool:
@@ -65,15 +83,15 @@ def _check_url(url: str) -> None:
     the error never repeats such a URL.
 
     Raises:
-        InvalidRepo: If the URL has credentials or isn't `https://`.
+        UnsupportedRepoURL: If the URL has credentials or isn't `https://`.
     """
     if _SCP_LIKE_URL.match(url):
-        raise InvalidRepo("SSH URLs are not supported: remote repos must be https:// URLs")
+        raise SSHRepoURL()
     parts = urlsplit(url)
     if parts.scheme != "https":
-        raise InvalidRepo(f"{parts.scheme}:// URLs are not supported: remote repos must be https:// URLs")
+        raise UnsupportedURLScheme(parts.scheme)
     if parts.username is not None:
-        raise InvalidRepo("The repo URL must not contain credentials: private repos are not supported yet")
+        raise RepoURLWithCredentials()
 
 
 def _resolve_ref(clone: Path, ref: str, source: str) -> str:
@@ -88,11 +106,18 @@ def _resolve_ref(clone: Path, ref: str, source: str) -> str:
     """
     for candidate in (ref, f"origin/{ref}"):
         result = _git(
-            "-C", str(clone), "rev-parse", "--verify", "--quiet", "--end-of-options", f"{candidate}^{{commit}}"
+            "-C",
+            str(clone),
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            f"{candidate}^{{commit}}",
+            action=f"resolve '{ref}' in '{source}'",
         )
         if result.returncode == 0:
             return result.stdout.strip()
-    raise RefNotFound(f"Ref '{ref}' not found in '{source}': use a branch, a tag or a commit")
+    raise RefNotFound(ref, source)
 
 
 @contextmanager
@@ -114,7 +139,8 @@ def checkout(source: str, ref: str | None = None) -> Generator[Path]:
         The root of the repo to read.
 
     Raises:
-        InvalidRepo: If the URL is not supported, the clone fails or git is not installed.
+        UnsupportedRepoURL: If the URL is not supported.
+        GitFailed: If the clone or the checkout fails, or git is not installed.
         RefNotFound: If `ref` is not in the repo.
     """
     remote = is_remote(source)
@@ -127,15 +153,17 @@ def checkout(source: str, ref: str | None = None) -> Generator[Path]:
 
     with tempfile.TemporaryDirectory(prefix="keystone-repo-") as tmp:
         clone = Path(tmp) / "repo"
-        result = _git("clone", "--quiet", "--", source, str(clone))
+        action = f"clone '{source}'"
+        result = _git("clone", "--quiet", "--", source, str(clone), action=action)
         if result.returncode != 0:
-            raise InvalidRepo(f"Can't clone '{source}': {result.stderr.strip()}")
+            raise _failed(result, action)
 
         if ref is not None:
             commit = _resolve_ref(clone, ref, source)
-            result = _git("-C", str(clone), "checkout", "--quiet", "--detach", commit)
+            action = f"check out '{ref}' of '{source}'"
+            result = _git("-C", str(clone), "checkout", "--quiet", "--detach", commit, action=action)
             if result.returncode != 0:
-                raise InvalidRepo(f"Can't check out '{ref}' of '{source}': {result.stderr.strip()}")
+                raise _failed(result, action)
 
         try:
             yield clone
@@ -153,16 +181,17 @@ def head_ref(repo: Path) -> str:
     Detached means a tag or a commit was checked out: there is no branch, so the commit is the exact point read.
 
     Raises:
-        InvalidRepo: If git can't read HEAD, e.g. `repo` is not a git repository.
+        GitFailed: If git can't read HEAD, e.g. `repo` is not a git repository, or git is not installed.
     """
-    branch = _git("-C", str(repo), "symbolic-ref", "--quiet", "--short", "HEAD")
+    action = f"read the HEAD of '{repo}'"
+    branch = _git("-C", str(repo), "symbolic-ref", "--quiet", "--short", "HEAD", action=action)
     if branch.returncode == 0:
         return branch.stdout.strip()
 
-    commit = _git("-C", str(repo), "rev-parse", "--verify", "HEAD^{commit}")
+    commit = _git("-C", str(repo), "rev-parse", "--verify", "HEAD^{commit}", action=action)
     if commit.returncode == 0:
         return commit.stdout.strip()
-    raise InvalidRepo(f"git can't read the HEAD of '{repo}': {commit.stderr.strip()}")
+    raise _failed(commit, action)
 
 
 def init_repo(path: Path, message: str) -> None:
@@ -177,16 +206,17 @@ def init_repo(path: Path, message: str) -> None:
         message (str): Commit message, subject and body.
 
     Raises:
-        InvalidRepo: If a git step fails.
+        GitFailed: If a git step fails, or git is not installed.
     """
+    action = f"create a repo in '{path}'"
     for args in (
         ("init", "--quiet", "--initial-branch=main"),
         ("add", "--all"),
         ("-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "--message", message),
     ):
-        result = _git("-C", str(path), *args, env=_KEYSTONE_IDENTITY)
+        result = _git("-C", str(path), *args, action=action, env=_KEYSTONE_IDENTITY)
         if result.returncode != 0:
-            raise InvalidRepo(f"git can't create a repo in '{path}': {result.stderr.strip()}")
+            raise _failed(result, action)
 
 
 def uncommitted_paths(repo: Path, pathspecs: list[str]) -> list[str]:
@@ -204,16 +234,19 @@ def uncommitted_paths(repo: Path, pathspecs: list[str]) -> list[str]:
         The paths as `git status --porcelain` prints them, relative to `repo`. Empty if everything is committed.
 
     Raises:
-        InvalidRepo: If `repo` is not the root of a git repository, git is not installed, or git fails (e.g. a
-            repository owned by another user, see `safe.directory`).
+        RepoNotGitRoot: If `repo` is not the root of a git repository.
+        GitFailed: If git fails (e.g. a repository owned by another user, see `safe.directory`) or is not installed.
     """
     # A `.git` directory (or file, in worktrees and submodules) only exists at the root of a working tree
     if not (repo / ".git").exists():
-        raise InvalidRepo(f"'{repo}' is not the root of a git repository, and only committed config is installed")
+        raise RepoNotGitRoot(repo)
 
-    result = _git("-C", str(repo), "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *pathspecs)
+    action = f"read '{repo}'"
+    result = _git(
+        "-C", str(repo), "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *pathspecs, action=action
+    )
     if result.returncode != 0:
-        raise InvalidRepo(f"git can't read '{repo}': {result.stderr.strip()}")
+        raise _failed(result, action)
 
     # Porcelain v1 lines are "XY <path>": a two-letter status, a space and the path
     return [line[3:] for line in result.stdout.splitlines()]
