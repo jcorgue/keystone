@@ -112,12 +112,11 @@ jobs:
           retention-days: 1
 
   # Kept apart from the test matrix so only this job gets write access. It posts the coverage comment on PRs
-  # and, on pushes to main, stores the badge data in the `python-coverage-comment-action-data` branch.
+  # and, on pushes to main, stores the badge data in the `python-coverage-comment-action-data` branch. On PRs
+  # from forks the token is read-only: the comment is uploaded as an artifact, and coverage-comment.yml posts it.
   coverage:
     name: Coverage report
     needs: test
-    # Workflow tokens of PRs from forks are read-only: they could neither comment nor push the data
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -138,9 +137,17 @@ jobs:
           name: coverage-data
 
       - name: Report coverage
+        id: coverage-comment
         uses: py-cov-action/python-coverage-comment-action@v4.7
         with:
           GITHUB_TOKEN: ${{ github.token }}
           MINIMUM_GREEN: 90  # Same as --cov-fail-under in pyproject.toml
           MINIMUM_ORANGE: 80
           ANNOTATE_MISSING_LINES: true
+
+      - name: Upload the coverage comment
+        if: steps.coverage-comment.outputs.comment_file_written == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-coverage-comment-action
+          path: python-coverage-comment-action.txt

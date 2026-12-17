@@ -1,0 +1,43 @@
+name: coverage-comment
+
+# Posts the coverage comment on PRs from forks. Their `lint-and-unit-tests` run gets a read-only token, so its
+# coverage job uploads the comment as an artifact instead of posting it; this workflow runs in this repository's
+# context, with write access, once that run completes, and posts it. On PRs from this repository's branches the comment
+# is already posted and there is no artifact: the action finds none and exits successfully.
+#
+# Security: this workflow has write access and is triggered by untrusted PRs. It must never check out or run code from
+# the PR (no actions/checkout): it only publishes the artifact's text. `workflow_run` always uses the version of this
+# file on main, so changes to it only take effect once merged.
+on:
+  workflow_run:
+    workflows: [lint-and-unit-tests]
+    types: [completed]
+
+permissions: {}
+
+# A newer run for the same PR supersedes this one (forks can share branch names, hence the repository)
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.full_name }}-${{
+    github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  comment:
+    name: Post the coverage comment
+    # Only PR runs whose tests passed have a comment to post
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      actions: read  # Download the artifact of the lint-and-unit-tests run
+      contents: read
+      pull-requests: write  # Post and update the coverage comment
+
+    steps:
+      - name: Post the coverage comment
+        uses: py-cov-action/python-coverage-comment-action@v4.7
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_PR_RUN_ID: ${{ github.event.workflow_run.id }}
