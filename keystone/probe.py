@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from .exceptions import VolumeGroupsUnreadable
+from .exceptions import ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable
 
 _FIRST_PARTITION_START_RESERVED = 1 * (1024**2)  # 1 MiB - the first start partition offset
 _GPT_END_BYTES_RESERVED = 1 * (1024**2)  # 1 MiB - saved at the end of disk for GPT backup
@@ -55,6 +55,16 @@ _DISPLAY_CLASS = re.compile(r"\[03[0-9a-f]{2}\]$")
 _NVIDIA_LEGACY_FAMILIES = frozenset({"GV", "GP", "GM", "GK", "GF", "GT"})
 """List of Nvidia chips considered legacy (Volta through Tesla)."""
 
+_PACKAGE_OF_COMMAND = {
+    "lsblk": "util-linux",
+    "pvs": "lvm2",
+    "localectl": "systemd",
+    "iw": "iw",
+    "pacman": "pacman",
+    "lspci": "pciutils",
+}
+"""The Arch package that provides each command the probes run, to name it when the command is missing."""
+
 
 @dataclass(frozen=True)
 class Disk:
@@ -64,6 +74,33 @@ class Disk:
     size: int
     """Size in bytes."""
     model: str | None
+
+
+def _run(*cmd: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """
+    Run a command with its output captured as text.
+
+    Args:
+        *cmd: The command line, e.g. `"lsblk", "--json"`. Its first item must be in `_PACKAGE_OF_COMMAND`.
+        check: Raise if the command exits non-zero. Pass False to read the exit code yourself.
+        env: The command's environment, instead of keystone's.
+
+    Returns:
+        The finished command, with its exit code, stdout and stderr.
+
+    Raises:
+        ProbeToolMissing: If the command isn't installed.
+        ProbeFailed: If `check` is True and the command exits non-zero.
+    """
+    command = list(cmd)
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
+    except FileNotFoundError as e:
+        raise ProbeToolMissing(command, _PACKAGE_OF_COMMAND[command[0]]) from e
+
+    if check and result.returncode != 0:
+        raise ProbeFailed(command, result.returncode, result.stderr)
+    return result
 
 
 def is_archiso() -> bool:
@@ -112,17 +149,11 @@ def disk_exists(device: str) -> bool:
 
     Returns:
         bool: True if lsblk reports the device, False otherwise.
-    """
-    try:
-        result = subprocess.run(
-            ["lsblk", "-J", "-o", "NAME,PATH"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return False
 
+    Raises:
+        ProbeFailed: If lsblk is missing or fails, so it can't tell.
+    """
+    result = _run("lsblk", "-J", "-o", "NAME,PATH")
     data = json.loads(result.stdout)
     paths = {dev.get("path") for dev in data.get("blockdevices", [])}
     return device in paths
@@ -137,17 +168,12 @@ def list_disks() -> list[Disk]:
     booted from.
 
     Returns:
-        list[Disk]: The candidate disks; empty when there are none or lsblk fails.
+        list[Disk]: The candidate disks; empty when there are none.
+
+    Raises:
+        ProbeFailed: If lsblk is missing or fails, so it can't tell.
     """
-    try:
-        result = subprocess.run(
-            ["lsblk", "--json", "--list", "--bytes", "--output", "NAME,PKNAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return []
+    result = _run("lsblk", "--json", "--list", "--bytes", "--output", "NAME,PKNAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS")
 
     devices = json.loads(result.stdout).get("blockdevices", [])
     iso_media = {dev["pkname"] or dev["name"] for dev in devices if _ISO_BOOT_MOUNT in (dev.get("mountpoints") or [])}
@@ -174,15 +200,10 @@ def _devices_of_type(device: str, kind: str, inverse: bool = False) -> list[str]
         list[str]: Paths of the matching devices, in `lsblk` order, the device itself included if it matches.
 
     Raises:
-        subprocess.CalledProcessError: If lsblk fails, e.g. when the device doesn't exist.
+        ProbeFailed: If lsblk is missing or fails, e.g. when the device doesn't exist.
     """
     direction = ["--inverse"] if inverse else []
-    result = subprocess.run(
-        ["lsblk", *direction, "--list", "--noheadings", "--paths", "--output", "PATH,TYPE", device],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    result = _run("lsblk", *direction, "--list", "--noheadings", "--paths", "--output", "PATH,TYPE", device)
     return [path for path, type_ in (line.split() for line in result.stdout.splitlines()) if type_ == kind]
 
 
@@ -197,7 +218,7 @@ def _disks_under(device: str) -> set[str]:
         set[str]: Paths of the disks underneath, e.g. {"/dev/sda"}; several for a RAID array.
 
     Raises:
-        subprocess.CalledProcessError: If lsblk fails, which it doesn't for a device `pvs` has just listed.
+        ProbeFailed: If lsblk is missing or fails, which it doesn't for a device `pvs` has just listed.
     """
     return set(_devices_of_type(device, "disk", inverse=True))
 
@@ -215,18 +236,14 @@ def list_volume_groups() -> dict[str, set[str]]:
     Raises:
         VolumeGroupsUnreadable: If `pvs` fails, e.g. when keystone doesn't run as root: skipping the check would let
             an install destroy another disk's volume group.
+        ProbeFailed: If lsblk is missing or fails while tracing a physical volume to its disk.
     """
     try:
-        result = subprocess.run(
-            ["pvs", "--noheadings", "--separator", ";", "--options", "pv_name,vg_name"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except FileNotFoundError:
+        result = _run("pvs", "--noheadings", "--separator", ";", "--options", "pv_name,vg_name")
+    except ProbeToolMissing:
         return {}
-    except subprocess.CalledProcessError as exc:
-        raise VolumeGroupsUnreadable(exc.cmd, exc.returncode, exc.stderr) from exc
+    except ProbeFailed as e:
+        raise VolumeGroupsUnreadable(e.command, e.returncode, e.stderr) from e
 
     volume_groups: dict[str, set[str]] = {}
     for line in result.stdout.splitlines():
@@ -248,7 +265,7 @@ def list_crypt_devices(disk: str) -> list[str]:
         list[str]: Paths of their mappings, e.g. ["/dev/mapper/cryptroot"]; `luks_device` accepts them as `name`.
 
     Raises:
-        subprocess.CalledProcessError: If lsblk fails, which it doesn't for a disk validation has checked.
+        ProbeFailed: If lsblk is missing or fails, which it doesn't for a disk validation has checked.
     """
     return _devices_of_type(disk, "crypt")
 
@@ -265,22 +282,16 @@ def disk_usable_space(device: str, is_encrypted: bool, is_lvm: bool) -> int:
         is_lvm (bool): Whether the partition layout is `lvm` or not.
 
     Returns:
-        int: Device usable space in bytes.
+        int: Device usable space in bytes; 0 if lsblk doesn't list the device or gives it no size.
+
+    Raises:
+        ProbeFailed: If lsblk is missing or fails, so it can't tell.
     """
     lvm_reserved = _LVM_PE_RESERVED if is_lvm else 0
     luks_reserved = _LUKS2_CONTAINER_RESERVED if is_encrypted and is_lvm else 0
     reserved_total = luks_reserved + _RESERVED_BYTES + lvm_reserved
 
-    try:
-        result = subprocess.run(
-            ["lsblk", "-J", "-b", "-o", "PATH,SIZE"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return 0
-
+    result = _run("lsblk", "-J", "-b", "-o", "PATH,SIZE")
     data = json.loads(result.stdout)
 
     for dev in data.get("blockdevices", []):
@@ -367,31 +378,27 @@ def keymap_exists(keymap: str) -> bool:
         keymap (str): Keymap identifier, e.g. "us".
 
     Returns:
-        bool: True if localectl lists the keymap, False otherwise (including if localectl itself is unavailable).
-    """
-    try:
-        result = subprocess.run(
-            ["localectl", "list-keymaps"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return False
+        bool: True if localectl lists the keymap, False otherwise.
 
+    Raises:
+        ProbeFailed: If localectl is missing or fails, so it can't tell.
+    """
+    result = _run("localectl", "list-keymaps")
     return keymap in result.stdout.splitlines()
 
 
 def wifi_interface() -> str | None:
     """Detect the first available wireless interface on the system.
 
+    Without wireless hardware, `iw dev` succeeds and lists nothing; it loads `cfg80211` itself when needed.
+
     Returns:
         The interface name (e.g. 'wlp3s0') or None if no wireless interface is found.
+
+    Raises:
+        ProbeFailed: If iw is missing or fails, so it can't tell.
     """
-    try:
-        result = subprocess.run(["iw", "dev"], capture_output=True, text=True, check=True)
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return None
+    result = _run("iw", "dev")
 
     match = re.search(r"Interface (\w+)", result.stdout)
     return match.group(1) if match else None
@@ -420,28 +427,19 @@ def packages_not_found(names: list[str]) -> list[str]:
         The names pacman reports as "target not found", in pacman's order. Empty if all resolve.
 
     Raises:
-        RuntimeError: If pacman is not installed or fails for another reason.
+        ProbeFailed: If pacman is missing, or fails for another reason than names it can't resolve.
     """
     if not names:
         return []
 
-    try:
-        result = subprocess.run(
-            ["pacman", "-Sp", "--print-format", "%n", "--", *names],
-            capture_output=True,
-            text=True,
-            check=False,
-            env={**os.environ, "LC_ALL": "C"},  # Stable English messages to parse
-        )
-    except FileNotFoundError as e:
-        raise RuntimeError("pacman is not installed") from e
-
+    command = ["pacman", "-Sp", "--print-format", "%n", "--", *names]
+    result = _run(*command, check=False, env={**os.environ, "LC_ALL": "C"})  # Stable English messages to parse
     if result.returncode == 0:
         return []
 
     missing = _PACMAN_TARGET_NOT_FOUND.findall(result.stderr)
     if not missing:
-        raise RuntimeError(f"pacman -Sp failed: {result.stderr.strip()}")
+        raise ProbeFailed(command, result.returncode, result.stderr)
     return missing
 
 
@@ -452,11 +450,11 @@ def detect_gpus() -> list[tuple[str, str]]:
     Returns:
         A list of (vendor, chip_code) tuples e.g. [('nvidia', 'TU104'), ('amd', '')].
         Empty list if no GPU detected.
+
+    Raises:
+        ProbeFailed: If lspci is missing or fails, so it can't tell.
     """
-    try:
-        result = subprocess.run(["lspci", "-mm", "-nn"], capture_output=True, text=True, check=True)
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return []
+    result = _run("lspci", "-mm", "-nn")
 
     def _extract_nvidia_chip(line: str) -> str:
         """Extract the chip from lspci output e.g. 'TU104', 'GM204', or 'TU117' from the mobile 'TU117M'."""

@@ -37,6 +37,7 @@ from keystone.contract import (
     WiFiSSID,
     convert_size_to_bytes,
 )
+from keystone.exceptions import ProbeToolMissing
 from tests.fixtures import GIB, MIB, PASSWORD_HASH, SSH_KEY
 
 # ----------------------
@@ -473,9 +474,11 @@ def test_require_packages_exist_without_sync_dbs(live_system):
 
 def test_require_packages_exist_pacman_error(live_system):
     """
-    Test that a pacman failure becomes a validation error carrying pacman's message.
+    Test that a pacman failure, whatever its kind, becomes a validation error carrying the failure.
     """
-    live_system.packages_not_found.side_effect = RuntimeError("pacman is not installed")
+    failure = ProbeToolMissing(["pacman", "-Sp"], "pacman")
+    live_system.packages_not_found.side_effect = failure
 
-    with pytest.raises(ValueError, match="Could not check packages with pacman: pacman is not installed"):
+    with pytest.raises(ValueError, match="`pacman` isn't installed") as exc_info:
         contract._require_packages_exist(["neovim"])
+    assert exc_info.value.__cause__ is failure
