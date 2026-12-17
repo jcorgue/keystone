@@ -24,6 +24,10 @@ from tests.fixtures import (
     WIFI_SSID,
 )
 
+# The plans cover every layout, standard with encryption and swap included: that it can't hibernate is the contract's
+# warning, tested in `test_contract_models`
+pytestmark = pytest.mark.filterwarnings("ignore::keystone.exceptions.UnableToHibernate")
+
 # ----------------------
 # Fixtures
 # ----------------------
