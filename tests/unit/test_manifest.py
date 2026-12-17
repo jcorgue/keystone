@@ -165,8 +165,7 @@ def test_check_manifest_incompatible_keystone(installed_version, specifier):
     with pytest.raises(IncompatibleKeystoneVersion) as exc_info:
         check_manifest(_manifest(keystone=specifier))
 
-    assert f"requires keystone '{specifier}'" in exc_info.value.msg
-    assert "but 0.3.0 is installed" in exc_info.value.msg
+    assert (exc_info.value.required, exc_info.value.installed) == (specifier, "0.3.0")
 
 
 def test_check_manifest_prerelease_excluded(installed_version):
@@ -193,7 +192,8 @@ def test_check_manifest_unsupported_schema(installed_version, unsupported_schema
     with pytest.raises(UnsupportedSchemaVersion) as exc_info:
         check_manifest(_manifest(schema_version=schema))
 
-    assert f"uses config schema {schema}, but keystone 0.3.0 only reads schema 2, 3: {hint}" in exc_info.value.msg
+    assert (exc_info.value.found, exc_info.value.supported, exc_info.value.installed) == (schema, [2, 3], "0.3.0")
+    assert exc_info.value.msg.endswith(hint)
 
 
 def test_check_manifest_keystone_checked_first(installed_version):

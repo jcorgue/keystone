@@ -40,11 +40,14 @@ from pydantic import (
 from .__version__ import __version__
 from .exceptions import (
     ConfigFileNotFound,
+    ConfigFileNotMapping,
+    EmptyConfigFile,
     HostNotFound,
     IncompatibleKeystoneVersion,
     InvalidConfig,
-    InvalidYAMLConfigFile,
+    MalformedYAMLConfigFile,
     ProbeFailed,
+    RepoFileMissing,
     RepoNotADirectory,
     RepoWithoutManifest,
     UnreadableConfigFile,
@@ -1092,22 +1095,10 @@ def check_manifest(manifest: RepoManifest) -> None:
         UnsupportedSchemaVersion: If this keystone version can't read `manifest.schema_version`.
     """
     if Version(__version__) not in SpecifierSet(manifest.keystone):
-        raise IncompatibleKeystoneVersion(
-            f"The repo requires keystone '{manifest.keystone}', but {__version__} is installed: "
-            "install a matching version or update the 'keystone' requirement in keystone.yml"
-        )
+        raise IncompatibleKeystoneVersion(manifest.keystone, __version__)
 
     if manifest.schema_version not in _SUPPORTED_SCHEMA_VERSIONS:
-        supported = ", ".join(str(version) for version in sorted(_SUPPORTED_SCHEMA_VERSIONS))
-        hint = (
-            "update keystone"
-            if manifest.schema_version > max(_SUPPORTED_SCHEMA_VERSIONS)
-            else "migrate the repo to a supported schema"
-        )
-        raise UnsupportedSchemaVersion(
-            f"The repo uses config schema {manifest.schema_version}, but keystone {__version__} "
-            f"only reads schema {supported}: {hint}"
-        )
+        raise UnsupportedSchemaVersion(manifest.schema_version, list(_SUPPORTED_SCHEMA_VERSIONS), __version__)
 
 
 def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only: bool = False) -> M:
@@ -1125,7 +1116,9 @@ def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only:
     Raises:
         ConfigFileNotFound: If the file does not exist.
         UnreadableConfigFile: If the file exists but cannot be read, e.g. a permissions problem or an I/O error.
-        InvalidYAMLConfigFile: If the file is not parseable as YAML, or parses to something other than a mapping.
+        MalformedYAMLConfigFile: If the file is not parseable as YAML.
+        EmptyConfigFile: If the file holds nothing.
+        ConfigFileNotMapping: If the file parses to something other than a mapping.
         ValidationError: If the contents don't validate against `model`.
     """
     try:
@@ -1133,19 +1126,19 @@ def load_spec_file[M: BaseModel](config_file: Path, model: type[M], schema_only:
         data = yaml.safe_load(raw)
 
     except FileNotFoundError as e:
-        raise ConfigFileNotFound(f"'{config_file}' does not exist") from e
+        raise ConfigFileNotFound(config_file) from e
 
     except OSError as e:
-        raise UnreadableConfigFile(f"Could not read '{config_file}': {e}") from e
+        raise UnreadableConfigFile(config_file, e.strerror or str(e)) from e
 
     except yaml.YAMLError as e:
-        raise InvalidYAMLConfigFile(f"File '{config_file}' is not valid YAML: {e}") from e
+        raise MalformedYAMLConfigFile(config_file, str(e)) from e
 
     if data is None:
-        raise InvalidYAMLConfigFile(f"File '{config_file}' is empty")
+        raise EmptyConfigFile(config_file)
 
     if not isinstance(data, dict):
-        raise InvalidYAMLConfigFile(f"File '{config_file}' must contain a YAML mapping, found {type(data).__name__}")
+        raise ConfigFileNotMapping(config_file, type(data).__name__)
 
     return model.model_validate(data, context={"schema_only": schema_only})
 
@@ -1184,7 +1177,7 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
         RepoWithoutManifest: If `repo` has no `keystone.yml` at its root.
         IncompatibleKeystoneVersion, UnsupportedSchemaVersion: If this keystone can't use the repo.
         HostNotFound: If `host` is not a directory under `hosts/`.
-        ConfigFileNotFound: If the host lacks one of its files: the repo doesn't have the expected layout.
+        RepoFileMissing: If the host lacks one of its files: the repo doesn't have the expected layout.
         UnreadableConfigFile, InvalidYAMLConfigFile: See `load_spec_file`.
         InvalidConfig: If the manifest, or either host file, doesn't validate. Carries the errors of each file.
     """
@@ -1203,10 +1196,7 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
             return load_spec_file(repo / file, model, schema_only)
         except ConfigFileNotFound as e:
             # Within a repo a missing file is a layout problem, not a wrong path given by the user
-            raise ConfigFileNotFound(
-                f"'{repo}' doesn't have the layout of a config repo: {file} is missing. A config repo needs "
-                f"{MANIFEST_FILE}, and {HOSTS_DIR}/<host>/{INSTALL_FILE} and {SYSTEM_FILE} for each host"
-            ) from e
+            raise RepoFileMissing(repo, file) from e
         except ValidationError as e:
             errors[file] = e
             return None
@@ -1220,8 +1210,7 @@ def load_host_config(repo: Path, host: str, schema_only: bool = False) -> tuple[
     # Only directories under hosts/ are accepted, which also keeps `host` from escaping the repo (e.g. `../..`)
     hosts = _list_hosts(repo)
     if host not in hosts:
-        available = ", ".join(hosts) if hosts else "none"
-        raise HostNotFound(f"Host '{host}' not found in '{repo / HOSTS_DIR}'. Available hosts: {available}")
+        raise HostNotFound(host, repo / HOSTS_DIR, hosts)
 
     host_dir = f"{HOSTS_DIR}/{host}"
     install = _load(f"{host_dir}/{INSTALL_FILE}", InstallSpec)
