@@ -56,7 +56,6 @@ def broken_system(live_system):
     live_system.keymap_exists.return_value = False
     live_system.wifi_interface.return_value = None
     live_system.detect_gpus.return_value = []
-    live_system.pacman_sync_dbs_present.return_value = False
     live_system.packages_not_found.return_value = ["anything"]
     live_system.list_volume_groups.return_value = {"vg0": {"/dev/sdb"}}
     return live_system
@@ -70,7 +69,6 @@ _PROBES = (
     "keymap_exists",
     "wifi_interface",
     "detect_gpus",
-    "pacman_sync_dbs_present",
     "packages_not_found",
     "list_volume_groups",
 )
@@ -950,20 +948,6 @@ def test_package_list_missing(live_system, make_system, system_data, packages, l
     assert validation_errors(exc_info.value) == [(location, "packages_not_found", {"packages": "neovm"})]
 
 
-@_PACKAGE_LISTS
-def test_package_list_without_sync_dbs(live_system, make_system, system_data, packages, location):
-    """
-    Test that a package list can't be checked without the sync databases.
-    """
-    live_system.pacman_sync_dbs_present.return_value = False
-    system_data["packages"] = packages(["neovim"])
-
-    with pytest.raises(ValidationError) as exc_info:
-        make_system(system_data)
-
-    assert validation_errors(exc_info.value) == [(location, "pacman_sync_dbs_missing", None)]
-
-
 # ----------------------
 # Tests - VideoDrivers
 # ----------------------
@@ -1065,9 +1049,8 @@ def test_drivers_detection_only_in_auto(live_system, make_system, system_data, v
 @pytest.mark.parametrize("extra", [None, []])
 def test_extra_packages_empty_skips_pacman(live_system, make_system, system_data, extra):
     """
-    Test that an empty extra list doesn't query pacman, so no sync databases are needed.
+    Test that an empty extra list doesn't query pacman.
     """
-    live_system.pacman_sync_dbs_present.return_value = False
     system_data["packages"] = {"extra": extra}
     make_system(system_data)
     live_system.packages_not_found.assert_not_called()

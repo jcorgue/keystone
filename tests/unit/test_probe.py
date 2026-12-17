@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from keystone import probe
-from keystone.exceptions import ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable
+from keystone.exceptions import PackageDatabasesMissing, ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable
 from tests.fixtures import (
     GIB,
     IW_DEV_OUTPUT,
@@ -123,6 +123,15 @@ def sync_dir(monkeypatch, tmp_path) -> Path:
     path.mkdir()
     monkeypatch.setattr(probe, "_PACMAN_SYNC_DIR", path)
     return path
+
+
+@pytest.fixture
+def synced(sync_dir) -> Path:
+    """
+    Fake `/var/lib/pacman/sync` with a downloaded database, as after `pacman -Sy`.
+    """
+    (sync_dir / "core.db").touch()
+    return sync_dir
 
 
 # ----------------------
@@ -506,13 +515,13 @@ def test_wifi_interface_none_found(fake_run):
     "files, expected",
     [(["core.db"], True), ([], False), (["core.db.sig"], False), (["core.files"], False)],
 )
-def test_pacman_sync_dbs_present(sync_dir, files, expected):
+def test_sync_dbs_present(sync_dir, files, expected):
     """
     Test that the sync databases count as present once any `.db` file exists, and as missing without one.
     """
     for name in files:
         (sync_dir / name).touch()
-    assert probe.pacman_sync_dbs_present() is expected
+    assert probe._sync_dbs_present() is expected
 
 
 def test_packages_not_found_empty_list_skips_pacman(fake_run):
@@ -563,7 +572,7 @@ def test_packages_not_found_keeps_environment(fake_run, monkeypatch):
         ("warning: something\nerror: target not found: lib32-foo\n", ["lib32-foo"]),
     ],
 )
-def test_packages_not_found_reports_missing(fake_run, stderr, expected):
+def test_packages_not_found_reports_missing(fake_run, synced, stderr, expected):
     """
     Test that every "target not found" name is reported, in pacman's order.
     """
@@ -571,7 +580,7 @@ def test_packages_not_found_reports_missing(fake_run, stderr, expected):
     assert probe.packages_not_found(["neovim", "foo", "bar", "lib32-foo"]) == expected
 
 
-def test_packages_not_found_other_failure(fake_run):
+def test_packages_not_found_other_failure(fake_run, synced):
     """
     Test that a pacman failure without "target not found" raises, carrying pacman's command, exit code and message.
     """
@@ -584,9 +593,30 @@ def test_packages_not_found_other_failure(fake_run):
     assert "failed to initialize alpm library" in exc_info.value.stderr
 
 
-def test_packages_not_found_pacman_missing(fake_run):
+def test_packages_not_found_without_sync_dbs(fake_run, sync_dir):
     """
-    Test that a missing pacman binary raises with the package to install instead of a FileNotFoundError.
+    Test that names pacman can't resolve without its sync databases raise that the databases are missing, carrying
+    pacman's failure: they say nothing about the names.
+    """
+    fake_run(stderr="error: target not found: neovim\n", returncode=1)
+
+    with pytest.raises(PackageDatabasesMissing) as exc_info:
+        probe.packages_not_found(["neovim"])
+    assert (exc_info.value.command[:2], exc_info.value.returncode) == (["pacman", "-Sp"], 1)
+
+
+def test_packages_not_found_resolved_without_checking_dbs(fake_run, sync_dir):
+    """
+    Test that names pacman resolves are accepted as they are: it resolved them, so the databases were there.
+    """
+    fake_run(stdout="neovim\n")
+    assert probe.packages_not_found(["neovim"]) == []
+
+
+def test_packages_not_found_pacman_missing(fake_run, sync_dir):
+    """
+    Test that a missing pacman binary raises with the package to install instead of a FileNotFoundError, even
+    without sync databases: on a machine without pacman, that is the problem to report.
     """
     fake_run(exc=FileNotFoundError("pacman"))
 

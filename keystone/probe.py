@@ -13,7 +13,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from .exceptions import ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable
+from .exceptions import PackageDatabasesMissing, ProbeFailed, ProbeToolMissing, VolumeGroupsUnreadable
 
 # ----------------------
 # Constants
@@ -441,7 +441,7 @@ def wifi_interface() -> str | None:
 # ----------------------
 
 
-def pacman_sync_dbs_present() -> bool:
+def _sync_dbs_present() -> bool:
     """
     Check whether pacman's sync databases have been downloaded (`pacman -Sy`).
 
@@ -455,7 +455,7 @@ def packages_not_found(names: list[str]) -> list[str]:
     Return the names pacman can't resolve in the sync databases.
 
     Uses `pacman -Sp`, which resolves exactly what `pacman -S` would accept (packages, groups and providers)
-    without installing anything and without root. Requires the sync databases (see `pacman_sync_dbs_present`).
+    without installing anything and without root.
 
     Args:
         names: Package, group or provider names.
@@ -464,7 +464,10 @@ def packages_not_found(names: list[str]) -> list[str]:
         The names pacman reports as "target not found", in pacman's order. Empty if all resolve.
 
     Raises:
-        ProbeFailed: If pacman is missing, or fails for another reason than names it can't resolve.
+        ProbeToolMissing: If pacman isn't installed.
+        PackageDatabasesMissing: If some names don't resolve and the sync databases are missing, so that tells
+            nothing.
+        ProbeFailed: If pacman fails for another reason than names it can't resolve.
     """
     if not names:
         return []
@@ -473,6 +476,10 @@ def packages_not_found(names: list[str]) -> list[str]:
     result = _run(*command, check=False, env={**os.environ, "LC_ALL": "C"})  # Stable English messages to parse
     if result.returncode == 0:
         return []
+
+    # Without the databases every name is "not found": checked only now, so a missing pacman is reported as such
+    if not _sync_dbs_present():
+        raise PackageDatabasesMissing(command, result.returncode, result.stderr)
 
     missing = _PACMAN_TARGET_NOT_FOUND.findall(result.stderr)
     if not missing:

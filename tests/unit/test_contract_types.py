@@ -489,19 +489,6 @@ def test_require_packages_exist_missing(live_system):
     assert (exc_info.value.type, exc_info.value.context) == ("packages_not_found", {"packages": "foo, bar"})
 
 
-def test_require_packages_exist_without_sync_dbs(live_system):
-    """
-    Test that missing sync databases fail before querying pacman, explaining how to fix it.
-    """
-    live_system.pacman_sync_dbs_present.return_value = False
-
-    with pytest.raises(PydanticCustomError) as exc_info:
-        contract._require_packages_exist(["neovim"], _FULL_VALIDATION)
-
-    assert exc_info.value.type == "pacman_sync_dbs_missing"
-    live_system.packages_not_found.assert_not_called()
-
-
 def test_require_packages_exist_pacman_error(live_system):
     """
     Test that a pacman failure stops full validation as it is, like any probe failure.
