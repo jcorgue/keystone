@@ -125,9 +125,15 @@ SANDBOX_DIR=.test_environment/integration/install-uefi SANDBOX_SSH_USER=alice ./
 
 In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow), on PRs to
 `main` that change what an install runs (`keystone/`, `bootstrap.sh`, `sandbox.sh`, the dependencies or the tests
-themselves), and every Monday, to catch breakage from Arch itself. It isn't a required check: a PR can merge before
-it finishes, so look at its result before merging changes to roles, disks or boot. Each scenario runs as its own
-job, and a failed one uploads its diagnostics as an artifact.
+themselves), and every Monday, to catch breakage from Arch itself. Each scenario runs as its own job, and a failed
+one uploads its diagnostics as an artifact.
+
+The workflow's last job, `Integration results`, is a required check of the `main` ruleset: a PR can't merge until
+every scenario passes. The workflow starts on every PR, and its first job checks the PR's files: on a PR that doesn't
+change what an install runs, the scenarios are skipped and `Integration results` passes. Since the ruleset also
+requires PRs to be up to date with `main`, updating a PR after another one merges runs the scenarios again. When Arch
+itself breaks an install, every such PR fails until keystone is fixed; the maintainer can bypass the ruleset to merge
+the fix.
 
 To add a scenario, add a module whose fixture builds the VM with `make_vm` and the steps of `KeystoneSandbox` in
 `tests/fixtures/sandbox.py` (`prepare`, `commit`, `install`, `boot_from_disk`…), and write each check as its
