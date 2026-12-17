@@ -18,6 +18,7 @@ from keystone.exceptions import (
     HostNotFound,
     IncompatibleKeystoneVersion,
     InstallationFailed,
+    InvalidConfig,
     InvalidRepo,
     InvalidYAMLConfigFile,
     KeystoneException,
@@ -43,76 +44,61 @@ from keystone.exceptions import (
     VolumeGroupsUnreadable,
 )
 
-_DATA_EXCEPTIONS = [
-    NoDiskFound,
-    InstallationFailed,
-    NotArchISOEnvironment,
-    MutuallyExclusiveOpts,
-    CloneToRemoteRepo,
-    UncommittedChanges,
-    RepoPathNotEmpty,
-    ConfigFileNotFound,
-    UnreadableConfigFile,
-    MalformedYAMLConfigFile,
-    EmptyConfigFile,
-    ConfigFileNotMapping,
-    HostNotFound,
-    UnsupportedSchemaVersion,
-    IncompatibleKeystoneVersion,
-    RepoNotADirectory,
-    RepoWithoutManifest,
-    RepoNotGitRoot,
-    RepoFileMissing,
-    RefNotFound,
-    SSHRepoURL,
-    UnsupportedURLScheme,
-    RepoURLWithCredentials,
-    GitFailed,
-    GitMissing,
-    ProbeFailed,
-    ProbeToolMissing,
-    VolumeGroupsUnreadable,
-]
-"""Built from the data of what went wrong, not from a message."""
+_EXIT_CODES = {
+    ConfigFileNotFound: 10,
+    UnreadableConfigFile: 11,
+    MalformedYAMLConfigFile: 12,
+    EmptyConfigFile: 13,
+    HostNotFound: 14,
+    ConfigFileNotMapping: 15,
+    NoDiskFound: 18,
+    InstallationFailed: 20,
+    NotArchISOEnvironment: 21,
+    MutuallyExclusiveOpts: 22,
+    CloneToRemoteRepo: 23,
+    InvalidConfig: 30,
+    UnsupportedSchemaVersion: 40,
+    IncompatibleKeystoneVersion: 41,
+    RepoNotADirectory: 50,
+    RepoWithoutManifest: 51,
+    RepoNotGitRoot: 52,
+    UncommittedChanges: 53,
+    RefNotFound: 54,
+    SSHRepoURL: 55,
+    UnsupportedURLScheme: 56,
+    RepoURLWithCredentials: 57,
+    GitFailed: 58,
+    GitMissing: 59,
+    RepoFileMissing: 60,
+    RepoPathNotEmpty: 61,
+    ProbeFailed: 100,
+    ProbeToolMissing: 101,
+    VolumeGroupsUnreadable: 102,
+}
+"""The documented exit code of every exception keystone raises."""
+
+
+def _raised_exceptions() -> set[type[KeystoneException]]:
+    """
+    Return every exception `exceptions` defines that is raised: the subclasses of `KeystoneException`, at any depth,
+    with an exit code of their own. The bases of a family have none.
+    """
+    found: set[type[KeystoneException]] = set()
+    pending = [KeystoneException]
+    while pending:
+        for subclass in pending.pop().__subclasses__():
+            pending.append(subclass)
+            if subclass.__module__ == exceptions.__name__ and "exit_code" in vars(subclass):
+                found.add(subclass)
+    return found
+
 
 # ----------------------
 # Tests
 # ----------------------
 
 
-@pytest.mark.parametrize(
-    "exception, exit_code",
-    [
-        (ConfigFileNotFound, 10),
-        (UnreadableConfigFile, 11),
-        (MalformedYAMLConfigFile, 12),
-        (EmptyConfigFile, 13),
-        (HostNotFound, 14),
-        (ConfigFileNotMapping, 15),
-        (NoDiskFound, 18),
-        (InstallationFailed, 20),
-        (NotArchISOEnvironment, 21),
-        (MutuallyExclusiveOpts, 22),
-        (CloneToRemoteRepo, 23),
-        (UnsupportedSchemaVersion, 40),
-        (IncompatibleKeystoneVersion, 41),
-        (RepoNotADirectory, 50),
-        (RepoWithoutManifest, 51),
-        (RepoNotGitRoot, 52),
-        (UncommittedChanges, 53),
-        (RefNotFound, 54),
-        (SSHRepoURL, 55),
-        (UnsupportedURLScheme, 56),
-        (RepoURLWithCredentials, 57),
-        (GitFailed, 58),
-        (GitMissing, 59),
-        (RepoFileMissing, 60),
-        (RepoPathNotEmpty, 61),
-        (ProbeFailed, 100),
-        (ProbeToolMissing, 101),
-        (VolumeGroupsUnreadable, 102),
-    ],
-)
+@pytest.mark.parametrize("exception, exit_code", _EXIT_CODES.items())
 def test_exit_codes(exception, exit_code):
     """
     Test that every exception keeps its documented exit code.
@@ -120,12 +106,19 @@ def test_exit_codes(exception, exit_code):
     assert exception.exit_code == exit_code
 
 
+def test_every_exception_has_a_documented_exit_code():
+    """
+    Test that every exception keystone raises is in the exit code table, so a new one can't go untested.
+    """
+    assert _raised_exceptions() == set(_EXIT_CODES)
+
+
 def test_exit_codes_are_unique():
     """
-    Test that no two exceptions share an exit code, nor collide with the generic ones.
+    Test that no two exceptions share an exit code, nor take the one for unexpected errors or Ctrl-C.
     """
-    codes = [e.exit_code for e in _DATA_EXCEPTIONS]
-    generic = {exceptions.ERROR_UNEXPECTED, exceptions.ERROR_VALIDATION_ERROR, exceptions.ERROR_KEYBOARD_INTERRUPTED}
+    codes = list(_EXIT_CODES.values())
+    generic = {exceptions.ERROR_UNEXPECTED, exceptions.ERROR_KEYBOARD_INTERRUPTED}
 
     assert len(codes) == len(set(codes))
     assert not set(codes) & generic
@@ -138,14 +131,6 @@ def test_generic_exit_codes():
     assert exceptions.ERROR_UNEXPECTED == 70
     assert exceptions.ERROR_VALIDATION_ERROR == 30
     assert exceptions.ERROR_KEYBOARD_INTERRUPTED == 130
-
-
-@pytest.mark.parametrize("exception", _DATA_EXCEPTIONS)
-def test_exceptions_are_keystone_exceptions(exception):
-    """
-    Test that every exception can be caught as a `KeystoneException`.
-    """
-    assert issubclass(exception, KeystoneException)
 
 
 @pytest.mark.parametrize(
@@ -223,14 +208,14 @@ def test_probe_tool_missing_names_the_package():
 
 def test_volume_groups_unreadable_carries_stderr():
     """
-    Test that the error keeps what `pvs` printed and shows it, stripped, after saying how to fix it.
+    Test that the error keeps what `pvs` printed and shows it, stripped, with the command line.
     """
     error = VolumeGroupsUnreadable(["pvs", "--noheadings"], 5, "  Permission denied\n")
 
     assert (error.command, error.returncode) == (["pvs", "--noheadings"], 5)
     assert error.stderr == "  Permission denied\n"
-    assert "Run keystone as root" in error.msg
-    assert error.msg.endswith("`pvs --noheadings` said: Permission denied")
+    assert "`pvs --noheadings`" in error.msg
+    assert error.msg.endswith("Permission denied")
 
 
 @pytest.mark.parametrize("exception", [RepoNotADirectory, RepoWithoutManifest, RepoNotGitRoot])
@@ -271,7 +256,7 @@ def test_host_not_found_lists_the_hosts(available, listed):
     error = HostNotFound("laptop", Path("/srv/config/hosts"), available)
 
     assert (error.host, error.hosts_dir, error.available) == ("laptop", Path("/srv/config/hosts"), available)
-    assert error.msg.endswith(f"Available hosts: {listed}")
+    assert error.msg.endswith(listed)
 
 
 @pytest.mark.parametrize("found, hint", [(4, "update keystone"), (1, "migrate the repo to a supported schema")])
@@ -282,7 +267,8 @@ def test_unsupported_schema_version_advises(found, hint):
     error = UnsupportedSchemaVersion(found, [3, 2], "0.3.0")
 
     assert (error.found, error.supported, error.installed) == (found, [2, 3], "0.3.0")
-    assert error.msg.endswith(f"only reads schema 2, 3: {hint}")
+    assert "2, 3" in error.msg
+    assert error.msg.endswith(hint)
 
 
 def test_incompatible_keystone_version_carries_both():

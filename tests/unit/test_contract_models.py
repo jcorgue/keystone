@@ -223,10 +223,12 @@ def test_unknown_keys_rejected(request, kind, path):
         parent = parent[key]
     parent[path[-1]] = {}
 
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted") as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         make(data, schema_only=True)
 
-    assert _error_locations(exc_info) == [path]
+    assert [(loc, error_type) for loc, error_type, _ in validation_errors(exc_info.value)] == [
+        (path, "extra_forbidden")
+    ]
 
 
 # ----------------------
@@ -1109,5 +1111,9 @@ def test_machine_rejects_unknown_keys():
     """
     Test that a typo in a hand-edited file is rejected instead of ignored.
     """
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+    with pytest.raises(ValidationError) as exc_info:
         MachineConfig.model_validate({"repo": "/root/config", "ref": "main", "host": "laptop", "hots": "x"})
+
+    assert [(loc, error_type) for loc, error_type, _ in validation_errors(exc_info.value)] == [
+        (("hots",), "extra_forbidden")
+    ]
