@@ -32,7 +32,7 @@ class _BaseException(Exception):
     Provides a standard message and exit code for controlled termination
     of the CLI program when an expected error occurs.
 
-    All subclasses should define its own `exit_code`.
+    Every exception that is raised defines its own `exit_code`. A family base, never raised itself, keeps this one.
     """
 
     exit_code = 99
