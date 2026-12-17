@@ -97,8 +97,7 @@ def _format_validation_errors(err: ValidationError) -> str:
     lines = ""
     for error in err.errors():
         location = ".".join(str(part) for part in error["loc"]) or "<root>"
-        current_msg = error["msg"].removeprefix("Value error, ")
-        lines += f"\n  [bold]{location}[/]\n    {current_msg}"
+        lines += f"\n  [bold]{location}[/]\n    {error['msg']}"
     return lines
 
 

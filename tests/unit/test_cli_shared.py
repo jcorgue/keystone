@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 import typer
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 from rich.console import Console
 from typer.testing import CliRunner
 
@@ -46,7 +47,7 @@ class _Model(BaseModel):
     @classmethod
     def no_spaces(cls, value: str) -> str:
         if " " in value:
-            raise ValueError("must not contain spaces")
+            raise PydanticCustomError("spaces", "must not contain spaces")
         return value
 
 
@@ -146,8 +147,7 @@ def test_bold_underline():
 
 def test_print_validation_errors_single(console):
     """
-    Test that a single error is counted in singular and shows its field and message, without Pydantic's "Value
-    error, " prefix on custom messages.
+    Test that a single error is counted in singular and shows its field and message.
     """
     print_validation_errors(_validation_error({"name": "a b", "port": 22}), console=console)
     output = console.export_text()
@@ -155,7 +155,6 @@ def test_print_validation_errors_single(console):
     assert "1 validation error " in output  # Singular, followed by the panel border
     assert "name" in output
     assert "must not contain spaces" in output
-    assert "Value error," not in output
 
 
 def test_print_validation_errors_multiple(console):
@@ -196,7 +195,7 @@ def test_print_validation_errors_root_location(console):
 
         @model_validator(mode="after")
         def fail(self) -> "Checked":
-            raise ValueError("root problem")
+            raise PydanticCustomError("root", "root problem")
 
     try:
         Checked.model_validate({"a": 1})

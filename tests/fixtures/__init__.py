@@ -1,5 +1,5 @@
 """
-Fixtures used in the tests: constants, config builders and files with test data.
+Fixtures used in the tests: constants, config builders, files with test data and helpers to read errors.
 """
 
 from .configs import ConfigOrigin, full_install_data, full_system_data, minimal_install_data, minimal_system_data
@@ -32,3 +32,4 @@ from .constants import (
     WIFI_PASSPHRASE,
     WIFI_SSID,
 )
+from .errors import validation_errors
