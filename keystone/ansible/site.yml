@@ -70,7 +70,8 @@
   pre_tasks:
     # Once per run instead of in every task that installs packages. Refreshing alone counts as a change for the
     # module, and the mirrors publish new packages every few minutes; it doesn't change the system's configuration.
-    # Installing after it without upgrading is a partial upgrade: harmless right after pacstrap, not under apply (#101)
+    # Installing after it without upgrading is a partial upgrade: harmless right after pacstrap, not under apply
+    # (https://github.com/jcorgue/keystone/issues/101)
     - name: Refresh pacman's sync databases
       community.general.pacman:
         update_cache: true
