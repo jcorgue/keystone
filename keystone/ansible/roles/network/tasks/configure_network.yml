@@ -4,11 +4,9 @@
   ansible.builtin.lineinfile:
     path: '{{ _etc_hosts_path }}'
     regexp: '^127\.0\.1\.1\s'
-    line: '127.0.1.1 {{ keystone.network.hostname }} {{ keystone.network.hostname }}.{{ _domain }}'
+    line: '{{ keystone.hosts_entry }}'
     state: present
     mode: '0644'
-  vars:
-    _domain: '{{ keystone.network.domain | default("localdomain") }}'
 
 - name: Install network manager
   community.general.pacman:
