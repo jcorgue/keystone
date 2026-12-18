@@ -7,7 +7,8 @@ paths:
 # Python rules
 
 Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[tool.pyright]`). Code must pass
-`ruff check` and `ruff format` unchanged, and `pyright` with no errors.
+`ruff check` and `ruff format` unchanged, and `pyright` with no errors. pyright runs in strict mode on the package;
+tests keep basic strictness (their own execution environment).
 
 ## Style
 
@@ -19,6 +20,12 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
 - Never use `# type: ignore` to silence a real case. Narrow it (`isinstance`, explicit `None` check) and fail
   legibly. `cast` only states a type that holds at runtime but pyright can't infer (e.g. from an untyped library),
   with a comment saying why.
+- A value from an untyped library (ansible-runner, passlib, parts of typer) gets its type where it enters, in the
+  module that calls the library: a `cast` with its comment, or a type of our own built from it (`PlaybookResult`).
+  An unknown type never spreads past that call: `reportUnknownMemberType` is off (`pyproject.toml` says why), so
+  pyright doesn't flag an unknown attribute where it is read, only once it is assigned, passed or returned.
+- Empty collections are annotated (`names: list[str] = []`), or strict reads them as unknown.
+- A `match` over an enum needs no `assert_never` guard: strict checks that it is exhaustive.
 
 ## Structure
 
@@ -67,7 +74,8 @@ Lint, format and type check config lives in `pyproject.toml` (`[tool.ruff]`, `[t
 
 ## Ansible boundary
 
-- `runner.py` is the only module that imports `ansible_runner`.
+- `runner.py` is the only module that imports `ansible_runner`, and its objects never leave it: a run returns a
+  `PlaybookResult`.
 - `Plan.ansible_vars` is built by one method per role or play that reads it (`_setup_disks_vars`, `_boot_vars`…),
   merged by `_build_plan`. A new variable goes in the group of the role that reads it; one read by several plays
   goes in `_common_vars`. Keys stay flat, so any role can read any of them.
