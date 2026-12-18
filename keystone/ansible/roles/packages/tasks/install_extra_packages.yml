@@ -3,5 +3,5 @@
 # before any disk is touched. A failure here is real (network, mirror, conflict) and must stop the run.
 - name: Ensure extra packages are installed
   community.general.pacman:
-    name: "{{ keystone.packages.extra }}"
+    name: '{{ keystone.packages.extra }}'
     state: present
