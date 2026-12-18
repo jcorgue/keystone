@@ -514,6 +514,18 @@ class IgnoredDriverPackages(KeystoneWarning):
         )
 
 
+class IgnoredRootSSHKey(KeystoneWarning):
+    """
+    `security.ssh.ssh_root_key` set while root can't log in over SSH: the key is not installed.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "security.ssh.ssh_root_key won't be installed: root can't log in over SSH while "
+            "security.ssh.permit_root_login is 'no'. Set it to 'prohibit-password' to let root in with this key."
+        )
+
+
 class CheckSkipped(KeystoneWarning):
     """
     A check this machine couldn't run (a `ProbeFailed`), skipped by `validate` instead of failing.

@@ -46,6 +46,7 @@ from .exceptions import (
     EmptyConfigFile,
     HostNotFound,
     IgnoredDriverPackages,
+    IgnoredRootSSHKey,
     IncompatibleKeystoneVersion,
     InvalidConfig,
     MalformedYAMLConfigFile,
@@ -208,9 +209,11 @@ class ShellEnum(StrEnum):
 
 
 class SSHPermitRootLoginEnum(StrEnum):
-    """Eligible options for `PermitRootLogin` sshd config keyword."""
+    """
+    Eligible options for the `PermitRootLogin` sshd config keyword. Password authentication is always off, so `yes`
+    would let root in exactly like `prohibit-password` does: it isn't offered.
+    """
 
-    YES = "yes"
     NO = "no"
     PROHIBIT_PASSWORD = "prohibit-password"
 
@@ -573,8 +576,7 @@ SSHPublicKey = Annotated[
         _pattern_validator(
             pattern=_SSH_PUBKEY_PATTERN,
             error_type="invalid_ssh_public_key",
-            err_msg="security.ssh.ssh_key must be a public key line (e.g. 'ssh-ed25519 "
-            "AAAA... user@host'), never a private key",
+            err_msg="An SSH key must be a public key line (e.g. 'ssh-ed25519 AAAA... user@host'), never a private key",
         )
     ),
 ]
@@ -998,6 +1000,7 @@ class SSHConfig(_StrictModel):
     ssh_key: SSHPublicKey | None = None
     ssh_port: int = Field(default=_DEFAULT_SSH_PORT, ge=1, le=65535)
     permit_root_login: SSHPermitRootLogin = _DEFAULT_SSH_PERMIT_ROOT_LOGIN
+    ssh_root_key: SSHPublicKey | None = None
 
     @model_validator(mode="after")
     def check_enabled_requires_key(self) -> SSHConfig:
@@ -1015,12 +1018,46 @@ class SSHConfig(_StrictModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def check_root_login_requires_key(self) -> SSHConfig:
+        """
+        Ensure root can log in when SSH lets it: with password authentication off, only a key of its own lets root in.
+
+        Raises:
+            PydanticCustomError: `ssh_root_without_key`, if SSH is enabled with `permit_root_login: prohibit-password`
+                but no `ssh_root_key` is set.
+        """
+        if (
+            self.enabled
+            and self.permit_root_login == SSHPermitRootLoginEnum.PROHIBIT_PASSWORD
+            and not self.ssh_root_key
+        ):
+            raise PydanticCustomError(
+                "ssh_root_without_key",
+                "security.ssh.permit_root_login is 'prohibit-password' but no ssh_root_key was provided - root could "
+                "never log in",
+            )
+        return self
+
+    @model_validator(mode="after")
+    def warning_root_key_without_root_login(self) -> SSHConfig:
+        """
+        Warn that `ssh_root_key` is ignored when root can't log in over SSH. Config only, so it runs in schema-only
+        validation too.
+        """
+        if self.ssh_root_key and self.permit_root_login == SSHPermitRootLoginEnum.NO:
+            warnings.warn(IgnoredRootSSHKey(), stacklevel=1)
+        return self
+
     @field_validator("permit_root_login", mode="before")
     @classmethod
-    def coerce_bool_permit_root_login(cls, value: Any) -> object:
-        """Parse boolean into 'yes' or 'no' as expected by `PermitRootLogin` keyword in sshd_config."""
-        if isinstance(value, bool):
-            return SSHPermitRootLoginEnum.YES if value else SSHPermitRootLoginEnum.NO
+    def coerce_false_permit_root_login(cls, value: Any) -> object:
+        """
+        Read `false` as 'no': YAML 1.1 parses an unquoted `no` as a boolean. `true` stays a boolean and is rejected,
+        as there is no `yes`.
+        """
+        if value is False:
+            return SSHPermitRootLoginEnum.NO
         return value
 
 

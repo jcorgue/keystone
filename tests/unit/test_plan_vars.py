@@ -17,6 +17,8 @@ from tests.fixtures import (
     MACHINE_CONFIG,
     PASSWORD_HASH,
     ROOT_PASSWORD_HASH,
+    ROOT_SSH_KEY,
+    SSH_KEY,
     VALID_HOST,
     WIFI_ENV_VAR,
     WIFI_IFACE,
@@ -333,6 +335,41 @@ def test_no_desktop_environment(plan_for, install_data, system_data):
     Test that without a desktop environment there are no DE packages or display manager.
     """
     assert not {"de_packages", "dm_service"} & plan_for(install_data, system_data).ansible_vars.keys()
+
+
+# ----------------------
+# Tests - SSH
+# ----------------------
+
+
+def test_root_authorized_key(full_plan):
+    """
+    Test that root's key reaches the `security` role when SSH lets root in.
+    """
+    assert full_plan.ansible_vars["root_authorized_key"] == ROOT_SSH_KEY
+
+
+@pytest.mark.parametrize(
+    "ssh",
+    [
+        pytest.param(
+            {"enabled": False, "permit_root_login": "prohibit-password", "ssh_root_key": ROOT_SSH_KEY},
+            id="ssh-disabled",
+        ),
+        pytest.param(
+            {"enabled": True, "ssh_key": SSH_KEY, "permit_root_login": "no", "ssh_root_key": ROOT_SSH_KEY},
+            id="root-login-off",
+            # The key is ignored with a warning, tested in `test_contract_models`
+            marks=pytest.mark.filterwarnings("ignore::keystone.exceptions.IgnoredRootSSHKey"),
+        ),
+    ],
+)
+def test_no_root_authorized_key(plan_for, install_data, system_data, ssh):
+    """
+    Test that root gets no key when SSH is disabled or doesn't let root in.
+    """
+    system_data["security"] = {"ssh": ssh}
+    assert "root_authorized_key" not in plan_for(install_data, system_data).ansible_vars
 
 
 # ----------------------

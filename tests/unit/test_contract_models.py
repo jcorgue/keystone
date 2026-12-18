@@ -20,6 +20,7 @@ from keystone.contract import (
 from keystone.exceptions import (
     CheckSkipped,
     IgnoredDriverPackages,
+    IgnoredRootSSHKey,
     ProbeFailed,
     UnableToHibernate,
     VolumeGroupsUnreadable,
@@ -30,6 +31,7 @@ from tests.fixtures import (
     LUKS_ENV_VAR,
     LUKS_PASSPHRASE,
     MIB,
+    ROOT_SSH_KEY,
     SSH_KEY,
     WIFI_ENV_VAR,
     WIFI_PASSPHRASE,
@@ -194,7 +196,12 @@ def test_config_required_keys(request, kind, path):
             marks=pytest.mark.filterwarnings("ignore::keystone.exceptions.IgnoredDriverPackages"),
         ),
         ("system", ("packages", "extra")),
-        ("system", ("security", "ssh", "permit_root_login")),
+        # Root login falls back to no, so the full config's root key is ignored, with a warning
+        pytest.param(
+            "system",
+            ("security", "ssh", "permit_root_login"),
+            marks=pytest.mark.filterwarnings("ignore::keystone.exceptions.IgnoredRootSSHKey"),
+        ),
         ("system", ("system", "user", "shell")),
     ],
 )
@@ -888,20 +895,83 @@ def test_ssh_port_range(make_system, system_data, port, valid):
 @pytest.mark.parametrize(
     "value, expected",
     [
-        (True, SSHPermitRootLoginEnum.YES),
         (False, SSHPermitRootLoginEnum.NO),
         (None, SSHPermitRootLoginEnum.NO),
-        ("yes", SSHPermitRootLoginEnum.YES),
         ("no", SSHPermitRootLoginEnum.NO),
         ("prohibit-password", SSHPermitRootLoginEnum.PROHIBIT_PASSWORD),
     ],
 )
 def test_ssh_permit_root_login_coercion(make_system, system_data, value, expected):
     """
-    Test that YAML booleans (`yes`/`no` parse as booleans) map to sshd's `yes`/`no`, and None to the default.
+    Test that `false` (an unquoted `no` in YAML) maps to sshd's `no`, and None to the default.
     """
     system_data["security"] = {"ssh": {"permit_root_login": value}}
     assert make_system(system_data).security.ssh.permit_root_login == expected
+
+
+@pytest.mark.parametrize("value", [True, "yes"])
+def test_ssh_permit_root_login_rejects_yes(make_system, system_data, value):
+    """
+    Test that `yes` (or an unquoted `yes`, a boolean in YAML) is rejected: with password authentication off, it would
+    let root in exactly like `prohibit-password`.
+    """
+    system_data["security"] = {"ssh": {"permit_root_login": value}}
+
+    with pytest.raises(ValidationError) as exc_info:
+        make_system(system_data)
+
+    assert [(loc, type_) for loc, type_, _ in validation_errors(exc_info.value)] == [
+        (("security", "ssh", "permit_root_login"), "enum")
+    ]
+
+
+@pytest.mark.parametrize("schema_only", [False, True])
+def test_ssh_root_login_requires_root_key(make_system, system_data, schema_only):
+    """
+    Test that SSH can't let root in without a key of its own, in schema-only validation too.
+    """
+    system_data["security"] = {"ssh": {"enabled": True, "ssh_key": SSH_KEY, "permit_root_login": "prohibit-password"}}
+
+    with pytest.raises(ValidationError) as exc_info:
+        make_system(system_data, schema_only=schema_only)
+
+    assert validation_errors(exc_info.value) == [(("security", "ssh"), "ssh_root_without_key", None)]
+
+
+def test_ssh_root_login_with_root_key(make_system, system_data):
+    """
+    Test that root login over SSH is valid with a key for root.
+    """
+    system_data["security"] = {
+        "ssh": {
+            "enabled": True,
+            "ssh_key": SSH_KEY,
+            "permit_root_login": "prohibit-password",
+            "ssh_root_key": ROOT_SSH_KEY,
+        }
+    }
+
+    assert make_system(system_data).security.ssh.ssh_root_key == ROOT_SSH_KEY
+
+
+def test_ssh_disabled_ignores_root_login(make_system, system_data):
+    """
+    Test that root login needs no key while SSH is disabled: nothing lets root in.
+    """
+    system_data["security"] = {"ssh": {"enabled": False, "permit_root_login": "prohibit-password"}}
+    make_system(system_data)
+
+
+@pytest.mark.parametrize("schema_only", [False, True])
+def test_root_key_ignored_without_root_login(make_system, system_data, schema_only):
+    """
+    Test that a root key while root can't log in is valid, with a warning that it won't be installed, in schema-only
+    validation too.
+    """
+    system_data["security"] = {"ssh": {"enabled": True, "ssh_key": SSH_KEY, "ssh_root_key": ROOT_SSH_KEY}}
+
+    with pytest.warns(IgnoredRootSSHKey):
+        make_system(system_data, schema_only=schema_only)
 
 
 # ----------------------

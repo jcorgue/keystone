@@ -38,6 +38,26 @@
     group: '{{ keystone.system.user.name }}'
     mode: '0600'
 
+- name: Ensure root can log in with its own key
+  # Only when the plan lets root in (`permit_root_login: prohibit-password`)
+  when: keystone.root_authorized_key is defined
+  block:
+    - name: Create .ssh directory for root
+      ansible.builtin.file:
+        path: '{{ _root_ssh_dir_path }}'
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Write '{{ _root_authorized_keys_path }}'
+      ansible.builtin.copy:
+        content: '{{ keystone.root_authorized_key }}'
+        dest: '{{ _root_authorized_keys_path }}'
+        owner: root
+        group: root
+        mode: '0600'
+
 - name: Enable sshd service
   ansible.builtin.service:
     name: '{{ _ssh_service }}'
