@@ -31,9 +31,9 @@ jobs:
     timeout-minutes: 5
 
     permissions:
-      actions: read  # Download the artifact of the lint-and-unit-tests run
+      actions: read # Download the artifact of the lint-and-unit-tests run
       contents: read
-      pull-requests: write  # Post and update the coverage comment
+      pull-requests: write # Post and update the coverage comment
 
     steps:
       - name: Post the coverage comment

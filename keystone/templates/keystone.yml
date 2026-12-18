@@ -11,5 +11,5 @@
 #
 # Both fields are required.
 
-schema_version: $schema_version  # Required - Config schema the repo is written in. Only changes through a migration
-keystone: $keystone_range  # Required - PEP 440 specifier: keystone versions the repo works with. Use a range, not an exact version: keystone is updated with the system
+schema_version: $schema_version # Required - Config schema the repo is written in. Only changes through a migration
+keystone: $keystone_range # Required - PEP 440 specifier: keystone versions the repo works with. Use a range, not an exact version: keystone is updated with the system
