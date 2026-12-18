@@ -177,7 +177,7 @@ def install(
         typer.confirm(prompt, abort=True)
 
     plan = Plan(install_spec, system_spec, machine, clone_from)
-    runner = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, force_wipe=force_wipe)
+    result = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, force_wipe=force_wipe)
 
-    if runner.status != "successful":
-        raise InstallationFailed(runner.status, runner.rc)
+    if not result.succeeded:
+        raise InstallationFailed(result.status, result.rc)

@@ -19,6 +19,7 @@ from keystone.__version__ import __version__
 from keystone.cli.main import _version_callback, app
 from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
 from keystone.exceptions import ConfigFileNotFound, RefNotFound, RepoNotGitRoot, VolumeGroupsUnreadable
+from keystone.runner import PlaybookResult
 from tests.fixtures import DISK, VALID_HOST, VALID_REPO
 
 WORKING_COPY = "/home/tester/keystone-config"
@@ -60,7 +61,7 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
         uncommitted_paths=MagicMock(return_value=[]),
         head_ref=MagicMock(return_value="main"),
         plan=MagicMock(),
-        run_install=MagicMock(return_value=SimpleNamespace(status="successful", rc=0)),
+        run_install=MagicMock(return_value=PlaybookResult(status="successful", rc=0)),
     )
     env.load_host_config = MagicMock(return_value=(env.install_spec, env.system_spec))
     env.Plan = MagicMock(return_value=env.plan)
@@ -475,7 +476,7 @@ def test_install_failed_run(install, install_env, status, rc):
     """
     Test that an unsuccessful Ansible run exits with 20, reporting its status and return code.
     """
-    install_env.run_install.return_value = SimpleNamespace(status=status, rc=rc)
+    install_env.run_install.return_value = PlaybookResult(status=status, rc=rc)
     result = install()
 
     assert result.exit_code == 20

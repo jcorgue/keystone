@@ -8,10 +8,11 @@ This is the only module that interacts directly with Ansible.
 import json
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import StrEnum
 from importlib.resources import as_file, files
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import ansible_runner
 
@@ -30,6 +31,24 @@ class _Lifecycle(StrEnum):
 
     INSTALL = "install"
     APPLY = "apply"
+
+
+@dataclass(frozen=True)
+class PlaybookResult:
+    """
+    How a playbook run ended, so callers never handle ansible-runner's own objects.
+    """
+
+    status: str
+    """ansible-runner's final status: 'successful', 'failed', 'timeout' or 'canceled'."""
+
+    rc: int | None
+    """The playbook's exit code; None if it never ran."""
+
+    @property
+    def succeeded(self) -> bool:
+        """Whether the run succeeded."""
+        return self.status == "successful"
 
 
 def _inventory(plan: Plan, lifecycle: _Lifecycle) -> dict[str, Any]:
@@ -83,7 +102,7 @@ def _run_playbook(
     quiet: bool,
     skip_tags: list[str] | None,
     event_handler: Callable[[dict[str, Any]], bool] | None,
-) -> ansible_runner.runner.Runner:
+) -> PlaybookResult:
     """
     Run the bundled `site.yml` against a validated config, for one lifecycle.
 
@@ -103,7 +122,7 @@ def _run_playbook(
         event_handler: Callback invoked for every Ansible event, if any.
 
     Returns:
-        ansible_runner.runner.Runner: The `Runner` object.
+        PlaybookResult: How the run ended.
 
     Raises:
         TypeError: If ansible-runner returns something other than a `Runner`.
@@ -144,7 +163,10 @@ def _run_playbook(
     # `run()` only returns a Transmitter/Worker/Processor when `streamer=` is passed, which keystone never does.
     if not isinstance(result, ansible_runner.runner.Runner):
         raise TypeError(f"ansible_runner.run() returned {type(result).__name__}, expected Runner")
-    return result
+
+    # ansible-runner is untyped. Its source sets `Runner.status` to a str and `rc` to the playbook's exit code, None
+    # until it runs
+    return PlaybookResult(status=cast(str, result.status), rc=cast(int | None, result.rc))
 
 
 def run_install(
@@ -154,7 +176,7 @@ def run_install(
     skip_tags: list[str] | None = None,
     force_wipe: bool = False,
     event_handler: Callable[[dict[str, Any]], bool] | None = None,
-) -> ansible_runner.runner.Runner:
+) -> PlaybookResult:
     """
     Run the bundled `site.yml` to install the system from the live ISO.
 
@@ -166,7 +188,7 @@ def run_install(
         event_handler: Optional callback invoked for every Ansible event.
 
     Returns:
-        ansible_runner.runner.Runner: The `Runner` object.
+        PlaybookResult: How the run ended.
 
     Raises:
         TypeError: If ansible-runner returns something other than a `Runner`.
