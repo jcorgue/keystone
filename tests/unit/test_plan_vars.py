@@ -140,6 +140,47 @@ def test_boot_mode_variable(secrets_env, plan_for, install_data, system_data, ef
     assert plan_for(install_data, system_data).ansible_vars["is_boot_efi"] is efi
 
 
+@pytest.mark.parametrize("efi", [True, False])
+def test_grub_packages(secrets_env, plan_for, install_data, system_data, efi):
+    """
+    Test that GRUB always comes with its packages, and `efibootmgr` only in UEFI mode, where it writes the boot entry.
+    """
+    secrets_env.is_boot_efi.return_value = efi
+    grub_packages = plan_for(install_data, system_data).ansible_vars["grub_packages"]
+
+    assert "grub" in grub_packages
+    assert ("efibootmgr" in grub_packages) is efi
+
+
+@pytest.mark.parametrize("layout", ["standard", "lvm"])
+def test_base_system_packages(plan_for, install_data, system_data, layout):
+    """
+    Test that pacstrap installs the base system, and the LVM tools only for an LVM layout.
+    """
+    install_data["disks"]["layout"] = layout
+    base_system_packages = plan_for(install_data, system_data).ansible_vars["base_system_packages"]
+
+    assert {"base", "linux"} <= set(base_system_packages)
+    assert ("lvm2" in base_system_packages) is (layout == "lvm")
+
+
+def test_hosts_entry(full_plan):
+    """
+    Test that /etc/hosts maps 127.0.1.1 to the hostname and its FQDN.
+    """
+    assert full_plan.ansible_vars["hosts_entry"] == "127.0.1.1 box box.example.com"
+
+
+def test_hosts_entry_without_domain(plan_for, install_data, system_data):
+    """
+    Test that without a domain the FQDN falls back to `localdomain`.
+    """
+    ansible_vars = plan_for(install_data, system_data).ansible_vars
+    hostname = ansible_vars["network"]["hostname"]
+
+    assert ansible_vars["hosts_entry"] == f"127.0.1.1 {hostname} {hostname}.localdomain"
+
+
 # ----------------------
 # Tests - disk wipe
 # ----------------------
