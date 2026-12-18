@@ -107,6 +107,11 @@ A change is done when:
 - Comments, docstrings and tests describe what the code does now. When behaviour changes or is removed, delete
   what referred to it instead of noting that it's gone: until the first release there is no old behaviour anyone
   knows, and history lives in the commits. Explaining why the current design is as it is stays.
+- Code that isn't obvious (a workaround, a limit, a decision with discarded options) says why in its comment and links
+  the issue or ADR that holds the full context. The comment must stand on its own; the link adds the details.
+- Link an issue by its full URL in code and in repo files (`https://github.com/jcorgue/keystone/issues/97`; in
+  Markdown, `[#97](https://github.com/jcorgue/keystone/issues/97)`). A bare `#97` is plain text there; it only
+  links itself in commits, PRs and issues.
 
 ## Commits
 
