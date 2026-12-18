@@ -33,7 +33,7 @@
 
 - name: Ensure GRUB config is up to date
   ansible.builtin.copy:
-    content: "{{ _grub_mkconfig.stdout }}\n"  # `command` strips the trailing newline
+    content: "{{ _grub_mkconfig.stdout }}\n" # `command` strips the trailing newline
     dest: '{{ _grub_cfg_path }}'
-    mode: '0600'  # What grub-mkconfig itself creates (umask 077)
-    validate: grub-script-check %s  # The syntax check grub-mkconfig only runs with -o
+    mode: '0600' # What grub-mkconfig itself creates (umask 077)
+    validate: grub-script-check %s # The syntax check grub-mkconfig only runs with -o
