@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from importlib.resources import files
 from pathlib import Path
 from string import Template
+from typing import cast
 
 import yaml
 from packaging.version import Version
@@ -72,7 +73,8 @@ def hash_password(password: str) -> str:
     Returns:
         str: The hash, e.g. "$6$rounds=656000$<salt>$<hash>".
     """
-    return sha512_crypt.hash(password)
+    # passlib is untyped; `hash()` returns the hash as a str
+    return cast(str, sha512_crypt.hash(password))
 
 
 def _yaml_scalar(value: str | int) -> str:

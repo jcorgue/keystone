@@ -3,7 +3,7 @@ Suite of tests for the CLI commands: the root app, `validate` and `install`.
 """
 
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,7 +49,7 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
     """
 
     @contextmanager
-    def _checkout(source: str, ref: str | None = None) -> Iterator[Path]:
+    def _checkout(source: str, ref: str | None = None) -> Generator[Path]:
         yield Path(source)
 
     env = SimpleNamespace(

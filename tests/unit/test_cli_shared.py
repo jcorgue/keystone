@@ -376,7 +376,7 @@ def test_handle_exceptions_never_shows_locals(runner):
     @handle_exceptions
     def leaky() -> None:
         # Built at runtime: rich prints the source lines of each frame, so a literal would show up anyway
-        passphrase = "-".join(["super", "secret", "passphrase"])  # noqa: F841 - must not appear in the output
+        _passphrase = "-".join(["super", "secret", "passphrase"])  # Unused: must not appear in the output
         raise RuntimeError("boom")
 
     result = runner.invoke(app, [])

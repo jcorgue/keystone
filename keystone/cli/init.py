@@ -4,7 +4,7 @@ Generate a config repo with one host: answers to a few questions plus what this 
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 
 import click
 import typer
@@ -115,8 +115,12 @@ def _ask_disk(console: Console) -> str:
         table.add_row(str(number), disk.path, f"{disk.size / _GIB:.1f} GiB", disk.model or "")
     console.print(table)
 
-    choice = typer.prompt(
-        "Number of the disk to install to (ALL ITS DATA IS ERASED on install)", type=click.IntRange(1, len(disks))
+    # typer.prompt is untyped; with `click.IntRange` it returns an int in range, or asks again
+    choice = cast(
+        int,
+        typer.prompt(
+            "Number of the disk to install to (ALL ITS DATA IS ERASED on install)", type=click.IntRange(1, len(disks))
+        ),
     )
     return disks[choice - 1].path
 
