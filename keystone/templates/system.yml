@@ -34,7 +34,8 @@ security:
     enabled: false # Optional - Default: false
     ssh_key: null # Required if security.ssh.enabled = true - Public key only, e.g. 'ssh-ed25519 AAAA... user@host'
     ssh_port: 22 # Optional - Default: 22 - Range: 1-65535
-    permit_root_login: no # Optional - Default: no (recommended) - Choose one of: yes | no | 'prohibit-password'
+    permit_root_login: no # Optional - Default: no (recommended) - Choose one of: no | 'prohibit-password' (key only)
+    ssh_root_key: null # Required if permit_root_login = 'prohibit-password' - Public key root logs in with
 
 packages:
   video_drivers:

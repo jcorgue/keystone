@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .constants import DISK, PASSWORD_HASH, ROOT_PASSWORD_HASH, SSH_KEY, WIFI_SSID
+from .constants import DISK, PASSWORD_HASH, ROOT_PASSWORD_HASH, ROOT_SSH_KEY, SSH_KEY, WIFI_SSID
 
 
 def minimal_install_data() -> dict[str, Any]:
@@ -76,7 +76,13 @@ def full_system_data() -> dict[str, Any]:
             "keymap": "es",
         },
         "security": {
-            "ssh": {"enabled": True, "ssh_key": SSH_KEY, "ssh_port": 2222, "permit_root_login": "prohibit-password"},
+            "ssh": {
+                "enabled": True,
+                "ssh_key": SSH_KEY,
+                "ssh_port": 2222,
+                "permit_root_login": "prohibit-password",
+                "ssh_root_key": ROOT_SSH_KEY,
+            },
         },
         "packages": {
             "video_drivers": {"mode": "manual", "packages": ["mesa"]},

@@ -17,6 +17,7 @@ from .contract import (
     DriversModeEnum,
     InstallSpec,
     MachineConfig,
+    SSHPermitRootLoginEnum,
     SystemSpec,
     convert_size_to_bytes,
 )
@@ -321,6 +322,7 @@ class Plan:
             **self._network_vars(),
             **self._packages_vars(),
             **self._desktop_vars(),
+            **self._security_vars(),
             **self._boot_vars(),
             **self._finalize_vars(),
         }
@@ -419,6 +421,15 @@ class Plan:
         if selected_de == DesktopEnvEnum.NONE:
             return {}
         return {"de_packages": _DESKTOP_ENV_PACKAGES[selected_de], "dm_service": _DESKTOP_ENV_SERVICE[selected_de]}
+
+    def _security_vars(self) -> dict[str, Any]:
+        """
+        Variables of the `security` role: root's SSH key, only when SSH is enabled and lets root in.
+        """
+        ssh = self._system.security.ssh
+        if not ssh.enabled or ssh.permit_root_login == SSHPermitRootLoginEnum.NO:
+            return {}
+        return {"root_authorized_key": ssh.ssh_root_key}
 
     def _boot_vars(self) -> dict[str, Any]:
         """

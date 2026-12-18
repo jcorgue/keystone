@@ -411,6 +411,7 @@ def test_enum_types_accept_values(validate, enum_type, value, expected):
         (DesktopEnv, "hyprland"),
         (DriversMode, "nvidia"),
         (SSHPermitRootLogin, "maybe"),
+        (SSHPermitRootLogin, "yes"),
     ],
 )
 def test_enum_types_reject_unknown(validate, enum_type, value):
