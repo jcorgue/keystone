@@ -6,7 +6,7 @@ build-backend = "poetry.core.masonry.api"
 name = "keystone"
 version = "0.1.0"
 description = "Declarative Arch Linux configuration, using Ansible as the execution engine."
-authors = [{ name = "Javier Correa Guerrero", email = "jcorreag@pm.me" }]
+authors = [{ name = "Javier Correa Guerrero", email = "jcorgue@pm.me" }]
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
