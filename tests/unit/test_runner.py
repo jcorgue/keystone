@@ -29,7 +29,6 @@ def fake_plan() -> SimpleNamespace:
         ansible_vars={
             "disks": {"disk": "/dev/vda"},
             "system_root": "/mnt",
-            "is_boot_efi": True,
             "network": {"hostname": "box"},
         },
         secrets={"user_password": PASSWORD_HASH, "luks_passphrase": LUKS_PASSPHRASE},
@@ -199,17 +198,14 @@ def test_inventory_apply(fake_plan):
 
 
 @pytest.mark.parametrize("lifecycle", list(runner._Lifecycle))
-@pytest.mark.parametrize(("is_boot_efi", "boot_mode"), [(True, "efi"), (False, "bios")])
-def test_inventory_common_vars(fake_plan, lifecycle, is_boot_efi, boot_mode):
+def test_inventory_common_vars(fake_plan, lifecycle):
     """
-    Test that every lifecycle shares the disk, system root, boot mode and secrets lookup across hosts.
+    Test that every lifecycle shares the disk, system root and secrets lookup across hosts.
     """
-    fake_plan.ansible_vars["is_boot_efi"] = is_boot_efi
     common_vars = runner._inventory(fake_plan, lifecycle)["all"]["vars"]
 
     assert common_vars["disk"] == "/dev/vda"
     assert common_vars["system_root"] == "/mnt"
-    assert common_vars["boot_mode"] == boot_mode
     assert "keystone_secrets_path" in common_vars["keystone_secrets"]
 
 
