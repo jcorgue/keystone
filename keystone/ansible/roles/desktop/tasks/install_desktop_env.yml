@@ -1,6 +1,6 @@
 ---
 - name: Install desktop environment ('{{ keystone.desktop.environment }}')
   community.general.pacman:
-    name: "{{ keystone.de_packages }}"
+    name: '{{ keystone.de_packages }}'
     state: present
   notify: Enable desktop manager service
