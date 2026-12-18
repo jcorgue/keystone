@@ -43,6 +43,15 @@ See `docs/development/architecture.md` § Execution contexts.
 
 - The config arrives as a single namespaced extravar, `keystone`. Read user values from it. Don't re-derive in
   Jinja what `plan.py` already computes: complex logic belongs in Python, where it is tested.
+- Where a value lives depends on whether it changes with the config or the machine:
+  - A **decision**, a value built from the config, the firmware or the hardware (which packages, hooks,
+    parameters, devices), comes from `plan.py`.
+  - A **mechanism** of the role, the same for every config (a path, a command, a file name, GRUB's bootloader id),
+    stays in the role's `vars/main.yml`.
+  - A `when:` on a value `plan.py` decided (`when: keystone.is_boot_efi`) is fine: it picks what to apply and builds
+    no value.
+- `plan.py` passes data, never Jinja or a formatted command line: a list of packages, not a string with
+  `{{ ... }}` or joined with spaces. The role formats it for the module or command that uses it.
 - Role-internal variables are prefixed with `_` and live in the role's `vars/main.yml`.
 - Secrets never arrive via extravars or the environment. Read them from `keystone_secrets` (see
   `docs/development/architecture.md` § Secrets and ansible-runner) and mark consuming tasks `no_log: true`.
@@ -50,5 +59,7 @@ See `docs/development/architecture.md` § Execution contexts.
 ## Style
 
 - Fully qualified collection names (`ansible.builtin.copy`, not `copy`).
+- Single-quoted strings. Double quotes only where YAML needs them: an escape such as `\n`, or a value that contains
+  a single quote.
 - `ansible.builtin.import_tasks` for static composition; one concern per task file.
 - Task names describe the resulting state ("Ensure paru is installed"), not the action taken.
