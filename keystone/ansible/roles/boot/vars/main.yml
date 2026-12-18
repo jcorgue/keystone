@@ -6,6 +6,6 @@ _boot_path: /boot
 _grub_dir_path: '{{ _boot_path }}/grub'
 _grub_cfg_path: '{{ _grub_dir_path }}/grub.cfg'
 
-_grub_bootloader_id: GRUB  # (dynamic var?)
+_grub_bootloader_id: GRUB # (dynamic var?)
 _grub_efi_install_cmd: 'grub-install --target=x86_64-efi --efi-directory={{ _boot_path }} --bootloader-id={{ _grub_bootloader_id }}'
 _grub_bios_install_cmd: 'grub-install --target=i386-pc {{ disk }}'
