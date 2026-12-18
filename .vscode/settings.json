@@ -21,7 +21,7 @@
       "source.unusedImports": "never",
       "source.fixAll": "always",
   },
-  "[ansible]": {
+  "[ansible, yaml]": {
     "editor.defaultFormatter": "redhat.vscode-yaml",
   },
   "yaml.format.singleQuote": true,
