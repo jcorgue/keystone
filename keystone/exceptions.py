@@ -489,7 +489,8 @@ class KeystoneWarning(UserWarning):
 
 class UnableToHibernate(KeystoneWarning):
     """
-    Standard layout with encryption and swap: the system can't hibernate (#97).
+    Standard layout with encryption and swap: the system can't hibernate
+    (https://github.com/jcorgue/keystone/issues/97).
     """
 
     def __init__(self) -> None:

@@ -55,7 +55,7 @@ keystone install --host laptop ./keystone-config     # a local path, or an https
 ## Consequences
 
 - No second machine is needed: the whole first install happens on the ISO.
-- `keystone init` (#55) is part of the first milestone, not a later convenience.
+- `keystone init` ([#55](https://github.com/jcorgue/keystone/issues/55)) is part of the first milestone, not a later convenience.
 - The repo is still the single source of truth from the first install on; it just starts local.
 - Password hashing can't rely on Python's `crypt` module, removed in 3.13: `openssl passwd -6` (present on the
   ISO) or a library.
