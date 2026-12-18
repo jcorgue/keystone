@@ -238,6 +238,19 @@ def test_ssh_refuses_passwords(installed: Installed):
     assert "passwordauthentication no" in installed.vm.run("sshd -T", sudo=True).stdout.lower().splitlines()
 
 
+def test_ssh_refuses_root(installed: Installed):
+    """
+    Test that root can't log in over SSH with the default `permit_root_login: no`: sshd's effective config says so,
+    and logging in as root with the VM's key, which the user logs in with, fails.
+
+    `ssh` exits with 255 for its own errors, such as a refused login, and with the remote command's code otherwise.
+    """
+    vm = installed.vm
+
+    assert "permitrootlogin no" in vm.run("sshd -T", sudo=True).stdout.lower().splitlines()
+    assert vm.run("true", user="root", check=False).returncode == 255
+
+
 def test_root_is_locked(installed: Installed):
     """
     Test that root has no usable password when `root_password` is left empty, as `keystone init`
