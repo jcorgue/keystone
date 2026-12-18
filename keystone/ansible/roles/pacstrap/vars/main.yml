@@ -3,7 +3,7 @@ _release_file_path: "{{ system_root }}/etc/arch-release"
 _fstab_path: "{{ system_root }}/etc/fstab"
 _machine_file_path: "{{ system_root }}{{ keystone.machine_file.path }}"
 
-_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ keystone.base_system_packages }}'
+_pacstrap_cmd: 'pacstrap -K {{ system_root }} {{ keystone.base_system_packages | join(" ") }}'
 _genfstab_cmd: "genfstab -U {{ system_root }}"
 
 _luks_keyfile_size: 512B
