@@ -22,41 +22,21 @@
     regexp: '^#?PermitRootLogin '
     line: 'PermitRootLogin {{ keystone.security.ssh.permit_root_login }}'
 
-- name: Create .ssh directory for user
-  ansible.builtin.file:
-    path: '{{ _ssh_dir_path }}'
-    state: directory
-    owner: '{{ keystone.system.user.name }}'
-    group: '{{ keystone.system.user.name }}'
-    mode: '0700'
+# One line each, not the whole file: keys the user adds by hand stay. The module creates ~/.ssh (0700) and
+# authorized_keys (0600), owned by the user they belong to
+- name: Ensure the user's key is authorized
+  ansible.posix.authorized_key:
+    user: '{{ keystone.system.user.name }}'
+    key: '{{ keystone.security.ssh.ssh_key }}'
+    state: present
 
-- name: Write '{{ _ssh_authorized_keys_path }}'
-  ansible.builtin.copy:
-    content: '{{ keystone.security.ssh.ssh_key }}'
-    dest: '{{ _ssh_authorized_keys_path }}'
-    owner: '{{ keystone.system.user.name }}'
-    group: '{{ keystone.system.user.name }}'
-    mode: '0600'
-
-- name: Ensure root can log in with its own key
+- name: Ensure root's key is authorized
   # Only when the plan lets root in (`permit_root_login: prohibit-password`)
   when: keystone.root_authorized_key is defined
-  block:
-    - name: Create .ssh directory for root
-      ansible.builtin.file:
-        path: '{{ _root_ssh_dir_path }}'
-        state: directory
-        owner: root
-        group: root
-        mode: '0700'
-
-    - name: Write '{{ _root_authorized_keys_path }}'
-      ansible.builtin.copy:
-        content: '{{ keystone.root_authorized_key }}'
-        dest: '{{ _root_authorized_keys_path }}'
-        owner: root
-        group: root
-        mode: '0600'
+  ansible.posix.authorized_key:
+    user: root
+    key: '{{ keystone.root_authorized_key }}'
+    state: present
 
 - name: Enable sshd service
   ansible.builtin.service:
