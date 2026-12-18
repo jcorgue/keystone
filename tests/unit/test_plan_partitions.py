@@ -491,10 +491,13 @@ def test_non_root_encryption_plan(make_plan, all_partitions, layout, containers)
 
 def test_encryption_vars_only_when_encrypted(make_plan, all_partitions):
     """
-    Test that the encryption variables are only present when encryption is enabled.
+    Test that the encryption variables are only present when encryption is enabled, except the containers crypttab
+    unlocks: always present, empty without encryption, so `pacstrap` can test its length.
     """
-    encryption_vars = {"encryption_plan", "encryption_root_device", "non_root_encryption_plan"}
-    assert not encryption_vars & make_plan(all_partitions).ansible_vars.keys()
+    ansible_vars = make_plan(all_partitions).ansible_vars
+
+    assert not {"encryption_plan", "encryption_root_device"} & ansible_vars.keys()
+    assert ansible_vars["non_root_encryption_plan"] == []
 
 
 # ----------------------

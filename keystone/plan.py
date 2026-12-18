@@ -63,11 +63,16 @@ _GPU_VENDOR_TO_DRIVERS_MAP = {
 """GPU vendor to drivers package map."""
 
 _BASE_SYSTEM_PACKAGES = ["base", "base-devel", "linux", "linux-firmware", "python", "git"]
+"""Packages pacstrap installs on every target system."""
+
 _BASE_SYSTEM_PACKAGES_LVM = [*_BASE_SYSTEM_PACKAGES, "lvm2"]
+"""Base packages of an LVM layout: `lvm2` provides the LVM tools and the initramfs hook."""
 
 _GRUB_BIOS_PACKAGES = ["grub"]
-_GRUB_EFI_PACKAGES = [*_GRUB_BIOS_PACKAGES, "efibootmgr", "os-prober"]
+"""Packages GRUB needs to boot in BIOS mode."""
 
+_GRUB_EFI_PACKAGES = [*_GRUB_BIOS_PACKAGES, "efibootmgr", "os-prober"]
+"""Packages GRUB needs to boot in UEFI mode: `efibootmgr` writes the boot entry."""
 
 _DESKTOP_ENV_PACKAGES = {
     "gnome": [
@@ -100,6 +105,7 @@ _DESKTOP_ENV_SERVICE = {
     "kde": "sddm",
 }
 """Services to be enabled depending on the DE selected by the user."""
+
 
 # ----------------------
 # Helper functions
@@ -374,20 +380,22 @@ class Plan:
 
     def _pacstrap_vars(self) -> dict[str, Any]:
         """
-        Variables of the `pacstrap` role: the machine file, and the LUKS containers to open at boot from crypttab.
+        Variables of the `pacstrap` role: the base packages, the machine file, and the LUKS containers to open at boot
+        from crypttab (none without encryption).
         """
-        pacstrap_vars: dict[str, Any] = {
-            "machine_file": {"path": str(MACHINE_FILE), "content": self._machine.render()},
-        }
-
+        non_root_encryption_plan: _EncryptionPlan = []
         if self._is_encrypt:
             # The initramfs opens the root container; the others are opened at boot from crypttab, with a keyfile
             root_container = self._build_encrypted_root_device()["container_name"]
-            pacstrap_vars["non_root_encryption_plan"] = [
+            non_root_encryption_plan = [
                 entry for entry in self._build_encryption_plan() if entry["name"] != root_container
             ]
 
-        return pacstrap_vars
+        return {
+            "base_system_packages": _BASE_SYSTEM_PACKAGES_LVM if self._is_lvm else _BASE_SYSTEM_PACKAGES,
+            "machine_file": {"path": str(MACHINE_FILE), "content": self._machine.render()},
+            "non_root_encryption_plan": non_root_encryption_plan,
+        }
 
     def _network_vars(self) -> dict[str, Any]:
         """
@@ -401,12 +409,7 @@ class Plan:
         """
         Variables of the `packages` role: the video driver packages.
         """
-        return {
-            "base_system_packages": " ".join(_BASE_SYSTEM_PACKAGES_LVM)
-            if self._is_lvm
-            else " ".join(_BASE_SYSTEM_PACKAGES),
-            "gpu_drivers_packages": self._build_gpu_driver_packages(),
-        }
+        return {"gpu_drivers_packages": self._build_gpu_driver_packages()}
 
     def _desktop_vars(self) -> dict[str, Any]:
         """
