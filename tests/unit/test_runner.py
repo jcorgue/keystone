@@ -51,7 +51,8 @@ def fake_run(monkeypatch, private_data_dir):
     """
     Replace `ansible_runner.run` with a fake that records its kwargs and what the secrets file held during the run.
     """
-    state = SimpleNamespace(kwargs=None, secrets_file=None, result=MagicMock(spec=ansible_runner.runner.Runner))
+    result = MagicMock(spec=ansible_runner.runner.Runner, status="successful", rc=0)
+    state = SimpleNamespace(kwargs=None, secrets_file=None, result=result)
 
     def _run(**kwargs):
         state.kwargs = kwargs
@@ -74,11 +75,17 @@ def fake_run(monkeypatch, private_data_dir):
 # ----------------------
 
 
-def test_run_install_returns_runner(fake_run, fake_plan):
+@pytest.mark.parametrize("status, rc", [("successful", 0), ("failed", 2), ("canceled", 254)])
+def test_run_install_returns_the_outcome(fake_run, fake_plan, status, rc):
     """
-    Test that `run_install` returns the `Runner` ansible-runner produced.
+    Test that `run_install` returns the status and exit code of the `Runner` ansible-runner produced, as its own type.
     """
-    assert runner.run_install(fake_plan) is fake_run.result
+    fake_run.result.status, fake_run.result.rc = status, rc
+
+    result = runner.run_install(fake_plan)
+
+    assert result == runner.PlaybookResult(status=status, rc=rc)
+    assert result.succeeded is (status == "successful")
 
 
 def test_run_install_playbook_paths(fake_run, fake_plan):
