@@ -513,8 +513,8 @@ def detect_gpus() -> list[tuple[str, str]]:
     """
     result = _run("lspci", "-mm", "-nn")
 
-    vendors = []
-    seen = set()
+    vendors: list[tuple[str, str]] = []
+    seen: set[str] = set()
 
     for line in result.stdout.splitlines():
         fields = shlex.split(line)  # slot, class, vendor, device, then revision and subsystem

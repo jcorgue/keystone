@@ -98,7 +98,26 @@ convention = "google"
 [tool.pyright]
 include = ["keystone", "tests"]
 pythonVersion = "3.12"
-typeCheckingMode = "basic"
-strictListInference = true
-strictDictionaryInference = true
-strictSetInference = true
+typeCheckingMode = "strict"
+# Off until typer annotates `click_type` as `click.ParamType[...]` (click 8.4 made it generic): every `typer.Option`
+# and `typer.Argument` reads as partially unknown. Unknown values are still reported when assigned, passed or
+# returned; values from untyped libraries are typed where they enter (`.claude/rules/python.md`)
+reportUnknownMemberType = false
+# ansible-runner and passlib ship no stubs: their values are typed where they enter, not through stubs
+reportMissingTypeStubs = false
+
+# Tests stay at basic strictness: fixtures and parametrized arguments go unannotated
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["."]
+reportMissingParameterType = false
+reportUnknownParameterType = false
+reportUnknownArgumentType = false
+reportUnknownVariableType = false
+reportUnknownLambdaType = false
+reportMissingTypeArgument = false
+reportPrivateUsage = false
+reportUnusedImport = false # ruff checks unused imports (F401); fixtures/__init__.py re-exports
+
+[[tool.pyright.executionEnvironments]]
+root = "keystone"

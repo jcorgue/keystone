@@ -8,7 +8,7 @@ This module exposes `Plan` object that will be consumed by Ansible through `runn
 
 from hashlib import pbkdf2_hmac
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict, assert_never
+from typing import Any, NotRequired, TypedDict
 
 from .contract import (
     MACHINE_FILE,
@@ -215,7 +215,7 @@ class _PartitionEntry(TypedDict):
     part_start: int
     part_end: int
     label: str
-    flags: NotRequired[list]
+    flags: NotRequired[list[str]]
 
 
 class _LogicalVolumeEntry(TypedDict):
@@ -476,7 +476,7 @@ class Plan:
         Parses user input sizes (i.e "50 MiB") into exact MiB integers, dinamically resolving "100%FREE".
         Returns a key-value map where key is the partition name and value is the size.
         """
-        partition_size_map = {}
+        partition_size_map: _PartitionSizeMap = {}
         allocated_bytes = 0
         dynamic_partition = None
 
@@ -541,7 +541,7 @@ class Plan:
         """
         Builds a sequential list of dictionaries ready to be consumed by Ansible's `parted` module.
         """
-        partition_plan = []
+        partition_plan: _PartitionPlan = []
         current_start_mib = _FIRST_PARTITION_START_MIB
         current_part_number = 1
         selected_partitions = self._partition_size_map_lvm if self._is_lvm else self._partition_size_map
@@ -659,7 +659,7 @@ class Plan:
         """
         Calculate the logical volumes size ensuring they're multiple of `_PESIZE_MIB` (rounded down if necessary).
         """
-        lvm_plan = []
+        lvm_plan: _LogicalVolumePlan = []
 
         for partition in _LVM_PARTITIONS:
             size = self._partition_size_map.get(partition)
@@ -773,14 +773,13 @@ class Plan:
                 return []
             case DriversModeEnum.MANUAL:
                 return self._system.packages.video_drivers.packages or []
-            case DriversModeEnum.AUTO:
-                packages = []
+            # The match is exhaustive, which pyright checks (strict): no mode falls through past the last case
+            case DriversModeEnum.AUTO:  # pragma: no branch
+                packages: list[str] = []
                 for vendor, _ in detect_gpus():
                     packages.extend(_GPU_VENDOR_TO_DRIVERS_MAP[vendor])
                 # Return a deduplicated list
                 return list(dict.fromkeys(packages))
-            case unknown:  # pragma: no cover - exhaustiveness guard, unreachable by construction
-                assert_never(unknown)
 
     # ----------------------
     # Secrets
@@ -815,7 +814,7 @@ class Plan:
         their values in execution artifacts under `private_data_dir/artifacts/` or in the
         `ansible-playbook` cli.
         """
-        names = []
+        names: list[str] = []
         if self._system.network.wifi.enabled:
             names.append(self._system.network.wifi.passphrase_env_var)
         if self._is_encrypt:
