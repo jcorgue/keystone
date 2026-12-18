@@ -8,7 +8,7 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    - cron: "0 4 * * 1"  # Mondays at 04:00 UTC
+    - cron: '0 4 * * 1' # Mondays at 04:00 UTC
 
 permissions:
   contents: read
@@ -20,8 +20,8 @@ concurrency:
 
 env:
   # Same as lint-and-unit-tests.yml
-  POETRY_VERSION: "2.4.1"
-  PYTHONUNBUFFERED: "1"
+  POETRY_VERSION: '2.4.1'
+  PYTHONUNBUFFERED: '1'
   SANDBOX_ISO_DIR: ${{ github.workspace }}/.iso
 
 jobs:
@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      pull-requests: read  # List the PR's files
+      pull-requests: read # List the PR's files
     outputs:
       run: ${{ steps.check-files.outputs.run }}
     env:
@@ -148,7 +148,7 @@ jobs:
         id: python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: '3.12'
           cache: poetry
 
       - name: Install dependencies

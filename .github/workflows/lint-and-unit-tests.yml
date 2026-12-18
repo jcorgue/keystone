@@ -17,8 +17,8 @@ concurrency:
 
 env:
   # Bump together with the Poetry version used locally; poetry.lock must stay readable by it
-  POETRY_VERSION: "2.4.1"
-  PYTHONUNBUFFERED: "1"
+  POETRY_VERSION: '2.4.1'
+  PYTHONUNBUFFERED: '1'
 
 jobs:
   lint:
@@ -38,7 +38,7 @@ jobs:
         id: python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: '3.12'
           cache: poetry
 
       - name: Check pyproject.toml and poetry.lock
@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ['3.12', '3.13', '3.14']
 
     steps:
       - name: Check out the repository
@@ -121,8 +121,8 @@ jobs:
     timeout-minutes: 10
 
     permissions:
-      contents: write  # Push the badge data branch
-      pull-requests: write  # Post and update the coverage comment
+      contents: write # Push the badge data branch
+      pull-requests: write # Post and update the coverage comment
 
     steps:
       # The action reads the sources to report and annotate the missing lines
@@ -141,7 +141,7 @@ jobs:
         uses: py-cov-action/python-coverage-comment-action@v4.7
         with:
           GITHUB_TOKEN: ${{ github.token }}
-          MINIMUM_GREEN: 90  # Same as --cov-fail-under in pyproject.toml
+          MINIMUM_GREEN: 90 # Same as --cov-fail-under in pyproject.toml
           MINIMUM_ORANGE: 80
           ANNOTATE_MISSING_LINES: true
 
