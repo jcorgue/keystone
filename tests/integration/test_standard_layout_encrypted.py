@@ -79,7 +79,7 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
             ("domain: null", f"domain: {_DOMAIN}"),
             ("default_if_names: false", "default_if_names: true"),
             ("mode: auto", "mode: manual"),
-            ("    packages:  #", f"    packages: [{_VIDEO_DRIVER}]  #"),
+            ("    packages: #", f"    packages: [{_VIDEO_DRIVER}] #"),
             ("extra: []", f"extra: [{_EXTRA_PACKAGE}]"),
         ]:
             vm.replace_in_file(system_file, old, new)
