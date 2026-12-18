@@ -338,7 +338,7 @@ class Plan:
         """
         Variables several plays read, including `runner`, which builds the inventory from them.
         """
-        return {"system_root": _SYSTEM_ROOT, "is_boot_efi": self._is_boot_efi}
+        return {"system_root": _SYSTEM_ROOT}
 
     def _live_iso_vars(self) -> dict[str, Any]:
         """
@@ -422,13 +422,15 @@ class Plan:
 
     def _boot_vars(self) -> dict[str, Any]:
         """
-        Variables of the `boot` role: the initramfs hooks, whether to resume from swap, and the encrypted root device.
+        Variables of the `boot` role: the initramfs hooks, whether to resume from swap, the encrypted root device, and
+        the boot mode with the GRUB packages it needs.
         """
         # Resume from hibernation wherever the initramfs can reach swap before mounting root. Not in an encrypted
         # standard layout: crypt_swap is unlocked from a keyfile on root through crypttab, and the busybox initramfs
         # only unlocks root's container (https://github.com/jcorgue/keystone/issues/97)
         enable_resume = self._get_swap_device() is not None and (self._is_lvm or not self._is_encrypt)
         boot_vars: dict[str, Any] = {
+            "is_boot_efi": self._is_boot_efi,
             "enable_resume": enable_resume,
             "mkinitcpio_hooks": self._build_mkinitcpio_hooks(enable_resume),
             "grub_packages": _GRUB_EFI_PACKAGES if self._is_boot_efi else _GRUB_BIOS_PACKAGES,

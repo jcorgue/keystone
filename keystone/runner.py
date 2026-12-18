@@ -53,7 +53,6 @@ def _inventory(plan: Plan, lifecycle: _Lifecycle) -> dict[str, Any]:
     common_vars = {
         "disk": plan.ansible_vars["disks"]["disk"],
         "system_root": plan.ansible_vars["system_root"],
-        "boot_mode": "efi" if plan.ansible_vars["is_boot_efi"] else "bios",
         "ansible_python_interpreter": "/usr/bin/python",
         # Secrets stay out of extravars and of this inventory: keystone writes them to a temporary 0600 file, which
         # this template reads when a task uses them. Consuming tasks set no_log
