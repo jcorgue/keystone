@@ -7,7 +7,7 @@
 
 - name: Disable the target swap partition
   ansible.builtin.command: 'swapoff {{ keystone.swap_device }}'
-  when: keystone.swap_device is defined
+  when: keystone.swap_device is not none
   register: _swapoff
   changed_when: _swapoff.rc == 0
   failed_when: false
