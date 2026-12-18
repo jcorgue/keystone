@@ -62,6 +62,13 @@ _GPU_VENDOR_TO_DRIVERS_MAP = {
 }
 """GPU vendor to drivers package map."""
 
+_BASE_SYSTEM_PACKAGES = ["base", "base-devel", "linux", "linux-firmware", "python", "git"]
+_BASE_SYSTEM_PACKAGES_LVM = [*_BASE_SYSTEM_PACKAGES, "lvm2"]
+
+_GRUB_BIOS_PACKAGES = ["grub"]
+_GRUB_EFI_PACKAGES = [*_GRUB_BIOS_PACKAGES, "efibootmgr", "os-prober"]
+
+
 _DESKTOP_ENV_PACKAGES = {
     "gnome": [
         "gnome",
@@ -93,7 +100,6 @@ _DESKTOP_ENV_SERVICE = {
     "kde": "sddm",
 }
 """Services to be enabled depending on the DE selected by the user."""
-
 
 # ----------------------
 # Helper functions
@@ -306,6 +312,7 @@ class Plan:
             **self._live_iso_vars(),
             **self._setup_disks_vars(),
             **self._pacstrap_vars(),
+            **self._network_vars(),
             **self._packages_vars(),
             **self._desktop_vars(),
             **self._boot_vars(),
@@ -382,11 +389,24 @@ class Plan:
 
         return pacstrap_vars
 
+    def _network_vars(self) -> dict[str, Any]:
+        """
+        Variables of the `network` role: the hosts file.
+        """
+        hostname = self._system.network.hostname
+        domain = self._system.network.domain or "localdomain"
+        return {"hosts_entry": f"127.0.1.1 {hostname} {hostname}.{domain}"}
+
     def _packages_vars(self) -> dict[str, Any]:
         """
         Variables of the `packages` role: the video driver packages.
         """
-        return {"gpu_drivers_packages": self._build_gpu_driver_packages()}
+        return {
+            "base_system_packages": " ".join(_BASE_SYSTEM_PACKAGES_LVM)
+            if self._is_lvm
+            else " ".join(_BASE_SYSTEM_PACKAGES),
+            "gpu_drivers_packages": self._build_gpu_driver_packages(),
+        }
 
     def _desktop_vars(self) -> dict[str, Any]:
         """
@@ -408,6 +428,7 @@ class Plan:
         boot_vars: dict[str, Any] = {
             "enable_resume": enable_resume,
             "mkinitcpio_hooks": self._build_mkinitcpio_hooks(enable_resume),
+            "grub_packages": _GRUB_EFI_PACKAGES if self._is_boot_efi else _GRUB_BIOS_PACKAGES,
         }
 
         if self._is_encrypt:

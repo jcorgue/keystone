@@ -9,5 +9,5 @@
 
 - name: Configure automatic mount on non-root encrypted partitions
   # Only the standard layout has containers besides root's: in LVM, one container holds every volume
-  when: keystone.disks.encryption.enabled and keystone.non_root_encryption_plan | length > 0
+  when: keystone.non_root_encryption_plan | length > 0
   ansible.builtin.import_tasks: decrypt_non_root_partitions.yml
