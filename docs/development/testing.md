@@ -74,7 +74,9 @@ security:
     ssh_key: "ssh-ed25519 AAAA..."  # contents of .test_environment/id_ed25519.pub
 ```
 
-Then log in as the user you created with `init`: `SANDBOX_SSH_USER=<user> ./sandbox.sh ssh`. Without SSH, add
+Then log in as the user you created with `init`: `SANDBOX_SSH_USER=<user> ./sandbox.sh ssh`. To log in as root too,
+also set `permit_root_login: prohibit-password` and `ssh_root_key` to the same key: `./sandbox.sh ssh` logs in as root
+by default. Without SSH, add
 `--display` to `start` and open the console with a SPICE client (`remote-viewer spice://127.0.0.1:5900`).
 
 **Other options** (`./sandbox.sh --help` lists them all):
@@ -171,7 +173,8 @@ A VM can't reproduce everything a real machine has:
   directory: it is often a tmpfs, and an installed disk takes several GB there.
 - **The live system is driven over SSH** (cloud-init sets it up). `keystone init` gets its answers on stdin. The
   installed system enables `security.ssh` with the VM's key, and checks needing root go through `sudo -S` with
-  the user's password, which also proves the hash `init` generated.
+  the user's password, which also proves the hash `init` generated. The encrypted standard scenario also lets root
+  in with the same key (`enable_root_ssh`), and `run(..., user="root")` logs in as root to check it.
 - **QEMU's monitor** (`monitor.sock`) takes screenshots for the diagnostics and types the LUKS passphrase at boot
   (`sendkey`). Typing waits for the line OVMF logs on the serial console as it hands over to GRUB. SeaBIOS logs
   nothing there, so the encrypted scenarios boot in UEFI. QEMU empties the serial log on every start, so each boot
