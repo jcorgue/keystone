@@ -261,7 +261,7 @@ class Sandbox:
     # ----------------------
 
     def _sandbox_sh(
-        self, *args: str, timeout: int, stdin: str | None = None, check: bool = True
+        self, *args: str, timeout: int, stdin: str | None = None, check: bool = True, user: str | None = None
     ) -> subprocess.CompletedProcess[str]:
         """
         Run `sandbox.sh` with this VM's environment, and return its result.
@@ -271,11 +271,12 @@ class Sandbox:
             timeout: Seconds to wait for it.
             stdin: Text sent to its standard input.
             check: Fail with its output if it exits non-zero.
+            user: User SSH logs in as, instead of `self.user`.
 
         Raises:
             AssertionError: If `check` is set and `sandbox.sh` exits non-zero.
         """
-        env = {**self._env, "SANDBOX_SSH_USER": self.user}
+        env = {**self._env, "SANDBOX_SSH_USER": user or self.user}
         result = subprocess.run(
             [str(_SANDBOX_SCRIPT), *args],
             env=env,
@@ -383,6 +384,7 @@ class Sandbox:
         sudo: bool = False,
         check: bool = True,
         timeout: int = _COMMAND_TIMEOUT,
+        user: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """
         Run a shell command in the VM over SSH (`sandbox.sh ssh`) and return its result.
@@ -393,6 +395,8 @@ class Sandbox:
             sudo: Run it as root through `sudo`, which reads `sudo_password` before `stdin`.
             check: Fail with the command's output if it exits non-zero.
             timeout: Seconds to wait for it.
+            user: Log in as this user instead of `self.user`, with the VM's key, e.g. `root` to check root's own SSH
+                access. Not combined with `sudo`.
 
         Raises:
             AssertionError: If `check` is set and the command exits non-zero.
@@ -406,7 +410,7 @@ class Sandbox:
             # Pass sudo password via stdin along with other optional stdin params
             stdin = f"{self.sudo_password}\n{stdin or ''}"
 
-        return self._sandbox_sh("ssh", command, timeout=timeout, stdin=stdin, check=check)
+        return self._sandbox_sh("ssh", command, timeout=timeout, stdin=stdin, check=check, user=user)
 
     def _wait_for_serial(self, pattern: re.Pattern[str], deadline: float) -> None:
         """
@@ -640,6 +644,18 @@ class KeystoneSandbox(Sandbox):
         system_file = f"{LIVE_REPO}/hosts/{host}/system.yml"
         self.replace_in_file(system_file, "  ssh:\n    enabled: false", "  ssh:\n    enabled: true")
         self.replace_in_file(system_file, "    ssh_key: null", f'    ssh_key: "{self._public_key}"')
+
+    def enable_root_ssh(self, host: str) -> None:
+        """
+        Let the VM's key log in to the installed system as root too (`permit_root_login: prohibit-password`), in the
+        system file of `host`.
+
+        Args:
+            host: Host of the config repo whose `system.yml` to change.
+        """
+        system_file = f"{LIVE_REPO}/hosts/{host}/system.yml"
+        self.replace_in_file(system_file, "permit_root_login: no", "permit_root_login: prohibit-password")
+        self.replace_in_file(system_file, "    ssh_root_key: null", f'    ssh_root_key: "{self._public_key}"')
 
     def install(self, scenario: Scenario) -> subprocess.CompletedProcess[str]:
         """

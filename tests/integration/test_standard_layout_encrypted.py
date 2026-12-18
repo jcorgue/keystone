@@ -78,12 +78,12 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
             ("shell: bash", "shell: zsh"),
             ("domain: null", f"domain: {_DOMAIN}"),
             ("default_if_names: false", "default_if_names: true"),
-            ("permit_root_login: no", "permit_root_login: prohibit-password"),
             ("mode: auto", "mode: manual"),
             ("    packages:  #", f"    packages: [{_VIDEO_DRIVER}]  #"),
             ("extra: []", f"extra: [{_EXTRA_PACKAGE}]"),
         ]:
             vm.replace_in_file(system_file, old, new)
+        vm.enable_root_ssh(scenario.host)
         vm.commit("Use every non-default option")
 
         result = vm.install(scenario)
@@ -243,6 +243,13 @@ def test_ssh_root_login_needs_a_key(standard: StandardInstall):
     config = standard.vm.run("sshd -T", sudo=True).stdout.lower().splitlines()
 
     assert {"permitrootlogin prohibit-password", "permitrootlogin without-password"} & set(config)
+
+
+def test_root_logs_in_with_its_key(standard: StandardInstall):
+    """
+    Test that root logs in over SSH with its own key (`ssh_root_key`, the VM's key here).
+    """
+    assert standard.vm.run("id -un", user="root").stdout.strip() == "root"
 
 
 # ----------------------
