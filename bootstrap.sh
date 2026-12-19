@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Prepare the Arch live ISO to run keystone: expand the tmpfs, fetch the
-# keystone source (remote tarball or local checkout), create the virtual
+# Prepare the Arch live ISO to run keystone: fetch the keystone source (remote tarball or local checkout), create the virtual
 # environment and install keystone with its dependencies.
 
 set -uo pipefail
@@ -26,11 +25,8 @@ KEYSTONE_SOURCE="${KEYSTONE_SOURCE:-https://github.com/jcorgue/keystone/archive/
 # URL used to ensure Internet connection
 TEST_URL="https://github.com"
 
-# Fraction of total RAM will be used to expand tmpfs, since there's no
-# enough space in the ISO fs to store all the project
+# keystone lives in /tmp, a tmpfs the ISO sizes at half the RAM
 MIN_RAM_MB=3800
-TMPFS_MIN_MB=1024
-TMPFS_RAM_DIVISOR=8  # 1/8 parts of the total RAM to be used for the FS
 
 # Error codes
 ERR_USER_INTERRUPT=1
@@ -72,7 +68,7 @@ ex() {
 }
 
 check_root() {
-    # Partitioning, mounting and remounting tmpfs all need root.
+    # Installing git with pacman, linking into /usr/local/bin and partitioning (keystone install) all need root.
     if [ "$(id -u)" -ne 0 ]; then
         echo "fatal: This script must be run as root." >&2
         exit "${ERR_NOT_ROOT}"
@@ -121,20 +117,6 @@ check_if_installed() {
     fi
 
     trap ctrl_c SIGINT SIGTERM
-}
-
-expand_tmpfs() {
-    # Scale with available RAM to expand filesystem rather than a flat size
-    local ram_mb tmpfs_mb
-    ram_mb="$(free -m | awk '/^Mem:/ {print $2}')"
-    tmpfs_mb=$(( ram_mb / TMPFS_RAM_DIVISOR ))
-
-    if [ "${tmpfs_mb}" -lt "${TMPFS_MIN_MB}" ]; then
-        tmpfs_mb="${TMPFS_MIN_MB}"
-    fi
-
-    echo "info: Expanding ${TMP_DIR} to ${tmpfs_mb}MB..."
-    ex mount -o "remount,size=${tmpfs_mb}M" "${TMP_DIR}"
 }
 
 sync_pacman_dbs() {
@@ -200,8 +182,7 @@ main() {
 
     echo "info: Prechecks successfully passed. Proceeding with the installation..."
 
-    # Expand tmpfs, fetch project and install it
-    expand_tmpfs
+    # Fetch the project and install it
     sync_pacman_dbs
     install_git
     cd "${TMP_DIR}" || exit "${ERR_COMMAND_FAILED}"
