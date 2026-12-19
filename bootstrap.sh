@@ -23,9 +23,6 @@ SOURCE_DIR=""
 #   KEYSTONE_SOURCE=/media/keystone /media/keystone/bootstrap.sh
 KEYSTONE_SOURCE="${KEYSTONE_SOURCE:-https://github.com/jcorgue/keystone/archive/refs/heads/main.tar.gz}"
 
-# Collections dependencies
-ANSIBLE_COLLECTIONS=(community.general community.crypto ansible.posix)
-
 # URL used to ensure Internet connection
 TEST_URL="https://github.com"
 
@@ -187,8 +184,9 @@ install_keystone() {
     ex ln -sf "${VENV_DIR}/bin/keystone" "${KEYSTONE_LINK}"
     ex ln -sf "${VENV_DIR}/bin/ansible-playbook" "${ANSIBLE_PLAYBOOK_LINK}"
 
+    # keystone looks for collections only next to its venv (runner.py): the pinned versions of requirements.yml
     echo "info: Installing Ansible collections..."
-    ex ansible-galaxy collection install "${ANSIBLE_COLLECTIONS[@]}" >/dev/null
+    ex ansible-galaxy collection install -r "${SOURCE_DIR}/requirements.yml" -p "${VENV_DIR}/ansible-collections" >/dev/null
 }
 
 main() {

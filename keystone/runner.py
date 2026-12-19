@@ -6,6 +6,7 @@ This is the only module that interacts directly with Ansible.
 """
 
 import json
+import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -22,6 +23,16 @@ from .plan import Plan
 _MAX_ARTIFACTS = 3
 _PLAYBOOK = "site.yml"
 _PRIVATE_DATA_DIR = Path("/tmp/keystone-private-data-dir")
+
+# The pinned collections (`requirements.yml`) are installed next to the virtualenv keystone runs from: the package's,
+# bootstrap.sh's on the ISO, or the development one. Ansible searches only there, so collections installed elsewhere
+# (root's ~/.ansible, the system) can't change what keystone runs. https://github.com/jcorgue/keystone/issues/116
+_COLLECTIONS_PATH = Path(sys.prefix) / "ansible-collections"
+_COLLECTIONS_ENV = {
+    "ANSIBLE_COLLECTIONS_PATH": str(_COLLECTIONS_PATH),
+    # Otherwise Ansible also searches `ansible_collections` in the interpreter's sys.path (site-packages)
+    "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH": "False",
+}
 
 
 class _Lifecycle(StrEnum):
@@ -113,6 +124,8 @@ def _run_playbook(
     `artifacts/<id>/command`, so secrets travel in a temporary 0600 file, read in Ansible as `keystone_secrets`,
     and the environment variables they came from are blanked for the child.
 
+    Ansible looks for collections only in `_COLLECTIONS_PATH`.
+
     Args:
         plan: The formatted execution plan.
         lifecycle: The command running the playbook: picks the inventory and reaches Ansible as `keystone_lifecycle`.
@@ -151,7 +164,7 @@ def _run_playbook(
             roles_path=str(ansible_root / "roles"),
             inventory=_inventory(plan, lifecycle),
             extravars=extravars,
-            envvars=dict.fromkeys(plan.secret_env_vars, ""),
+            envvars={**_COLLECTIONS_ENV, **dict.fromkeys(plan.secret_env_vars, "")},
             # Otherwise extravars/envvars are written once to `env/` and that stale file is reused on every run
             suppress_env_files=True,
             rotate_artifacts=_MAX_ARTIFACTS,
