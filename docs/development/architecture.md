@@ -19,6 +19,13 @@ root (ADR-0010): its own Python interpreter and a virtualenv with the exact vers
 `/usr/lib/keystone`, with `/usr/bin/keystone` linking to it. makepkg builds it from the tree it runs in; a test
 keeps its `pkgver` equal to the version in `pyproject.toml`.
 
+keystone depends on `ansible-core`, not on the `ansible` bundle, and on exactly the collections it uses, pinned in
+`requirements.yml`. Wherever keystone runs, they are installed in `ansible-collections/` next to its virtualenv
+(`sys.prefix`), and `runner.py` sets `ANSIBLE_COLLECTIONS_PATH` to that directory alone, without scanning
+`sys.path` (`ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=False`): collections in root's
+`~/.ansible` or elsewhere on the system can't change what keystone runs. The PKGBUILD downloads the same versions as
+tarballs checked against its `b2sums`, and a test keeps them equal to `requirements.yml`.
+
 Python decides **what** to do (validation, planning, diffing); Ansible does it.
 
 ```
@@ -360,6 +367,9 @@ Each of these already caused a bug once:
 - The config reaches Ansible namespaced under a single extravar (`keystone`) so it can't collide with Ansible's
   reserved variable names.
 - `ansible_runner.run()` is used instead of `subprocess` + `ansible-playbook` for structured per-task events.
+- ansible-runner passes the parent's environment to the child. Without `ANSIBLE_COLLECTIONS_PATH` in `envvars=`,
+  Ansible searches `~/.ansible/collections` first: on the ISO that held whatever version `ansible-galaxy` had
+  installed there, not the one CI tested.
 
 ---
 
@@ -405,7 +415,8 @@ What keystone cannot provide, and the planned mitigation where one exists:
 ## bootstrap.sh
 
 Its only job on the live ISO is to make `keystone` runnable: check RAM (4 GB), grow the tmpfs proportionally to
-RAM, create a venv, install keystone and Ansible collections, and symlink `keystone` into `/usr/local/bin`.
+RAM, create a venv, install keystone and the pinned Ansible collections (into the venv's `ansible-collections/`), and
+symlink `keystone` into `/usr/local/bin`.
 Pip console scripts have an absolute shebang to the venv interpreter, so the symlink works without activating
 the venv. It never calls `ansible-playbook`.
 
