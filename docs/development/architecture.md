@@ -14,6 +14,11 @@ keystone is one installable Python package. The Ansible content (`keystone/ansib
 versioned and shipped with the Python code and resolved at runtime with `importlib.resources`. There is no
 separate Ansible repository.
 
+On an installed system that package lives in a self-contained Arch package built from the `PKGBUILD` at the repo
+root (ADR-0010): its own Python interpreter and a virtualenv with the exact versions of `poetry.lock`, under
+`/usr/lib/keystone`, with `/usr/bin/keystone` linking to it. makepkg builds it from the tree it runs in; a test
+keeps its `pkgver` equal to the version in `pyproject.toml`.
+
 Python decides **what** to do (validation, planning, diffing); Ansible does it.
 
 ```
