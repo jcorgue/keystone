@@ -55,8 +55,8 @@ package(){
   # build machine's RUNPATH (/tools/deps/lib)
   local _py="${dest}/python/cpython-${_python}-linux-${CARCH}-gnu"
   rm -rf "${_py}"/lib/{libtcl9.0.so,libtcl9tk9.0.so,itcl4.3.9,tcl9,tcl9.0,thread3.0.7,tk9.0} \
-    "${_py}"/lib/python3.12/{tkinter,idlelib,turtledemo} \
-    "${_py}"/lib/python3.12/lib-dynload/_tkinter.*.so
+    "${_py}/lib/python${_python%.*}"/{tkinter,idlelib,turtledemo} \
+    "${_py}/lib/python${_python%.*}"/lib-dynload/_tkinter.*.so
 
   _strip_pkgdir
 
