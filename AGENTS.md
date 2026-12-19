@@ -51,6 +51,8 @@ poetry run pytest -m integration --no-cov tests/integration  # installs in QEMU 
                                             # role, disk or boot changes; docs/development/testing.md
 poetry run ansible-lint keystone/ansible
 poetry run keystone validate --schema-only --host test tests/fixtures/data/repo  # CLI from the dev venv
+BUILDDIR=/tmp/kbuild PKGDEST=/tmp/kpkg makepkg -sr  # build the Arch package from this tree (ADR-0010); with
+                                            # Poetry in ~/.local, prefix PATH=/usr/bin:$PATH so the export plugin is found
 
 ./sandbox.sh start --from cd --uefi --wait  # boot the test VM from the official ISO (also --bios, --reset-disk,
                                             # --display); downloads and verifies the ISO on first use
