@@ -10,6 +10,14 @@ license=("MIT")
 arch=("x86_64")
 depends=(git python)
 makedepends=(uv python-poetry python-poetry-plugin-export)
+_galaxy=https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts
+source=("${_galaxy}/community-general-10.7.6.tar.gz"
+        "${_galaxy}/community-crypto-2.26.6.tar.gz"
+        "${_galaxy}/ansible-posix-1.6.2.tar.gz")
+noextract=("${source[@]##*/}")   # makepkg extracts tarballs by default: keep them as they are
+b2sums=('fe8ace37bfce898aaf02ee979ccf8f177449e107dc6782841a4f79327621a8f89df3734a84575a2617574e641f102e804f238d72aaf9e2449cb5f7fdbbb3783d'
+        '788598eeb99773766d0577a7221ec9231e9ca89a0b6669672cba23b8d8035e985eae7576fdd9f8b7dd7f32c5129d492580e51225d8fca8d64226c63f16aba83b'
+        'b49fe92e4631031bfa91c0f400eba2b008da3f094ce476f54e07bb5147d53d3ee50690ef55367ee75b49d435824ec4222462632d4c9de8ffb3b9c989b097330f')
 options=(!strip !debug)
 
 _strip_pkgdir() {
@@ -43,6 +51,7 @@ package(){
   export UV_NO_INSTALLER_METADATA=1
   export UV_PYTHON_INSTALL_DIR="${dest}/python"
   export PYTHONDONTWRITEBYTECODE=1
+  export ANSIBLE_HOME="${srcdir}/ansible-home"
 
   uv python install --no-bin "$_python"
   poetry --directory "${startdir}" export --output "${srcdir}/requirements.txt"
@@ -50,6 +59,10 @@ package(){
   uv pip install --python "${dest}/venv/bin/python" --require-hashes -r "${srcdir}/requirements.txt"
   uv pip install --python "${dest}/venv/bin/python" --no-deps "${startdir}"
   uv pip check --python "${dest}/venv/bin/python"
+
+  # install ansible collections
+  "${dest}/venv/bin/ansible-galaxy" collection install --offline \
+    -p "${dest}/venv/ansible-collections" "${srcdir}"/*.tar.gz
 
   # Tcl/Tk only serves tkinter (GUI), which keystone doesn't use; its libraries carry the
   # build machine's RUNPATH (/tools/deps/lib)
