@@ -414,9 +414,10 @@ What keystone cannot provide, and the planned mitigation where one exists:
 
 ## bootstrap.sh
 
-Its only job on the live ISO is to make `keystone` runnable: check RAM (4 GB), grow the tmpfs proportionally to
-RAM, create a venv, install keystone and the pinned Ansible collections (into the venv's `ansible-collections/`), and
-symlink `keystone` into `/usr/local/bin`.
+Its only job on the live ISO is to make `keystone` runnable: check RAM (4 GB), create a venv in `/tmp`, install
+keystone and the pinned Ansible collections (into the venv's `ansible-collections/`), and symlink `keystone` into
+`/usr/local/bin`. `/tmp` is a tmpfs the ISO sizes at half the RAM (2 GB with 4 GB), and the venv takes about 120 MB:
+bootstrap.sh doesn't resize it. The ISO's root is an overlay of only 256 MB, so nothing large goes there.
 Pip console scripts have an absolute shebang to the venv interpreter, so the symlink works without activating
 the venv. It never calls `ansible-playbook`.
 
