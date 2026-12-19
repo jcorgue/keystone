@@ -13,21 +13,6 @@ files = [
 ]
 
 [[package]]
-name = "ansible"
-version = "11.13.0"
-description = "Radically simple IT automation"
-optional = false
-python-versions = ">=3.11"
-groups = ["main"]
-files = [
-    {file = "ansible-11.13.0-py3-none-any.whl", hash = "sha256:7f1c9c6a6026ff214d9240647e4d2b019b2a9d4c7a2bc733932bcf92af80ab04"},
-    {file = "ansible-11.13.0.tar.gz", hash = "sha256:c15a046c851c22e8430783bdbcb8f6603c35f0d7c766992ca0a6a9ed975e4a9a"},
-]
-
-[package.dependencies]
-ansible-core = ">=2.18.12,<2.19.0"
-
-[[package]]
 name = "ansible-compat"
 version = "26.6.0"
 description = "Ansible compatibility goodies"
@@ -1767,4 +1752,4 @@ dev = ["doc8", "flake8", "flake8-import-order", "rstcheck[sphinx]", "ruff", "sph
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.15"
-content-hash = "71fb140fc312a96a39220c39b10c9e4630e9a9080eeaa1a8d5df7eeae977e03d"
+content-hash = "15490566ec2f2e8deff8a0122cc65387c4080bc99b0cfb97558a75cff30bb63d"
