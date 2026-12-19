@@ -10,3 +10,8 @@
 !.github/
 .claude/settings.local.json
 CLAUDE.local.md
+
+# makepkg's output when it runs in the tree (the PKGBUILD lives at the root)
+/src/
+/pkg/
+*.pkg.tar.zst
