@@ -4,6 +4,7 @@ Suite of tests for `runner`: the inventory per lifecycle and `run_install`, the 
 
 import json
 import stat
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -284,7 +285,18 @@ def test_secret_env_vars_blanked(fake_run, fake_plan, secret_env_vars, envvars):
     """
     fake_plan.secret_env_vars = secret_env_vars
     runner.run_install(fake_plan)
-    assert fake_run.kwargs["envvars"] == envvars
+    secret_envvars = {k: v for k, v in fake_run.kwargs["envvars"].items() if not k.startswith("ANSIBLE_COLLECTIONS_")}
+    assert secret_envvars == envvars
+
+
+def test_collections_path(fake_run, fake_plan):
+    """
+    Test that Ansible looks for collections only in the directory next to the running virtualenv.
+    """
+    runner.run_install(fake_plan)
+    envvars = fake_run.kwargs["envvars"]
+    assert envvars["ANSIBLE_COLLECTIONS_PATH"] == str(Path(sys.prefix) / "ansible-collections")
+    assert envvars["ANSIBLE_COLLECTIONS_SCAN_SYS_PATH"] == "False"
 
 
 # ----------------------
