@@ -17,10 +17,10 @@
 | keystone/plan.py                   |      271 |        0 |       74 |        0 |     100% |           |
 | keystone/probe.py                  |      164 |        0 |       32 |        0 |     100% |           |
 | keystone/repo.py                   |       87 |        0 |       32 |        0 |     100% |           |
-| keystone/runner.py                 |       45 |        0 |        4 |        0 |     100% |           |
+| keystone/runner.py                 |       48 |        0 |        4 |        0 |     100% |           |
 | keystone/scaffold.py               |       40 |        0 |        2 |        0 |     100% |           |
 | keystone/templates/\_\_init\_\_.py |        0 |        0 |        0 |        0 |     100% |           |
-| **TOTAL**                          | **1594** |    **0** |  **320** |    **0** | **100%** |           |
+| **TOTAL**                          | **1597** |    **0** |  **320** |    **0** | **100%** |           |
 
 
 ## Setup coverage badge
