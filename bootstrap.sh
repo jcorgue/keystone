@@ -1,20 +1,34 @@
 #!/usr/bin/env bash
-# Prepare the Arch live ISO to run keystone: fetch the keystone source (remote tarball or local checkout), create the virtual
-# environment and install keystone with its dependencies.
+# Prepare the Arch live ISO to run keystone: fetch the keystone source (remote tarball or local checkout), build the
+# Arch package from its PKGBUILD (ADR-0010) and extract it into /tmp, leaving no build tools or files behind.
 
 set -uo pipefail
 
-# Paths
+# Paths. Everything goes in /tmp, a tmpfs the ISO sizes at half the RAM: its root is an overlay of only 256 MB, which
+# holds the build dependencies but not the installed package.
+NAME="keystone"
 TMP_DIR="/tmp"
-INSTALL_DIR="${TMP_DIR}/keystone"
-VENV_DIR="${TMP_DIR}/keystone-venv"
-REPO_TARBALL="${TMP_DIR}/keystone.tar.gz"
-KEYSTONE_LINK="/usr/local/bin/keystone"
-ANSIBLE_PLAYBOOK_LINK="/usr/local/bin/ansible-playbook"
+DOWNLOAD_DIR="${TMP_DIR}/${NAME}-source"
+REPO_TARBALL="${TMP_DIR}/${NAME}.tar.gz"
+BUILD_DIR="${TMP_DIR}/${NAME}-build"
+INSTALL_DIR="${TMP_DIR}/${NAME}"
+KEYSTONE_LINK="/usr/local/bin/${NAME}"
+PACMAN_CACHE_DIR="/var/cache/pacman/pkg"
 
-# Directory pip installs from, set by `fetch_source`. NEVER delete it: when
+# makepkg refuses to run as root, so it builds as this temporary user, whose home is BUILD_DIR
+BUILD_USER="${NAME}-build"
+
+# Free space /tmp needs: the build and the extracted package peak at ~550 MB
+MIN_TMP_FREE_MB=1024
+
+# Directory makepkg builds from, set by `fetch_source`. NEVER delete it: when
 # KEYSTONE_SOURCE is a local checkout, SOURCE_DIR is the user's own repo.
 SOURCE_DIR=""
+
+# Build dependencies this script installed, set by `install_makedepends`: the
+# PKGBUILD's makedepends, plus fakeroot, which makepkg itself needs. Only these
+# are removed: a package that was already there stays.
+INSTALLED_MAKEDEPENDS=()
 
 # Package source: a tarball URL (default: main on GitHub) or a local directory.
 # For local development, point it at the checkout shared by sandbox.sh over 9p
@@ -25,13 +39,10 @@ KEYSTONE_SOURCE="${KEYSTONE_SOURCE:-https://github.com/jcorgue/keystone/archive/
 # URL used to ensure Internet connection
 TEST_URL="https://github.com"
 
-# keystone lives in /tmp, a tmpfs the ISO sizes at half the RAM
-MIN_RAM_MB=3800
-
 # Error codes
 ERR_USER_INTERRUPT=1
 ERR_NO_NETWORK=2
-ERR_LOW_RAM=3
+ERR_LOW_TMP_SPACE=3
 ERR_ALREADY_INSTALLED=4
 ERR_NOT_ROOT=5
 ERR_COMMAND_FAILED=6
@@ -44,13 +55,35 @@ ctrl_c() {
     rollback "${ERR_USER_INTERRUPT}"
 }
 
+clean_build() {
+    # Remove everything the build needed. No `ex`: it runs from `rollback` too,
+    # and a failure here must not start another rollback.
+    if [[ ${#INSTALLED_MAKEDEPENDS[@]} -gt 0 ]]; then
+        echo "info: Removing ${NAME} build dependencies..."
+        # Only those actually installed: an interrupted `pacman -S` installs none
+        local installed=()
+        mapfile -t installed < <(pacman -Qq "${INSTALLED_MAKEDEPENDS[@]}" 2>/dev/null)
+        [[ ${#installed[@]} -gt 0 ]] && pacman -Rns --noconfirm "${installed[@]}" >/dev/null
+        # Their downloads too, since the cache is on the ISO's small root overlay. An interrupted download leaves a
+        # temporary directory behind, which `pacman -Sc` fails to read.
+        rm -rf "${PACMAN_CACHE_DIR}"/download-*
+        pacman -Sc --noconfirm >/dev/null
+        INSTALLED_MAKEDEPENDS=()
+    fi
+    # `pkill` first: after a Ctrl+C, userdel refuses while the build's processes are still running
+    if id -u "${BUILD_USER}" &>/dev/null; then
+        pkill -KILL -u "${BUILD_USER}"
+        userdel "${BUILD_USER}"
+    fi
+    rm -rf "${BUILD_DIR}" "${DOWNLOAD_DIR}" "${REPO_TARBALL}"
+}
+
 rollback() {
-    # Rollback installation process
-    [[ -d "${INSTALL_DIR}" ]] && rm -rf "${INSTALL_DIR}"
-    [[ -d "${VENV_DIR}" ]] && rm -rf "${VENV_DIR}"
-    [[ -f "${REPO_TARBALL}" ]] && rm -f "${REPO_TARBALL}"
+    # Rollback installation process. A second Ctrl+C must not interrupt it.
+    trap '' SIGINT SIGTERM
+    clean_build
+    rm -rf "${INSTALL_DIR}"
     [[ -L "${KEYSTONE_LINK}" ]] && rm -f "${KEYSTONE_LINK}"
-    [[ -L "${ANSIBLE_PLAYBOOK_LINK}" ]] && rm -f "${ANSIBLE_PLAYBOOK_LINK}"
 
     exit "$1"
 }
@@ -68,7 +101,7 @@ ex() {
 }
 
 check_root() {
-    # Installing git with pacman, linking into /usr/local/bin and partitioning (keystone install) all need root.
+    # Installing packages with pacman, linking into /usr/local/bin and partitioning (keystone install) all need root.
     if [ "$(id -u)" -ne 0 ]; then
         echo "fatal: This script must be run as root." >&2
         exit "${ERR_NOT_ROOT}"
@@ -82,13 +115,15 @@ check_network() {
     fi
 }
 
-check_ram() {
-    local ram_mb
-    ram_mb="$(free -m | awk '/^Mem:/ {print $2}')"
+check_tmp_space() {
+    local used_mb free_mb
+    read -r used_mb free_mb < <(df -m --output=used,avail "${TMP_DIR}" | tail -n 1)
 
-    if [ "${ram_mb}" -lt "${MIN_RAM_MB}" ]; then
-        echo "fatal: The system must have at least 4GB of RAM. The current system reports ${ram_mb}MB." >&2
-        exit "${ERR_LOW_RAM}"
+    if [ "${free_mb}" -lt "${MIN_TMP_FREE_MB}" ]; then
+        echo "fatal: ${TMP_DIR} needs at least ${MIN_TMP_FREE_MB} MB free to build ${NAME}; it has ${free_mb} MB." >&2
+        echo "       Enlarge it (it lives in RAM) and run this script again:" >&2
+        echo "         mount -o remount,size=$((used_mb + MIN_TMP_FREE_MB))M ${TMP_DIR}" >&2
+        exit "${ERR_LOW_TMP_SPACE}"
     fi
 }
 
@@ -102,7 +137,7 @@ check_if_installed() {
             case "${choice}" in
                 [yY])
                     echo "info: Reinstalling..."
-                    rm -rf "${INSTALL_DIR}" "${VENV_DIR}" "${KEYSTONE_LINK}" "${ANSIBLE_PLAYBOOK_LINK}"
+                    rm -rf "${INSTALL_DIR}" "${KEYSTONE_LINK}"
                     break
                     ;;
                 [nN])
@@ -142,33 +177,59 @@ fetch_source() {
         return
     fi
 
-    echo "info: Downloading keystone from '${KEYSTONE_SOURCE}'..."
-    mkdir -p "${INSTALL_DIR}"
+    echo "info: Downloading ${NAME} from '${KEYSTONE_SOURCE}'..."
+    mkdir -p "${DOWNLOAD_DIR}"
     ex curl -fsSL -o "${REPO_TARBALL}" "${KEYSTONE_SOURCE}"
-    ex tar -xf "${REPO_TARBALL}" -C "${INSTALL_DIR}" --strip-components=1
+    ex tar -xf "${REPO_TARBALL}" -C "${DOWNLOAD_DIR}" --strip-components=1
     rm -f "${REPO_TARBALL}"
 
-    SOURCE_DIR="${INSTALL_DIR}"
+    SOURCE_DIR="${DOWNLOAD_DIR}"
+}
+
+create_build_user() {
+    ex useradd --system --home-dir "${BUILD_DIR}" --shell /usr/bin/nologin "${BUILD_USER}"
+    ex install -d -o "${BUILD_USER}" -g "${BUILD_USER}" "${BUILD_DIR}" "${BUILD_DIR}"/{build,pkg,src}
+}
+
+run_makepkg() {
+    # makepkg on SOURCE_DIR's PKGBUILD, as the build user. SRCDEST too: makepkg downloads the sources next to the
+    # PKGBUILD by default, and a local checkout may be read-only.
+    runuser -u "${BUILD_USER}" -- env \
+        BUILDDIR="${BUILD_DIR}/build" PKGDEST="${BUILD_DIR}/pkg" SRCDEST="${BUILD_DIR}/src" \
+        makepkg --dir "${SOURCE_DIR}" "$@"
+}
+
+install_makedepends() {
+    # The PKGBUILD's makedepends, as `makepkg --printsrcinfo` reads them
+    local makedepends=()
+    mapfile -t makedepends < <(run_makepkg --printsrcinfo | awk -F ' = ' '$1 == "\tmakedepends" { print $2 }')
+    if [[ ${#makedepends[@]} -eq 0 ]]; then
+        echo "fatal: Could not read the makedepends of '${SOURCE_DIR}/PKGBUILD'." >&2
+        rollback "${ERR_COMMAND_FAILED}"
+    fi
+
+    # `pacman -T` prints the ones that aren't installed yet
+    mapfile -t INSTALLED_MAKEDEPENDS < <(pacman -T fakeroot "${makedepends[@]}")
+    [[ ${#INSTALLED_MAKEDEPENDS[@]} -eq 0 ]] && return
+
+    echo "info: Installing ${NAME} build dependencies..."
+    ex pacman -S --asdeps --noconfirm "${INSTALLED_MAKEDEPENDS[@]}" >/dev/null
 }
 
 install_keystone() {
-    echo "info: Creating virtual environment..."
-    ex python3 -m venv "${VENV_DIR}"
+    create_build_user
+    install_makedepends
 
-    # shellcheck disable=SC1091
-    . "${VENV_DIR}/bin/activate"
+    echo "info: Building the ${NAME} package..."
+    ex run_makepkg --noconfirm
 
-    echo "info: Installing keystone and its dependencies..."
-    ex pip install --quiet --upgrade pip
-    ex pip install --quiet "${SOURCE_DIR}"
+    local packages=("${BUILD_DIR}"/pkg/*.pkg.tar.zst)
+    echo "info: Installing ${NAME} in '${INSTALL_DIR}'..."
+    ex mkdir -p "${INSTALL_DIR}"
+    ex tar -xf "${packages[0]}" -C "${INSTALL_DIR}" --exclude='.BUILDINFO' --exclude='.MTREE' --exclude='.PKGINFO'
+    ex ln -s "${INSTALL_DIR}/usr/bin/${NAME}" "${KEYSTONE_LINK}"
 
-    # Link venv binaries to /usr/local/bin
-    ex ln -sf "${VENV_DIR}/bin/keystone" "${KEYSTONE_LINK}"
-    ex ln -sf "${VENV_DIR}/bin/ansible-playbook" "${ANSIBLE_PLAYBOOK_LINK}"
-
-    # keystone looks for collections only next to its venv (runner.py): the pinned versions of requirements.yml
-    echo "info: Installing Ansible collections..."
-    ex ansible-galaxy collection install -r "${SOURCE_DIR}/requirements.yml" -p "${VENV_DIR}/ansible-collections" >/dev/null
+    clean_build
 }
 
 main() {
@@ -177,7 +238,7 @@ main() {
     # Run pre-checks
     check_root
     check_network
-    check_ram
+    check_tmp_space
     check_if_installed
 
     echo "info: Prechecks successfully passed. Proceeding with the installation..."
@@ -186,6 +247,8 @@ main() {
     sync_pacman_dbs
     install_git
     cd "${TMP_DIR}" || exit "${ERR_COMMAND_FAILED}"
+    # Leftovers of a run killed before it could roll back
+    clean_build
     fetch_source
     install_keystone
 
