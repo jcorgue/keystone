@@ -17,6 +17,7 @@ INSTALL_DIR="${TMP_DIR}/${NAME}"
 PACKAGE_FILE="${TMP_DIR}/${NAME}.pkg.tar.zst"
 KEYSTONE_LINK="/usr/local/bin/${NAME}"
 PACMAN_CACHE_DIR="/var/cache/pacman/pkg"
+ISSUES_URL="https://github.com/jcorgue/keystone/issues"
 
 # makepkg refuses to run as root, so it builds as this temporary user, whose home is BUILD_DIR
 BUILD_USER="${NAME}-build"
@@ -242,7 +243,16 @@ install_keystone() {
     echo "info: Building the ${NAME} package..."
     ex run_makepkg --noconfirm
 
-    local packages=("${BUILD_DIR}"/pkg/*.pkg.tar.zst)
+    # The path makepkg wrote the package to. The PKGBUILD builds one (no split packages, no debug package): anything
+    # else is a change to it this script doesn't handle
+    local packages=()
+    mapfile -t packages < <(run_makepkg --packagelist)
+    if [[ ${#packages[@]} -ne 1 ]]; then
+        echo "fatal: makepkg lists ${#packages[@]} packages instead of one: ${packages[*]}" >&2
+        echo "    This is probably a keystone bug: please report it at ${ISSUES_URL}" >&2
+        rollback "${ERR_COMMAND_FAILED}"
+    fi
+
     # Owned by root: the build user that made it is deleted afterwards
     ex install -m 644 -o root -g root "${packages[0]}" "${PACKAGE_FILE}"
     echo "info: Installing ${NAME} in '${INSTALL_DIR}'..."
