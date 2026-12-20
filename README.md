@@ -9,18 +9,18 @@
 | keystone/cli/\_\_init\_\_.py       |        0 |        0 |        0 |        0 |     100% |           |
 | keystone/cli/\_shared.py           |       91 |        0 |       10 |        0 |     100% |           |
 | keystone/cli/init.py               |       80 |        0 |       12 |        0 |     100% |           |
-| keystone/cli/install.py            |       72 |        0 |       22 |        0 |     100% |           |
+| keystone/cli/install.py            |       80 |        0 |       26 |        0 |     100% |           |
 | keystone/cli/main.py               |       26 |        0 |        4 |        0 |     100% |           |
 | keystone/cli/validate.py           |       15 |        0 |        0 |        0 |     100% |           |
 | keystone/contract.py               |      503 |        0 |      128 |        0 |     100% |           |
-| keystone/exceptions.py             |      196 |        0 |        0 |        0 |     100% |           |
-| keystone/plan.py                   |      271 |        0 |       74 |        0 |     100% |           |
-| keystone/probe.py                  |      164 |        0 |       32 |        0 |     100% |           |
+| keystone/exceptions.py             |      210 |        0 |        0 |        0 |     100% |           |
+| keystone/plan.py                   |      272 |        0 |       74 |        0 |     100% |           |
+| keystone/probe.py                  |      177 |        0 |       36 |        0 |     100% |           |
 | keystone/repo.py                   |       87 |        0 |       32 |        0 |     100% |           |
-| keystone/runner.py                 |       48 |        0 |        4 |        0 |     100% |           |
+| keystone/runner.py                 |       49 |        0 |        4 |        0 |     100% |           |
 | keystone/scaffold.py               |       40 |        0 |        2 |        0 |     100% |           |
 | keystone/templates/\_\_init\_\_.py |        0 |        0 |        0 |        0 |     100% |           |
-| **TOTAL**                          | **1597** |    **0** |  **320** |    **0** | **100%** |           |
+| **TOTAL**                          | **1634** |    **0** |  **328** |    **0** | **100%** |           |
 
 
 ## Setup coverage badge
