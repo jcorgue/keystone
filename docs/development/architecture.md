@@ -247,8 +247,8 @@ Consequences for system roles:
 2. The live ISO's network.
 3. The ISO-only roles.
 4. The system roles on `target`.
-5. "Finalize the installation" back on the ISO, for what needs both the ISO and the installed system (the working
-   copy, below). It ends by flushing the target disk: the target stays mounted until the ISO reboots, and a hard
+5. "Finalize the installation" back on the ISO, for what needs both the ISO and the installed system: keystone itself
+   (see [bootstrap.sh](#bootstrapsh)) and the working copy (below). It ends by flushing the target disk: the target stays mounted until the ISO reboots, and a hard
    power-off before that would lose the writes still in the page cache.
 
 ### Roles
@@ -372,7 +372,11 @@ Each of these already caused a bug once:
   Ansible searches `~/.ansible/collections` first: on the ISO that held whatever version `ansible-galaxy` had
   installed there, not the one CI tested.
 - ansible-runner runs `ansible-playbook` from `PATH` unless `binary=` names one. The package's virtualenv is not on
-  `PATH` (ADR-0010), so `runner.py` passes the one next to keystone's interpreter (`sys.prefix/bin`).
+  `PATH` (ADR-0010), so `runner.py` passes the one next to keystone's interpreter (`sys.prefix/bin`). With `binary=`,
+  ansible-runner builds a raw command that **leaves out `playbook=`**: the playbook goes in `cmdline=`.
+- `skip_tags=` is added to the command line as it is: it must be one comma-separated string, not a list.
+- Mocking `ansible_runner.run` hides both: the unit tests build the real command from the same arguments with
+  `ansible_runner.interface.init_runner()`, without running it.
 
 ---
 
@@ -427,6 +431,13 @@ installed system gets exactly the keystone that installed it, a development tree
 On the ISO there is always a bootstrap.sh behind `keystone install` (the AUR package can't be installed there), so
 `bash <(curl -fsSL …/bootstrap.sh)` is the one way to install keystone, for users and development alike
 ([#48](https://github.com/jcorgue/keystone/issues/48)). The file lives in the ISO's RAM and is gone after a reboot.
+
+Before the confirmation prompt, `install` checks that the package is there and that its version (read from its
+`.PKGINFO` with `bsdtar`, which reads zstd itself) is the running keystone's: `KeystonePackageMissing` (24) and
+`KeystonePackageVersionMismatch` (25) both point back to bootstrap.sh. "Finalize the installation" then installs it,
+whatever roles ran: it copies it ISO-side into the target's pacman cache (the chroot can't see the ISO's `/tmp`), where
+it stays like any installed package, and the `pacman` module installs it from inside the chroot, so pacman owns it on
+the target. The path is `KEYSTONE_PACKAGE` in `probe.py` and `PACKAGE_FILE` in bootstrap.sh, kept equal by a test.
 
 - **Not `pacman -U`.** The ISO's root is an overlay of only 256 MB. The build dependencies fit (about 140 MB, removed
   afterwards), but the installed package (about 230 MB) doesn't. `/tmp` is a tmpfs the ISO sizes at half the RAM
