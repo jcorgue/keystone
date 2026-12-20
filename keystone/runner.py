@@ -28,9 +28,9 @@ _PRIVATE_DATA_DIR = Path("/tmp/keystone-private-data-dir")
 # run the one installed next to keystone instead, whatever else PATH holds.
 _ANSIBLE_PLAYBOOK = str(Path(sys.prefix) / "bin" / "ansible-playbook")
 
-# The pinned collections (`requirements.yml`) are installed next to the virtualenv keystone runs from: the package's
-# (installed, or extracted by bootstrap.sh on the ISO) or the development one. Ansible searches only there, so
-# collections installed elsewhere (root's ~/.ansible, the system) can't change what keystone runs.
+# The package installs the pinned collections (`requirements.yml`) next to its virtualenv, on the target and where
+# bootstrap.sh extracts it on the ISO. Ansible searches only there, so collections installed elsewhere (root's
+# ~/.ansible, the system) can't change what keystone runs.
 # https://github.com/jcorgue/keystone/issues/116
 _COLLECTIONS_PATH = Path(sys.prefix) / "ansible-collections"
 _COLLECTIONS_ENV = {

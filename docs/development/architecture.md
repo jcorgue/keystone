@@ -21,11 +21,11 @@ and extracts it into `/tmp` (see [bootstrap.sh](#bootstrapsh)). makepkg builds i
 keeps its `pkgver` equal to the version in `pyproject.toml`.
 
 keystone depends on `ansible-core`, not on the `ansible` bundle, and on exactly the collections it uses, pinned in
-`requirements.yml`. Wherever keystone runs, they are installed in `ansible-collections/` next to its virtualenv
-(`sys.prefix`), and `runner.py` sets `ANSIBLE_COLLECTIONS_PATH` to that directory alone, without scanning
-`sys.path` (`ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=False`): collections in root's
-`~/.ansible` or elsewhere on the system can't change what keystone runs. The PKGBUILD downloads the same versions as
-tarballs checked against its `b2sums`, and a test keeps them equal to `requirements.yml`.
+`requirements.yml`. The package installs them in `ansible-collections/` next to its virtualenv (`sys.prefix`), and
+`runner.py` sets `ANSIBLE_COLLECTIONS_PATH` to that directory alone, without scanning `sys.path`
+(`ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=False`): collections in root's `~/.ansible` or elsewhere on the system can't change
+what keystone runs. The PKGBUILD downloads the same versions as tarballs checked against its `b2sums`, and a test keeps
+them equal to `requirements.yml`, which ansible-lint installs for itself.
 
 Python decides **what** to do (validation, planning, diffing); Ansible does it.
 
