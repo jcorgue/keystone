@@ -281,9 +281,10 @@ main() {
     # Fetch the project and install it
     sync_pacman_dbs
     install_git
-    cd "${TMP_DIR}" || exit "${ERR_COMMAND_FAILED}"
-    # Leftovers of a run killed before it could roll back
-    clean_build
+    # runuser keeps the working directory, and the build user must be able to read it: not so if bootstrap.sh runs
+    # from /root
+    ex cd "${TMP_DIR}"
+    clean_build # Leftovers of a run killed before it could roll back
     fetch_source
     install_keystone
 
