@@ -33,8 +33,9 @@ UEFI_FIRMWARE_VARS="${SANDBOX_DIR}/OVMF_VARS.fd"
 ISO_MIRROR="https://geo.mirror.pkgbuild.com/iso/latest"
 ISO_PATTERN="archlinux-[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]-x86_64.iso"
 
-# Where the checkout is mounted in the live system
+# Where the checkout is mounted in the live system, and the 9p tag that QEMU shares it under and cloud-init mounts
 GUEST_SOURCE="/media/keystone"
+SOURCE_MOUNT_TAG="keystone"
 
 # UEFI firmware: Arch paths first, then Debian/Ubuntu (CI runners)
 UEFI_FIRMWARE_CODE_CANDIDATES=(/usr/share/ovmf/x64/OVMF_CODE.4m.fd /usr/share/OVMF/OVMF_CODE_4M.fd)
@@ -242,7 +243,7 @@ users:
     ssh_authorized_keys:
       - $(<"${SSH_KEY}.pub")
 mounts:
-  - [keystone, ${GUEST_SOURCE}, 9p, "trans=virtio,version=9p2000.L,ro,nofail", "0", "0"]
+  - [${SOURCE_MOUNT_TAG}, ${GUEST_SOURCE}, 9p, "trans=virtio,version=9p2000.L,ro,nofail", "0", "0"]
 write_files:
   - path: /etc/environment
     append: true
@@ -332,7 +333,7 @@ start() {
     -drive file="${iso}",media=cdrom,readonly=on,index=0
     -drive file="${SEED_ISO}",media=cdrom,readonly=on,index=1
     -drive file="${VDA}",if=virtio,format=qcow2
-    -virtfs local,path="${REPO_DIR}",mount_tag=keystone,security_model=none,readonly=on
+    -virtfs local,path="${REPO_DIR}",mount_tag="${SOURCE_MOUNT_TAG}",security_model=none,readonly=on
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:"${SSH_PORT}"-:22
     -device virtio-net-pci,netdev=net0
     -serial file:"${SERIAL_LOG}"
