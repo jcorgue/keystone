@@ -237,8 +237,8 @@ main() {
     # Run pre-checks
     check_root
     check_network
-    check_tmp_space
     check_if_installed
+    check_tmp_space
 
     # Trap `ctrl_c` only after checks are passed
     trap ctrl_c SIGINT SIGTERM
