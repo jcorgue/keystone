@@ -1,7 +1,7 @@
 """
 Suite of tests for the Arch package (ADR-0010): its recipe (`PKGBUILD`) must stay in step with the Python package and
 the Ansible collections the other environments install (`requirements.yml`), and `bootstrap.sh` must keep it where
-`keystone install` looks for it.
+`keystone install` looks for it and know where `sandbox.sh` mounts the checkout.
 """
 
 import re
@@ -13,7 +13,6 @@ from keystone.probe import KEYSTONE_PACKAGE
 from tests.fixtures import REPO_ROOT
 
 _PKGBUILD = (REPO_ROOT / "PKGBUILD").read_text()
-_BOOTSTRAP = (REPO_ROOT / "bootstrap.sh").read_text()
 
 # ----------------------
 # Version
@@ -56,14 +55,17 @@ def test_pkgbuild_collections_match_requirements():
 # ----------------------
 
 
-def _bootstrap_variables() -> dict[str, str]:
+def _shell_variables(script: str) -> dict[str, str]:
     """
-    Return the variables `bootstrap.sh` assigns a quoted literal at the top level (`NAME="value"`), with the `${VAR}`
-    of the earlier ones expanded.
+    Return the variables a shell script of the repo root assigns a quoted literal at the top level (`NAME="value"`),
+    with the `${VAR}` of the earlier ones expanded. One built from a variable without such a literal is left out.
     """
     variables: dict[str, str] = {}
-    for name, value in re.findall(r'^([A-Z_]+)="([^"$]*(?:\$\{[A-Z_]+\}[^"$]*)*)"$', _BOOTSTRAP, re.MULTILINE):
-        variables[name] = re.sub(r"\$\{([A-Z_]+)\}", lambda m: variables[m.group(1)], value)
+    text = (REPO_ROOT / script).read_text()
+    for name, value in re.findall(r'^([A-Z_]+)="([^"$]*(?:\$\{[A-Z_]+\}[^"$]*)*)"$', text, re.MULTILINE):
+        references = re.findall(r"\$\{([A-Z_]+)\}", value)
+        if all(reference in variables for reference in references):
+            variables[name] = re.sub(r"\$\{([A-Z_]+)\}", lambda m: variables[m.group(1)], value)
     return variables
 
 
@@ -71,4 +73,11 @@ def test_bootstrap_package_path_matches_install():
     """
     Test that `bootstrap.sh` keeps the package where `keystone install` looks for it to install on the target.
     """
-    assert _bootstrap_variables()["PACKAGE_FILE"] == str(KEYSTONE_PACKAGE)
+    assert _shell_variables("bootstrap.sh")["PACKAGE_FILE"] == str(KEYSTONE_PACKAGE)
+
+
+def test_bootstrap_sandbox_source_matches_sandbox():
+    """
+    Test that the checkout path `bootstrap.sh` suggests in its errors is where `sandbox.sh` mounts it.
+    """
+    assert _shell_variables("bootstrap.sh")["SANDBOX_SOURCE"] == _shell_variables("sandbox.sh")["GUEST_SOURCE"]
