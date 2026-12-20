@@ -15,6 +15,9 @@ BUILD_DIR="${TMP_DIR}/${NAME}-build"
 INSTALL_DIR="${TMP_DIR}/${NAME}"
 # Kept for `keystone install`, which installs it on the target: the target gets the keystone that installed it
 PACKAGE_FILE="${TMP_DIR}/${NAME}.pkg.tar.zst"
+# A build goes into these first, and replaces the working install only once complete: a failed build keeps it
+INSTALL_DIR_NEW="${INSTALL_DIR}.new"
+PACKAGE_FILE_NEW="${PACKAGE_FILE}.new"
 KEYSTONE_LINK="/usr/local/bin/${NAME}"
 PACMAN_CACHE_DIR="/var/cache/pacman/pkg"
 ISSUES_URL="https://github.com/jcorgue/keystone/issues"
@@ -22,7 +25,8 @@ ISSUES_URL="https://github.com/jcorgue/keystone/issues"
 # makepkg refuses to run as root, so it builds as this temporary user, whose home is BUILD_DIR
 BUILD_USER="${NAME}-build"
 
-# Free space /tmp needs: the build and the extracted package peak at ~550 MB
+# Free space /tmp needs: the build and the extracted package peak at ~550 MB. A previous install stays until the new
+# one replaces it, and counts as used space
 MIN_TMP_FREE_MB=1024
 
 # Directory makepkg builds from, set by `fetch_source`. NEVER delete it: when
@@ -73,21 +77,21 @@ clean_build() {
         pacman -Sc --noconfirm >/dev/null
         INSTALLED_MAKEDEPENDS=()
     fi
+
     # `pkill` first: after a Ctrl+C, userdel refuses while the build's processes are still running
     if id -u "${BUILD_USER}" &>/dev/null; then
         pkill -KILL -u "${BUILD_USER}"
         userdel "${BUILD_USER}"
     fi
-    rm -rf "${BUILD_DIR}" "${DOWNLOAD_DIR}" "${REPO_TARBALL}"
+
+    rm -rf "${BUILD_DIR}" "${DOWNLOAD_DIR}" "${REPO_TARBALL}" "${INSTALL_DIR_NEW}" "${PACKAGE_FILE_NEW}"
 }
 
 rollback() {
-    # Rollback installation process. A second Ctrl+C must not interrupt it.
+    # Roll back the build. A previous install, if any, is left as it was: the new one only replaces it once
+    # complete. A second Ctrl+C must not interrupt it.
     trap '' SIGINT SIGTERM
     clean_build
-    rm -rf "${INSTALL_DIR}" "${PACKAGE_FILE}"
-    [[ -L "${KEYSTONE_LINK}" ]] && rm -f "${KEYSTONE_LINK}"
-
     exit "$1"
 }
 
@@ -158,8 +162,9 @@ check_if_installed() {
             choice=${choice:-N}
             case "${choice}" in
                 [yY])
+                    # Nothing is removed yet: `install_keystone` replaces the current install once the new one is
+                    # complete, so a failed reinstall keeps it
                     echo "info: Reinstalling..."
-                    rm -rf "${INSTALL_DIR}" "${PACKAGE_FILE}" "${KEYSTONE_LINK}"
                     break
                     ;;
                 [nN])
@@ -254,11 +259,20 @@ install_keystone() {
     fi
 
     # Owned by root: the build user that made it is deleted afterwards
-    ex install -m 644 -o root -g root "${packages[0]}" "${PACKAGE_FILE}"
+    ex install -m 644 -o root -g root "${packages[0]}" "${PACKAGE_FILE_NEW}"
     echo "info: Installing ${NAME} in '${INSTALL_DIR}'..."
-    ex mkdir -p "${INSTALL_DIR}"
-    ex tar -xf "${PACKAGE_FILE}" -C "${INSTALL_DIR}" --exclude='.BUILDINFO' --exclude='.MTREE' --exclude='.PKGINFO'
-    ex ln -s "${INSTALL_DIR}/usr/bin/${NAME}" "${KEYSTONE_LINK}"
+    ex mkdir -p "${INSTALL_DIR_NEW}"
+    ex tar -xf "${PACKAGE_FILE_NEW}" -C "${INSTALL_DIR_NEW}" \
+        --exclude='.BUILDINFO' --exclude='.MTREE' --exclude='.PKGINFO'
+
+    # Replace a previous install only now that the new one is complete. Not interruptible: a Ctrl+C between removing
+    # the old one and moving the new one into place would leave neither
+    trap '' SIGINT SIGTERM
+    ex rm -rf "${INSTALL_DIR}"
+    ex mv -T "${INSTALL_DIR_NEW}" "${INSTALL_DIR}"
+    ex mv -f "${PACKAGE_FILE_NEW}" "${PACKAGE_FILE}"
+    ex ln -sfn "${INSTALL_DIR}/usr/bin/${NAME}" "${KEYSTONE_LINK}"
+    trap ctrl_c SIGINT SIGTERM
 
     clean_build
 }
@@ -270,8 +284,8 @@ main() {
     check_source
     check_root
     check_network
-    check_if_installed
     check_tmp_space
+    check_if_installed
 
     # Trap `ctrl_c` only after checks are passed
     trap ctrl_c SIGINT SIGTERM
