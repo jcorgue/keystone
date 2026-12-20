@@ -31,6 +31,23 @@ def test_pkgbuild_version_matches_pyproject():
     assert pkgver.group(1) == pyproject["project"]["version"]
 
 
+def test_pkgbuild_poetry_version_matches_ci():
+    """
+    Test that the Poetry version the PKGBUILD exports `poetry.lock` with (`_poetry`) is the one every CI workflow
+    installs (`POETRY_VERSION`), so the package is built from the lock with the Poetry that CI reads it with.
+    """
+    poetry = re.search(r"^_poetry=(\S+)$", _PKGBUILD, re.MULTILINE)
+    workflows = {
+        workflow.name: yaml.safe_load(workflow.read_text()).get("env", {}).get("POETRY_VERSION")
+        for workflow in (REPO_ROOT / ".github" / "workflows").glob("*.yml")
+    }
+    ci_versions = {name: version for name, version in workflows.items() if version is not None}
+
+    assert poetry is not None
+    assert ci_versions
+    assert ci_versions == dict.fromkeys(ci_versions, poetry.group(1))
+
+
 # ----------------------
 # Ansible collections
 # ----------------------
