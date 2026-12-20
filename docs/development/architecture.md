@@ -373,10 +373,14 @@ Each of these already caused a bug once:
   installed there, not the one CI tested.
 - ansible-runner runs `ansible-playbook` from `PATH` unless `binary=` names one. The package's virtualenv is not on
   `PATH` (ADR-0010), so `runner.py` passes the one next to keystone's interpreter (`sys.prefix/bin`). With `binary=`,
-  ansible-runner builds a raw command that **leaves out `playbook=`**: the playbook goes in `cmdline=`.
+  ansible-runner builds a raw command that **leaves out `playbook=`**: the playbook goes in `cmdline=`. In 2.4 that
+  is all the raw mode drops for keystone (it also skips `module=` and process isolation, which keystone doesn't use).
+  Putting the virtualenv on `PATH` in `envvars=` instead would reach every process Ansible starts, the target's
+  through `arch-chroot` included, and let tasks find its `python` and console scripts before the system's.
 - `skip_tags=` is added to the command line as it is: it must be one comma-separated string, not a list.
-- Mocking `ansible_runner.run` hides both: the unit tests build the real command from the same arguments with
-  `ansible_runner.interface.init_runner()`, without running it.
+- Mocking `ansible_runner.run` hides both: the unit tests build the real `Runner` from the same arguments with
+  `ansible_runner.interface.init_runner()`, without running it, and check that every argument `runner.py` passes
+  reaches it (the command line, working directory, environment, options and event handler).
 
 ---
 
