@@ -420,7 +420,13 @@ What keystone cannot provide, and the planned mitigation where one exists:
 Its only job on the live ISO is to make `keystone` runnable, from the same package the installed system gets
 ([ADR-0010](../adr/0010-self-contained-package.md)): build it from the source's `PKGBUILD`, extract it into
 `/tmp/keystone` and symlink its `usr/bin/keystone` into `/usr/local/bin`. It then removes everything the build
-needed: the build dependencies it installed (and their cached downloads), the build directory and the package file.
+needed: the build dependencies it installed (and their cached downloads) and the build directory.
+
+It keeps the package itself as `/tmp/keystone.pkg.tar.zst`, which `keystone install` installs on the target: the
+installed system gets exactly the keystone that installed it, a development tree included, and nothing is built twice.
+On the ISO there is always a bootstrap.sh behind `keystone install` (the AUR package can't be installed there), so
+`bash <(curl -fsSL …/bootstrap.sh)` is the one way to install keystone, for users and development alike
+([#48](https://github.com/jcorgue/keystone/issues/48)). The file lives in the ISO's RAM and is gone after a reboot.
 
 - **Not `pacman -U`.** The ISO's root is an overlay of only 256 MB. The build dependencies fit (about 140 MB, removed
   afterwards), but the installed package (about 230 MB) doesn't. `/tmp` is a tmpfs the ISO sizes at half the RAM
