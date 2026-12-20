@@ -21,6 +21,20 @@ from tests.fixtures import LUKS_ENV_VAR, LUKS_PASSPHRASE, PASSWORD_HASH, WIFI_EN
 # ----------------------
 
 
+def _option(command: list[str], flag: str) -> str:
+    """
+    Return the value that follows `flag` in a command line.
+    """
+    return command[command.index(flag) + 1]
+
+
+def _extravars(command: list[str]) -> dict:
+    """
+    Return the extravars a command line passes inline (`-e '{...}'`).
+    """
+    return json.loads(_option(command, "-e"))
+
+
 @pytest.fixture
 def fake_plan() -> SimpleNamespace:
     """
@@ -50,8 +64,9 @@ def private_data_dir(monkeypatch, tmp_path) -> Path:
 @pytest.fixture
 def fake_run(monkeypatch, private_data_dir):
     """
-    Replace `ansible_runner.run` with a fake that records its kwargs, the command ansible-runner builds from them
-    (without running it) and what the secrets file held during the run.
+    Replace `ansible_runner.run` with a fake that records its kwargs, the `Runner` ansible-runner builds from them
+    (without running it) and what the secrets file held during the run. Tests check what reaches the `Runner`, not
+    the kwargs: with `binary=`, ansible-runner silently left `playbook=` out of the command.
     """
     result = MagicMock(spec=ansible_runner.runner.Runner, status="successful", rc=0)
     state = SimpleNamespace(kwargs=None, secrets_file=None, result=result)
@@ -68,7 +83,10 @@ def fake_run(monkeypatch, private_data_dir):
         state.playbook_existed = (Path(kwargs["project_dir"]) / kwargs["cmdline"]).is_file()
         built = ansible_runner.interface.init_runner(**kwargs)
         assert isinstance(built, ansible_runner.runner.Runner)
+        state.runner = built
+        state.config = built.config
         state.command = built.config.command
+        state.inventory = json.loads(Path(_option(built.config.command, "-i")).read_text())
         return state.result
 
     monkeypatch.setattr("keystone.runner.ansible_runner.run", _run)
@@ -95,16 +113,15 @@ def test_run_install_returns_the_outcome(fake_run, fake_plan, status, rc):
 
 def test_run_install_playbook_paths(fake_run, fake_plan):
     """
-    Test that the bundled playbook and roles are passed, with the install inventory.
+    Test that ansible-playbook runs from the bundled content, with its roles and the install inventory.
     """
     runner.run_install(fake_plan)
-    kwargs = fake_run.kwargs
-    project_dir = Path(kwargs["project_dir"])
+    project_dir = Path(fake_run.config.cwd)
 
-    assert kwargs["cmdline"] == "site.yml"
+    assert project_dir == Path(fake_run.kwargs["project_dir"])
     assert fake_run.playbook_existed is True  # The bundled content may only exist for the duration of the run
-    assert Path(kwargs["roles_path"]) == project_dir / "roles"
-    assert kwargs["inventory"] == runner._inventory(fake_plan, runner._Lifecycle.INSTALL)
+    assert Path(fake_run.config.env["ANSIBLE_ROLES_PATH"]) == project_dir / "roles"
+    assert fake_run.inventory == runner._inventory(fake_plan, runner._Lifecycle.INSTALL)
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -117,19 +134,21 @@ def test_run_install_private_data_dir(fake_run, fake_plan, private_data_dir, exi
         private_data_dir.mkdir(mode=0o700)
     runner.run_install(fake_plan)
 
-    assert fake_run.kwargs["private_data_dir"] == private_data_dir
+    assert Path(fake_run.config.private_data_dir) == private_data_dir
     assert fake_run.private_dir_existed is True
     assert stat.S_IMODE(private_data_dir.stat().st_mode) == 0o700
 
 
-def test_run_install_artifacts_and_env_files(fake_run, fake_plan):
+def test_run_install_artifacts_and_env_files(fake_run, fake_plan, private_data_dir):
     """
-    Test that artifacts are rotated and ansible-runner never writes extravars or envvars into `env/`.
+    Test that artifacts are rotated and ansible-runner never writes extravars or envvars into `env/`: the extravars
+    go on the command line instead.
     """
     runner.run_install(fake_plan)
 
-    assert fake_run.kwargs["rotate_artifacts"] == 3
-    assert fake_run.kwargs["suppress_env_files"] is True
+    assert fake_run.config.rotate_artifacts == 3
+    assert not (private_data_dir / "env").exists()
+    assert _extravars(fake_run.command)["keystone_lifecycle"] == "install"
 
 
 def test_run_install_ansible_playbook(fake_run, fake_plan):
@@ -156,12 +175,12 @@ def test_run_install_passes_options(fake_run, fake_plan, quiet, skip_tags):
     runner.run_install(fake_plan, quiet=quiet, skip_tags=skip_tags, event_handler=handler)
     command = fake_run.command
 
-    assert fake_run.kwargs["quiet"] is quiet
-    assert fake_run.kwargs["event_handler"] is handler
+    assert fake_run.config.quiet is quiet
+    assert fake_run.runner.event_handler is handler
     if skip_tags is None:
         assert "--skip-tags" not in command
     else:
-        assert command[command.index("--skip-tags") + 1] == "setup_disks,pacstrap"
+        assert _option(command, "--skip-tags") == "setup_disks,pacstrap"
 
 
 def test_run_install_defaults(fake_run, fake_plan):
@@ -170,10 +189,10 @@ def test_run_install_defaults(fake_run, fake_plan):
     """
     runner.run_install(fake_plan)
 
-    assert fake_run.kwargs["quiet"] is True
-    assert fake_run.kwargs["skip_tags"] is None
-    assert fake_run.kwargs["event_handler"] is None
-    assert fake_run.kwargs["extravars"]["keystone_force_wipe"] is False
+    assert fake_run.config.quiet is True
+    assert "--skip-tags" not in fake_run.command
+    assert fake_run.runner.event_handler is None
+    assert _extravars(fake_run.command)["keystone_force_wipe"] is False
 
 
 @pytest.mark.parametrize("force_wipe", [True, False])
@@ -183,7 +202,7 @@ def test_run_install_extravars(fake_run, fake_plan, force_wipe):
     to the secrets.
     """
     runner.run_install(fake_plan, force_wipe=force_wipe)
-    extravars = fake_run.kwargs["extravars"]
+    extravars = _extravars(fake_run.command)
 
     assert set(extravars) == {
         "keystone",
@@ -192,7 +211,7 @@ def test_run_install_extravars(fake_run, fake_plan, force_wipe):
         "keystone_force_wipe",
         "keystone_secrets_path",
     }
-    assert extravars["keystone"] is fake_plan.ansible_vars
+    assert extravars["keystone"] == fake_plan.ansible_vars
     assert extravars["keystone_lifecycle"] == "install"
     assert extravars["keystone_issues_url"] == __issues_url__
     assert extravars["keystone_force_wipe"] is force_wipe
@@ -257,10 +276,10 @@ def test_inventory_holds_no_secret(fake_plan, lifecycle):
 
 def test_secrets_not_in_extravars(fake_run, fake_plan):
     """
-    Test that no secret value reaches extravars, which ansible-runner puts on the command line.
+    Test that no secret value reaches the command line, which carries the extravars.
     """
     runner.run_install(fake_plan)
-    dumped = json.dumps(fake_run.kwargs["extravars"])
+    dumped = " ".join(fake_run.command)
 
     for value in fake_plan.secrets.values():
         assert value not in dumped
@@ -300,15 +319,18 @@ def test_secrets_file_removed_when_run_fails(monkeypatch, private_data_dir, fake
     "secret_env_vars, envvars",
     [([WIFI_ENV_VAR, LUKS_ENV_VAR], {WIFI_ENV_VAR: "", LUKS_ENV_VAR: ""}), ([], {})],
 )
-def test_secret_env_vars_blanked(fake_run, fake_plan, secret_env_vars, envvars):
+def test_secret_env_vars_blanked(monkeypatch, fake_run, fake_plan, secret_env_vars, envvars):
     """
     Test that the env vars secrets came from, and only those, are blanked for the child, so artifacts don't record
     them.
     """
+    monkeypatch.setenv(WIFI_ENV_VAR, "wifi-secret")
+    monkeypatch.setenv(LUKS_ENV_VAR, LUKS_PASSPHRASE)
     fake_plan.secret_env_vars = secret_env_vars
     runner.run_install(fake_plan)
-    secret_envvars = {k: v for k, v in fake_run.kwargs["envvars"].items() if not k.startswith("ANSIBLE_COLLECTIONS_")}
-    assert secret_envvars == envvars
+    env = fake_run.config.env
+
+    assert {name: env[name] for name in (WIFI_ENV_VAR, LUKS_ENV_VAR) if env[name] == ""} == envvars
 
 
 def test_collections_path(fake_run, fake_plan):
@@ -316,7 +338,8 @@ def test_collections_path(fake_run, fake_plan):
     Test that Ansible looks for collections only in the directory next to the running virtualenv.
     """
     runner.run_install(fake_plan)
-    envvars = fake_run.kwargs["envvars"]
+    envvars = fake_run.config.env
+
     assert envvars["ANSIBLE_COLLECTIONS_PATH"] == str(Path(sys.prefix) / "ansible-collections")
     assert envvars["ANSIBLE_COLLECTIONS_SCAN_SYS_PATH"] == "False"
 
