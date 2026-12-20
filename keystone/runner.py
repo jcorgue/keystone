@@ -24,9 +24,14 @@ _MAX_ARTIFACTS = 3
 _PLAYBOOK = "site.yml"
 _PRIVATE_DATA_DIR = Path("/tmp/keystone-private-data-dir")
 
-# The pinned collections (`requirements.yml`) are installed next to the virtualenv keystone runs from: the package's,
-# bootstrap.sh's on the ISO, or the development one. Ansible searches only there, so collections installed elsewhere
-# (root's ~/.ansible, the system) can't change what keystone runs. https://github.com/jcorgue/keystone/issues/116
+# ansible-runner runs `ansible-playbook` from PATH by default, and the package's virtualenv is not on PATH (ADR-0010):
+# run the one installed next to keystone instead, whatever else PATH holds.
+_ANSIBLE_PLAYBOOK = str(Path(sys.prefix) / "bin" / "ansible-playbook")
+
+# The pinned collections (`requirements.yml`) are installed next to the virtualenv keystone runs from: the package's
+# (installed, or extracted by bootstrap.sh on the ISO) or the development one. Ansible searches only there, so
+# collections installed elsewhere (root's ~/.ansible, the system) can't change what keystone runs.
+# https://github.com/jcorgue/keystone/issues/116
 _COLLECTIONS_PATH = Path(sys.prefix) / "ansible-collections"
 _COLLECTIONS_ENV = {
     "ANSIBLE_COLLECTIONS_PATH": str(_COLLECTIONS_PATH),
@@ -124,7 +129,8 @@ def _run_playbook(
     `artifacts/<id>/command`, so secrets travel in a temporary 0600 file, read in Ansible as `keystone_secrets`,
     and the environment variables they came from are blanked for the child.
 
-    Ansible looks for collections only in `_COLLECTIONS_PATH`.
+    It runs the `ansible-playbook` of keystone's own virtualenv, and Ansible looks for collections only in
+    `_COLLECTIONS_PATH`.
 
     Args:
         plan: The formatted execution plan.
@@ -158,6 +164,7 @@ def _run_playbook(
         }
 
         result = ansible_runner.run(
+            binary=_ANSIBLE_PLAYBOOK,
             private_data_dir=_PRIVATE_DATA_DIR,
             project_dir=str(ansible_root),
             playbook=_PLAYBOOK,

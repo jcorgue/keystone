@@ -128,6 +128,17 @@ def test_run_install_artifacts_and_env_files(fake_run, fake_plan):
     assert fake_run.kwargs["suppress_env_files"] is True
 
 
+def test_run_install_ansible_playbook(fake_run, fake_plan):
+    """
+    Test that ansible-runner runs the `ansible-playbook` of the running virtualenv, not whichever one PATH finds.
+    """
+    runner.run_install(fake_plan)
+    binary = Path(fake_run.kwargs["binary"])
+
+    assert binary == Path(sys.prefix) / "bin" / "ansible-playbook"
+    assert binary.is_file()
+
+
 @pytest.mark.parametrize("quiet", [True, False])
 @pytest.mark.parametrize("skip_tags", [None, ["setup_disks", "pacstrap"]])
 def test_run_install_passes_options(fake_run, fake_plan, quiet, skip_tags):
