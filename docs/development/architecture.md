@@ -456,11 +456,16 @@ the target. The path is `KEYSTONE_PACKAGE` in `probe.py` and `PACKAGE_FILE` in b
 - **Only what it installed is removed.** The build dependencies are the `PKGBUILD`'s `makedepends`, read with
   `makepkg --printsrcinfo` so they are written in one place, plus `fakeroot`, which makepkg itself needs. `pacman -T`
   lists those missing before the build; only those are installed, and removed with `-Rns`. A failure or Ctrl+C rolls
-  back the same way, plus the extracted package and the symlink; a run killed before it could roll back leaves a build
-  user and directory that the next run removes first.
-- **Nothing is rolled back during the prechecks.** They change nothing (root, `KEYSTONE_SOURCE`, the network, the
-  reinstall prompt, `/tmp`'s free space, checked after the prompt so it doesn't count the install a reinstall removes),
-  so Ctrl+C only triggers the rollback once they have passed: interrupting one leaves a previous install in place.
+  back the same way; a run killed before it could roll back leaves a build user and directory that the next run
+  removes first.
+- **A reinstall replaces the install only once the new one is complete.** The package and its extracted tree go to
+  `.new` paths first, removed by the rollback like the rest of the build, so a failed or interrupted reinstall keeps
+  the working install. The swap (remove the old tree, move the new one and the package into place, relink) ignores
+  Ctrl+C, which would otherwise leave neither. Both installs are in `/tmp` meanwhile: the old one counts as used
+  space, and a reinstall peaks at about 800 MB.
+- **Nothing is rolled back during the prechecks.** They change nothing (`KEYSTONE_SOURCE`, root, the network,
+  `/tmp`'s free space, then the reinstall prompt, so a run that can't build fails before asking), so Ctrl+C only
+  triggers the rollback once they have passed.
 
 `bash <(curl ...)` keeps stdin attached to the terminal; `curl | bash` does not. Interactive prompts only work
 with the former.
