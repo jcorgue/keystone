@@ -443,7 +443,8 @@ the target. The path is `KEYSTONE_PACKAGE` in `probe.py` and `PACKAGE_FILE` in b
   keystone checkout (one with a `PKGBUILD`; the sandbox sets `/media/keystone`) or the http(s) URL of a source tarball,
   `main` on GitHub by default ([#120](https://github.com/jcorgue/keystone/issues/120) points it at releases). Any other
   value fails first, before anything changes, instead of being guessed: bootstrap.sh works from `/tmp`, so a relative
-  path would resolve there.
+  path would resolve there. The errors point at the sandbox's mount (`SANDBOX_SOURCE`, which a unit test keeps equal to
+  `sandbox.sh`'s `GUEST_SOURCE`), and when that is the path given, at the mount itself.
 - **Not `pacman -U`.** The ISO's root is an overlay of only 256 MB. The build dependencies fit (about 140 MB, removed
   afterwards), but the installed package (about 230 MB) doesn't. `/tmp` is a tmpfs the ISO sizes at half the RAM
   (2 GB with 4 GB); the build and the extracted package peak at about 550 MB there, so bootstrap.sh asks for 1 GB free
