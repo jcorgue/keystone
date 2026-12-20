@@ -439,6 +439,11 @@ whatever roles ran: it copies it ISO-side into the target's pacman cache (the ch
 it stays like any installed package, and the `pacman` module installs it from inside the chroot, so pacman owns it on
 the target. The path is `KEYSTONE_PACKAGE` in `probe.py` and `PACKAGE_FILE` in bootstrap.sh, kept equal by a test.
 
+- **The source is a checkout or a tarball, nothing else.** `KEYSTONE_SOURCE` is either the absolute path of a
+  keystone checkout (one with a `PKGBUILD`; the sandbox sets `/media/keystone`) or the http(s) URL of a source tarball,
+  `main` on GitHub by default ([#120](https://github.com/jcorgue/keystone/issues/120) points it at releases). Any other
+  value fails first, before anything changes, instead of being guessed: bootstrap.sh works from `/tmp`, so a relative
+  path would resolve there.
 - **Not `pacman -U`.** The ISO's root is an overlay of only 256 MB. The build dependencies fit (about 140 MB, removed
   afterwards), but the installed package (about 230 MB) doesn't. `/tmp` is a tmpfs the ISO sizes at half the RAM
   (2 GB with 4 GB); the build and the extracted package peak at about 550 MB there, so bootstrap.sh asks for 1 GB free
@@ -446,12 +451,16 @@ the target. The path is `KEYSTONE_PACKAGE` in `probe.py` and `PACKAGE_FILE` in b
 - **A temporary build user.** makepkg refuses to run as root, so it runs through `runuser` as a system user created
   for the build, with its home and `BUILDDIR`, `PKGDEST` and `SRCDEST` in `/tmp/keystone-build`. `SRCDEST` matters
   for a local checkout: makepkg downloads the sources next to the `PKGBUILD` by default, and the sandbox mounts the
-  checkout read-only.
+  checkout read-only. The package's path comes from `makepkg --packagelist`; the `PKGBUILD` builds one package (no
+  split packages, `!debug`), and anything else fails asking to report a keystone bug.
 - **Only what it installed is removed.** The build dependencies are the `PKGBUILD`'s `makedepends`, read with
   `makepkg --printsrcinfo` so they are written in one place, plus `fakeroot`, which makepkg itself needs. `pacman -T`
   lists those missing before the build; only those are installed, and removed with `-Rns`. A failure or Ctrl+C rolls
   back the same way, plus the extracted package and the symlink; a run killed before it could roll back leaves a build
   user and directory that the next run removes first.
+- **Nothing is rolled back during the prechecks.** They change nothing (root, `KEYSTONE_SOURCE`, the network, the
+  reinstall prompt, `/tmp`'s free space, checked after the prompt so it doesn't count the install a reinstall removes),
+  so Ctrl+C only triggers the rollback once they have passed: interrupting one leaves a previous install in place.
 
 `bash <(curl ...)` keeps stdin attached to the terminal; `curl | bash` does not. Interactive prompts only work
 with the former.
