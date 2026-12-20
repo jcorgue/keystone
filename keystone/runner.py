@@ -177,7 +177,8 @@ def _run_playbook(
             rotate_artifacts=_MAX_ARTIFACTS,
             event_handler=event_handler,
             quiet=quiet,
-            skip_tags=skip_tags,
+            # ansible-runner adds it to the command line as it is: `--skip-tags` takes a comma-separated list
+            skip_tags=",".join(skip_tags) if skip_tags else None,
         )
 
     # `run()` only returns a Transmitter/Worker/Processor when `streamer=` is passed, which keystone never does.

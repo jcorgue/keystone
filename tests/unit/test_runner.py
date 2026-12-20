@@ -50,7 +50,8 @@ def private_data_dir(monkeypatch, tmp_path) -> Path:
 @pytest.fixture
 def fake_run(monkeypatch, private_data_dir):
     """
-    Replace `ansible_runner.run` with a fake that records its kwargs and what the secrets file held during the run.
+    Replace `ansible_runner.run` with a fake that records its kwargs, the command ansible-runner builds from them
+    (without running it) and what the secrets file held during the run.
     """
     result = MagicMock(spec=ansible_runner.runner.Runner, status="successful", rc=0)
     state = SimpleNamespace(kwargs=None, secrets_file=None, result=result)
@@ -65,6 +66,9 @@ def fake_run(monkeypatch, private_data_dir):
         )
         state.private_dir_existed = private_data_dir.is_dir()
         state.playbook_existed = (Path(kwargs["project_dir"]) / kwargs["playbook"]).is_file()
+        built = ansible_runner.interface.init_runner(**kwargs)
+        assert isinstance(built, ansible_runner.runner.Runner)
+        state.command = built.config.command
         return state.result
 
     monkeypatch.setattr("keystone.runner.ansible_runner.run", _run)
@@ -143,14 +147,19 @@ def test_run_install_ansible_playbook(fake_run, fake_plan):
 @pytest.mark.parametrize("skip_tags", [None, ["setup_disks", "pacstrap"]])
 def test_run_install_passes_options(fake_run, fake_plan, quiet, skip_tags):
     """
-    Test that the output and skipped-tags options reach ansible-runner unchanged.
+    Test that the output options reach ansible-runner unchanged, and the skipped tags reach `ansible-playbook` as one
+    `--skip-tags` with a comma-separated list.
     """
     handler = MagicMock()
     runner.run_install(fake_plan, quiet=quiet, skip_tags=skip_tags, event_handler=handler)
+    command = fake_run.command
 
     assert fake_run.kwargs["quiet"] is quiet
-    assert fake_run.kwargs["skip_tags"] == skip_tags
     assert fake_run.kwargs["event_handler"] is handler
+    if skip_tags is None:
+        assert "--skip-tags" not in command
+    else:
+        assert command[command.index("--skip-tags") + 1] == "setup_disks,pacstrap"
 
 
 def test_run_install_defaults(fake_run, fake_plan):
