@@ -41,7 +41,9 @@ INSTALLED_MAKEDEPENDS=()
 # Package source: a tarball URL (default: main on GitHub) or a local directory.
 # For local development, point it at the checkout shared by sandbox.sh over 9p
 # to install the working tree instead of downloading:
-#   KEYSTONE_SOURCE=/media/keystone /media/keystone/bootstrap.sh
+# `KEYSTONE_SOURCE=/media/keystone /media/keystone/bootstrap.sh`
+# Where `sandbox.sh` mounts the checkout (its GUEST_SOURCE), named in the errors about `KEYSTONE_SOURCE`
+SANDBOX_SOURCE="/media/keystone"
 KEYSTONE_SOURCE="${KEYSTONE_SOURCE:-https://github.com/jcorgue/keystone/archive/refs/heads/main.tar.gz}"
 
 # URL used to ensure Internet connection
@@ -142,13 +144,20 @@ check_source() {
             if [[ ! -f "${KEYSTONE_SOURCE}/PKGBUILD" ]]; then
                 echo "fatal: KEYSTONE_SOURCE is '${KEYSTONE_SOURCE}', which is not a keystone checkout:" >&2
                 echo "    it has no PKGBUILD." >&2
+                if [[ "${KEYSTONE_SOURCE}" == "${SANDBOX_SOURCE}" ]]; then
+                    echo "    sandbox.sh mounts the checkout there: check that the mount worked:" >&2
+                    echo "        findmnt ${SANDBOX_SOURCE}" >&2
+                else
+                    echo "    In the sandbox VM, sandbox.sh mounts the checkout on ${SANDBOX_SOURCE}." >&2
+                fi
                 exit "${ERR_INVALID_SOURCE}"
             fi
             ;;
         https://* | http://*) ;;
         *)
             echo "fatal: KEYSTONE_SOURCE must be the absolute path of a keystone checkout or the http(s):// URL" >&2
-            echo "    of a source tarball, not '${KEYSTONE_SOURCE}'. For the current directory:" >&2
+            echo "    of a source tarball, not '${KEYSTONE_SOURCE}'. In the sandbox VM, sandbox.sh mounts the" >&2
+            echo "    checkout on ${SANDBOX_SOURCE}; for the current directory:" >&2
             echo "        KEYSTONE_SOURCE=\"\$PWD\" $0" >&2
             exit "${ERR_INVALID_SOURCE}"
             ;;
