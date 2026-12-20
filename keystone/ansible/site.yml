@@ -96,7 +96,31 @@
   gather_facts: false
   vars:
     _working_copy_path: '{{ system_root }}{{ keystone.working_copy.dest }}'
+    # In pacman's cache, where installed packages stay anyway: it is a file of the target, so a second install finds
+    # it unchanged
+    _keystone_package_path: '/var/cache/pacman/pkg/{{ keystone.keystone_package | basename }}'
   tasks:
+    # The package bootstrap.sh built, which `install` checked is the running keystone's: the installed system gets the
+    # keystone that installed it, for `apply` (https://github.com/jcorgue/keystone/issues/48)
+    - name: Ensure keystone is installed on the target
+      block:
+        # ISO-side: the chroot can't see the ISO's /tmp, as arch-chroot mounts its own. `remote_src`, as the file is on
+        # the `iso` host: without it, `copy` would stage it first in root's ~/.ansible/tmp, on the ISO's 256 MB overlay
+        - name: Ensure the keystone package is in the target's package cache
+          ansible.builtin.copy:
+            src: '{{ keystone.keystone_package }}'
+            remote_src: true
+            dest: '{{ system_root }}{{ _keystone_package_path }}'
+            owner: root
+            group: root
+            mode: '0644'
+
+        - name: Ensure the keystone package is installed
+          community.general.pacman:
+            name: '{{ _keystone_package_path }}'
+            state: present
+          delegate_to: target
+
     - name: Ensure the user has a working copy of a local config repo
       when: keystone.working_copy is defined
       block:

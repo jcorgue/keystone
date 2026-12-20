@@ -70,6 +70,7 @@ def test_base_variables(plan_for, install_data, system_data):
     assert ansible_vars["parted_unit"] == "MiB"
     assert ansible_vars["system_root"] == "/mnt"
     assert ansible_vars["disk_sentinel_path"] == "/run/keystone/disk_done"
+    assert ansible_vars["keystone_package"] == "/tmp/keystone.pkg.tar.zst"
     assert ansible_vars["is_boot_efi"] is True
 
 

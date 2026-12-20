@@ -26,6 +26,7 @@ _PACKAGE_OF_COMMAND = {
     "iw": "iw",
     "pacman": "pacman",
     "lspci": "pciutils",
+    "bsdtar": "libarchive",
 }
 """The Arch package that provides each command the probes run, to name it when the command is missing."""
 
@@ -33,6 +34,10 @@ _ARCHISO_ROOT = Path("/run/archiso/airootfs")
 _EFI_CHECK_FILE = Path("/sys/firmware/efi/fw_platform_size")
 DISK_SENTINEL = Path("/run/keystone/disk_done")
 """Written by the `setup_disks` role once the destructive phase completes. Lives in /run: one ISO session only."""
+KEYSTONE_PACKAGE = Path("/tmp/keystone.pkg.tar.zst")
+"""The package `bootstrap.sh` builds on the ISO (its `PACKAGE_FILE`), which `install` installs on the target."""
+_PKGINFO_VERSION = re.compile(r"^pkgver = (?:\d+:)?(.+)-[^-]+$", re.MULTILINE)
+"""The version in a package's `.PKGINFO`: `pkgver = [epoch:]version-pkgrel`, capturing the version alone."""
 
 _FIRST_PARTITION_START_RESERVED = 1 * (1024**2)  # 1 MiB - the first start partition offset
 _GPT_END_BYTES_RESERVED = 1 * (1024**2)  # 1 MiB - saved at the end of disk for GPT backup
@@ -439,6 +444,32 @@ def wifi_interface() -> str | None:
 # ----------------------
 # Packages
 # ----------------------
+
+
+def package_version(path: Path) -> str | None:
+    """
+    Return the version of an Arch package file, as its `.PKGINFO` records it, without its epoch and release.
+
+    Args:
+        path: The `.pkg.tar.zst` file.
+
+    Returns:
+        The package's version (the PKGBUILD's `pkgver`), or None if there is no file at `path`.
+
+    Raises:
+        ProbeToolMissing: If bsdtar isn't installed.
+        ProbeFailed: If bsdtar can't read the package, or its `.PKGINFO` has no version.
+    """
+    if not path.is_file():
+        return None
+
+    # bsdtar reads zstd itself, with no zstd binary; it is a dependency of pacman
+    command = ["bsdtar", "-xOf", str(path), ".PKGINFO"]
+    result = _run(*command)
+    match = _PKGINFO_VERSION.search(result.stdout)
+    if match is None:
+        raise ProbeFailed(command, result.returncode, f"no pkgver in .PKGINFO:\n{result.stdout}")
+    return match.group(1)
 
 
 def _sync_dbs_present() -> bool:

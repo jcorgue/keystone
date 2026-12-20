@@ -222,6 +222,45 @@ class CloneToRemoteRepo(KeystoneException):
         super().__init__("--clone-to is only for a local repo: a URL gets no working copy.")
 
 
+class UnusableKeystonePackage(KeystoneException):
+    """
+    Base class for a keystone package that `keystone install` can't install on the target: the one `bootstrap.sh`
+    built on the ISO, so the installed system gets the keystone that installed it. Carries its path. Never raised
+    itself.
+    """
+
+    def __init__(self, path: Path, msg: str) -> None:
+        self.path = path
+        super().__init__(msg)
+
+
+class KeystonePackageMissing(UnusableKeystonePackage):
+    """Raised when the package `bootstrap.sh` builds isn't there, e.g. when keystone wasn't installed with it."""
+
+    exit_code = 24
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            path,
+            f"The keystone package to install on the target isn't at '{path}'. Install keystone with bootstrap.sh.",
+        )
+
+
+class KeystonePackageVersionMismatch(UnusableKeystonePackage):
+    """Raised when the package `bootstrap.sh` built isn't the version of the running keystone. Carries both."""
+
+    exit_code = 25
+
+    def __init__(self, path: Path, package_version: str, running_version: str) -> None:
+        self.package_version = package_version
+        self.running_version = running_version
+        super().__init__(
+            path,
+            f"The keystone package at '{path}' is version {package_version}, but keystone {running_version} is "
+            "running: the target would get another keystone. Run bootstrap.sh again to rebuild it.",
+        )
+
+
 class UnsupportedSchemaVersion(KeystoneException):
     """
     Raised when the repo manifest declares a config schema this keystone version can't read. Carries the schema found,

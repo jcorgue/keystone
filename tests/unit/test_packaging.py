@@ -1,6 +1,7 @@
 """
-Suite of tests for the Arch package recipe (`PKGBUILD`, ADR-0010): it must stay in step with the Python package and the
-Ansible collections the other environments install (`requirements.yml`).
+Suite of tests for the Arch package (ADR-0010): its recipe (`PKGBUILD`) must stay in step with the Python package and
+the Ansible collections the other environments install (`requirements.yml`), and `bootstrap.sh` must keep it where
+`keystone install` looks for it.
 """
 
 import re
@@ -8,9 +9,11 @@ import tomllib
 
 import yaml
 
+from keystone.probe import KEYSTONE_PACKAGE
 from tests.fixtures import REPO_ROOT
 
 _PKGBUILD = (REPO_ROOT / "PKGBUILD").read_text()
+_BOOTSTRAP = (REPO_ROOT / "bootstrap.sh").read_text()
 
 # ----------------------
 # Version
@@ -46,3 +49,26 @@ def test_pkgbuild_collections_match_requirements():
     assert {f"{namespace}.{name}": f"=={version}" for namespace, name, version in tarballs} == {
         collection["name"]: collection["version"] for collection in requirements
     }
+
+
+# ----------------------
+# bootstrap.sh
+# ----------------------
+
+
+def _bootstrap_variables() -> dict[str, str]:
+    """
+    Return the variables `bootstrap.sh` assigns a quoted literal at the top level (`NAME="value"`), with the `${VAR}`
+    of the earlier ones expanded.
+    """
+    variables: dict[str, str] = {}
+    for name, value in re.findall(r'^([A-Z_]+)="([^"$]*(?:\$\{[A-Z_]+\}[^"$]*)*)"$', _BOOTSTRAP, re.MULTILINE):
+        variables[name] = re.sub(r"\$\{([A-Z_]+)\}", lambda m: variables[m.group(1)], value)
+    return variables
+
+
+def test_bootstrap_package_path_matches_install():
+    """
+    Test that `bootstrap.sh` keeps the package where `keystone install` looks for it to install on the target.
+    """
+    assert _bootstrap_variables()["PACKAGE_FILE"] == str(KEYSTONE_PACKAGE)

@@ -23,6 +23,7 @@ from .contract import (
 )
 from .probe import (
     DISK_SENTINEL,
+    KEYSTONE_PACKAGE,
     detect_gpus,
     disk_usable_space,
     env_var,
@@ -454,18 +455,18 @@ class Plan:
 
     def _finalize_vars(self) -> dict[str, Any]:
         """
-        Variables of the play that finalizes the install: the user's working copy of a local repo, cloned where
-        `machine.yml` points (`--clone-to` or the default). None for a URL.
+        Variables of the play that finalizes the install: the keystone package bootstrap.sh built, to install on the
+        target, and the user's working copy of a local repo, cloned where `machine.yml` points (`--clone-to` or the
+        default). No working copy for a URL.
         """
-        if self._clone_from is None:
-            return {}
-        return {
-            "working_copy": {
+        finalize_vars: dict[str, Any] = {"keystone_package": str(KEYSTONE_PACKAGE)}
+        if self._clone_from is not None:
+            finalize_vars["working_copy"] = {
                 "source": str(self._clone_from),
                 "dest": self._machine.repo,
                 "version": self._machine.ref,
             }
-        }
+        return finalize_vars
 
     # ----------------------
     # setup_disks helpers
