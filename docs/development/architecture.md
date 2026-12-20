@@ -16,7 +16,8 @@ separate Ansible repository.
 
 On an installed system that package lives in a self-contained Arch package built from the `PKGBUILD` at the repo
 root (ADR-0010): its own Python interpreter and a virtualenv with the exact versions of `poetry.lock`, under
-`/usr/lib/keystone`, with `/usr/bin/keystone` linking to it. makepkg builds it from the tree it runs in; a test
+`/usr/lib/keystone`, with `/usr/bin/keystone` linking to it. On the live ISO, `bootstrap.sh` builds the same package
+and extracts it into `/tmp` (see [bootstrap.sh](#bootstrapsh)). makepkg builds it from the tree it runs in; a test
 keeps its `pkgver` equal to the version in `pyproject.toml`.
 
 keystone depends on `ansible-core`, not on the `ansible` bundle, and on exactly the collections it uses, pinned in
@@ -414,12 +415,24 @@ What keystone cannot provide, and the planned mitigation where one exists:
 
 ## bootstrap.sh
 
-Its only job on the live ISO is to make `keystone` runnable: check RAM (4 GB), create a venv in `/tmp`, install
-keystone and the pinned Ansible collections (into the venv's `ansible-collections/`), and symlink `keystone` into
-`/usr/local/bin`. `/tmp` is a tmpfs the ISO sizes at half the RAM (2 GB with 4 GB), and the venv takes about 120 MB:
-bootstrap.sh doesn't resize it. The ISO's root is an overlay of only 256 MB, so nothing large goes there.
-Pip console scripts have an absolute shebang to the venv interpreter, so the symlink works without activating
-the venv. It never calls `ansible-playbook`.
+Its only job on the live ISO is to make `keystone` runnable, from the same package the installed system gets
+([ADR-0010](../adr/0010-self-contained-package.md)): build it from the source's `PKGBUILD`, extract it into
+`/tmp/keystone` and symlink its `usr/bin/keystone` into `/usr/local/bin`. It then removes everything the build
+needed: the build dependencies it installed (and their cached downloads), the build directory and the package file.
+
+- **Not `pacman -U`.** The ISO's root is an overlay of only 256 MB. The build dependencies fit (about 140 MB, removed
+  afterwards), but the installed package (about 230 MB) doesn't. `/tmp` is a tmpfs the ISO sizes at half the RAM
+  (2 GB with 4 GB); the build and the extracted package peak at about 550 MB there, so bootstrap.sh asks for 1 GB free
+  and, short of it, prints the `mount -o remount,size=…` that makes room. It never resizes `/tmp` itself.
+- **A temporary build user.** makepkg refuses to run as root, so it runs through `runuser` as a system user created
+  for the build, with its home and `BUILDDIR`, `PKGDEST` and `SRCDEST` in `/tmp/keystone-build`. `SRCDEST` matters
+  for a local checkout: makepkg downloads the sources next to the `PKGBUILD` by default, and the sandbox mounts the
+  checkout read-only.
+- **Only what it installed is removed.** The build dependencies are the `PKGBUILD`'s `makedepends`, read with
+  `makepkg --printsrcinfo` so they are written in one place, plus `fakeroot`, which makepkg itself needs. `pacman -T`
+  lists those missing before the build; only those are installed, and removed with `-Rns`. A failure or Ctrl+C rolls
+  back the same way, plus the extracted package and the symlink; a run killed before it could roll back leaves a build
+  user and directory that the next run removes first.
 
 `bash <(curl ...)` keeps stdin attached to the terminal; `curl | bash` does not. Interactive prompts only work
 with the former.
