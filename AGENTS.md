@@ -44,15 +44,19 @@ milestone) before assuming a feature exists or building on legacy code.
 ```bash
 poetry install                              # dev environment
 poetry run pre-commit install               # git hooks: lint, format, type check, tests, commit message checks
-poetry run ruff check --fix . && poetry run ruff format .
+poetry run ruff check --fix . \
+    && poetry run ruff format .             # lint, fixing what it can, and format
 poetry run pyright                          # type check keystone/ and tests/
 poetry run pytest                           # unit tests, fails under 90% coverage (no real hardware)
-poetry run pytest -m integration --no-cov tests/integration  # installs in QEMU VMs (~30 min, KVM): before merging
-                                            # role, disk or boot changes; docs/development/testing.md
+poetry run pytest -m integration --no-cov \
+    tests/integration                       # installs in QEMU VMs (~30 min, KVM): before merging role, disk or boot
+                                            # changes; docs/development/testing.md
 poetry run ansible-lint keystone/ansible    # installs requirements.yml itself
-poetry run keystone validate --schema-only --host test tests/fixtures/data/repo  # CLI from the dev venv
-BUILDDIR=/tmp/kbuild PKGDEST=/tmp/kpkg makepkg -sr  # build the Arch package from this tree (ADR-0010); with
-                                            # Poetry in ~/.local, prefix PATH=/usr/bin:$PATH so the export plugin is found
+poetry run keystone validate --schema-only \
+    --host test tests/fixtures/data/repo    # the CLI, from the dev venv
+BUILDDIR=/tmp/kbuild PKGDEST=/tmp/kpkg \
+    makepkg -sr                             # build the Arch package from this tree (ADR-0010); with Poetry in
+                                            # ~/.local, prefix PATH=/usr/bin:$PATH so the export plugin is found
 
 ./sandbox.sh start --from cd --uefi --wait  # boot the test VM from the official ISO (also --bios, --reset-disk,
                                             # --display); downloads and verifies the ISO on first use
