@@ -6,7 +6,7 @@ That is the LVM layout `keystone init` generates, without encryption: `/boot` on
 swap, `/` (40 GiB) and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover
 the boot, the system config `init` asked for (hostname, user, timezone, keymap…) and what `init` leaves at its
 defaults (root locked, no domain, predictable interface names, video drivers detected, no paru), `machine.yml`, the
-working copy, and that a second install changes nothing (UEFI only).
+working copy, keystone itself (for `apply`), and that a second install changes nothing (UEFI only).
 
 The VM has a second disk, which the install must leave alone: an open LUKS container and an active volume group,
 `data`, with a file on it. The target disk holds what a previous encrypted install would leave: a volume group,
@@ -23,6 +23,7 @@ from dataclasses import dataclass
 import pytest
 import yaml
 
+from keystone.__version__ import __version__
 from tests.fixtures import GIB, LIVE_REPO
 from tests.fixtures.sandbox import (
     EXTRA_DISK,
@@ -368,6 +369,17 @@ def test_swap_is_active(installed: Installed):
 # ----------------------
 # keystone state
 # ----------------------
+
+
+def test_keystone_is_installed(installed: Installed):
+    """
+    Test that the installed system has keystone, for `apply`: the package bootstrap.sh built on the live ISO, owned by
+    pacman, at the version of the keystone that installed it.
+    """
+    name, version = installed.vm.run("pacman -Q keystone").stdout.split()
+
+    assert (name, version.rsplit("-", 1)[0]) == ("keystone", __version__)
+    assert f"v{__version__} " in installed.vm.run("keystone --version").stdout
 
 
 def test_machine_file(installed: Installed, scenario: Scenario):

@@ -14,16 +14,19 @@ from typing import Annotated
 
 import typer
 
+from keystone.__version__ import __version__
 from keystone.contract import HOSTS_DIR, MANIFEST_FILE, MachineConfig, load_host_config
 from keystone.exceptions import (
     CloneToRemoteRepo,
     InstallationFailed,
+    KeystonePackageMissing,
+    KeystonePackageVersionMismatch,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
     UncommittedChanges,
 )
 from keystone.plan import Plan
-from keystone.probe import disk_setup_done, is_archiso
+from keystone.probe import KEYSTONE_PACKAGE, disk_setup_done, is_archiso, package_version
 from keystone.repo import checkout, head_ref, is_remote, uncommitted_paths
 from keystone.runner import run_install
 
@@ -100,6 +103,25 @@ def _require_committed_repo(repo: Path) -> None:
         raise UncommittedChanges(repo, uncommitted)
 
 
+def _require_keystone_package() -> None:
+    """
+    Refuse to install without the package `bootstrap.sh` built for the running keystone.
+
+    The last play installs it on the target, whatever roles run, so the installed system gets the keystone that
+    installed it (https://github.com/jcorgue/keystone/issues/48).
+
+    Raises:
+        KeystonePackageMissing: If there is no package at `KEYSTONE_PACKAGE`.
+        KeystonePackageVersionMismatch: If the package isn't the running keystone's version.
+        ProbeFailed: If the package can't be read.
+    """
+    version = package_version(KEYSTONE_PACKAGE)
+    if version is None:
+        raise KeystonePackageMissing(KEYSTONE_PACKAGE)
+    if version != __version__:
+        raise KeystonePackageVersionMismatch(KEYSTONE_PACKAGE, version, __version__)
+
+
 @app.command()
 @handle_exceptions
 def install(
@@ -161,6 +183,8 @@ def install(
 
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
     will_wipe = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
+
+    _require_keystone_package()
 
     # Ask user for confirmation before touching anything. Only warn about data loss when the disk will be wiped.
     if not no_confirm:

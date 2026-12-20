@@ -507,6 +507,51 @@ def test_wifi_interface_none_found(fake_run):
 
 
 # ----------------------
+# Tests - package_version
+# ----------------------
+
+
+@pytest.mark.parametrize(
+    "pkgver, expected",
+    [("0.1.0-1", "0.1.0"), ("1:2.0.3-12", "2.0.3"), ("0.2.0.r5.gabc123-1", "0.2.0.r5.gabc123")],
+)
+def test_package_version(fake_run, tmp_path, pkgver, expected):
+    """
+    Test that the version is read from the package's `.PKGINFO`, without its epoch and release.
+    """
+    package = tmp_path / "keystone.pkg.tar.zst"
+    package.touch()
+    fake_run(
+        ["bsdtar", "-xOf", str(package), ".PKGINFO"], stdout=f"pkgname = keystone\npkgver = {pkgver}\narch = x86_64\n"
+    )
+
+    assert probe.package_version(package) == expected
+
+
+def test_package_version_without_file(fake_run, tmp_path):
+    """
+    Test that a missing package is None, without running bsdtar.
+    """
+    calls = fake_run()
+
+    assert probe.package_version(tmp_path / "missing.pkg.tar.zst") is None
+    assert calls == []
+
+
+@pytest.mark.parametrize("stdout, returncode", [("pkgname = keystone\n", 0), ("", 1)])
+def test_package_version_unreadable(fake_run, tmp_path, stdout, returncode):
+    """
+    Test that a package bsdtar can't read, or whose `.PKGINFO` has no version, fails instead of passing for missing.
+    """
+    package = tmp_path / "keystone.pkg.tar.zst"
+    package.touch()
+    fake_run(stdout=stdout, returncode=returncode)
+
+    with pytest.raises(ProbeFailed):
+        probe.package_version(package)
+
+
+# ----------------------
 # Tests - pacman
 # ----------------------
 

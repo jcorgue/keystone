@@ -41,10 +41,11 @@ def runner() -> CliRunner:
 @pytest.fixture
 def install_env(monkeypatch, make_install, make_system, install_data, system_data):
     """
-    Mock everything `install` touches: the ISO and sentinel checks, the repo checkout, repo loading, the git checks,
-    the plan and the Ansible run.
+    Mock everything `install` touches: the ISO, sentinel and package checks, the repo checkout, repo loading, the git
+    checks, the plan and the Ansible run.
 
-    Defaults describe a first run on the ISO, from a clean repo on branch `main`, that succeeds. The checkout yields
+    Defaults describe a first run on the ISO, after bootstrap.sh built the running keystone's package, from a clean
+    repo on branch `main`, that succeeds. The checkout yields
     the repo it is given, as a path. Tests tweak the returned namespace.
     """
 
@@ -55,6 +56,7 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
     env = SimpleNamespace(
         is_archiso=MagicMock(return_value=True),
         disk_setup_done=MagicMock(return_value=False),
+        package_version=MagicMock(return_value=__version__),
         checkout=MagicMock(side_effect=_checkout),
         install_spec=make_install(install_data),
         system_spec=make_system(system_data),
@@ -68,6 +70,7 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
 
     monkeypatch.setattr("keystone.cli.install.is_archiso", env.is_archiso)
     monkeypatch.setattr("keystone.cli.install.disk_setup_done", env.disk_setup_done)
+    monkeypatch.setattr("keystone.cli.install.package_version", env.package_version)
     monkeypatch.setattr("keystone.cli.install.checkout", env.checkout)
     monkeypatch.setattr("keystone.cli.install.load_host_config", env.load_host_config)
     monkeypatch.setattr("keystone.cli.install.uncommitted_paths", env.uncommitted_paths)
@@ -442,6 +445,44 @@ def test_install_outside_iso(install, install_env):
 
     assert result.exit_code == 21
     install_env.load_host_config.assert_not_called()
+    install_env.run_install.assert_not_called()
+
+
+def test_install_without_keystone_package(install, install_env):
+    """
+    Test that install refuses to start, before the prompt, without the package bootstrap.sh builds for the target.
+    """
+    install_env.package_version.return_value = None
+    result = install(confirm=None)
+
+    assert result.exit_code == 24
+    assert "/tmp/keystone.pkg.tar.zst" in result.stderr
+    assert "bootstrap.sh" in result.stderr
+    install_env.run_install.assert_not_called()
+
+
+def test_install_keystone_package_of_another_version(install, install_env):
+    """
+    Test that install refuses a package of another keystone version than the running one, before the prompt.
+    """
+    install_env.package_version.return_value = "0.0.1"
+    result = install(confirm=None)
+
+    assert result.exit_code == 25
+    assert "0.0.1" in result.stderr
+    assert __version__ in result.stderr
+    install_env.run_install.assert_not_called()
+
+
+@pytest.mark.parametrize("args", [("--from", "boot"), ("--skip-role", "pacstrap")])
+def test_install_needs_the_package_whatever_roles_run(install, install_env, args):
+    """
+    Test that the package is required even when roles are skipped: the play that installs it always runs.
+    """
+    install_env.package_version.return_value = None
+    result = install(*args, confirm=None)
+
+    assert result.exit_code == 24
     install_env.run_install.assert_not_called()
 
 
