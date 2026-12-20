@@ -65,7 +65,7 @@ def fake_run(monkeypatch, private_data_dir):
             content=json.loads(path.read_text()),
         )
         state.private_dir_existed = private_data_dir.is_dir()
-        state.playbook_existed = (Path(kwargs["project_dir"]) / kwargs["playbook"]).is_file()
+        state.playbook_existed = (Path(kwargs["project_dir"]) / kwargs["cmdline"]).is_file()
         built = ansible_runner.interface.init_runner(**kwargs)
         assert isinstance(built, ansible_runner.runner.Runner)
         state.command = built.config.command
@@ -101,7 +101,7 @@ def test_run_install_playbook_paths(fake_run, fake_plan):
     kwargs = fake_run.kwargs
     project_dir = Path(kwargs["project_dir"])
 
-    assert kwargs["playbook"] == "site.yml"
+    assert kwargs["cmdline"] == "site.yml"
     assert fake_run.playbook_existed is True  # The bundled content may only exist for the duration of the run
     assert Path(kwargs["roles_path"]) == project_dir / "roles"
     assert kwargs["inventory"] == runner._inventory(fake_plan, runner._Lifecycle.INSTALL)
@@ -134,13 +134,15 @@ def test_run_install_artifacts_and_env_files(fake_run, fake_plan):
 
 def test_run_install_ansible_playbook(fake_run, fake_plan):
     """
-    Test that ansible-runner runs the `ansible-playbook` of the running virtualenv, not whichever one PATH finds.
+    Test that ansible-runner runs the `ansible-playbook` of the running virtualenv, not whichever one PATH finds, on
+    the bundled playbook: with `binary=`, ansible-runner leaves `playbook=` out of the command it builds.
     """
     runner.run_install(fake_plan)
-    binary = Path(fake_run.kwargs["binary"])
+    binary = Path(fake_run.command[0])
 
     assert binary == Path(sys.prefix) / "bin" / "ansible-playbook"
     assert binary.is_file()
+    assert "site.yml" in fake_run.command[1:]
 
 
 @pytest.mark.parametrize("quiet", [True, False])

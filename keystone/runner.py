@@ -165,9 +165,10 @@ def _run_playbook(
 
         result = ansible_runner.run(
             binary=_ANSIBLE_PLAYBOOK,
+            # With `binary`, ansible-runner builds a raw command that leaves out `playbook=`: pass it as an argument
+            cmdline=_PLAYBOOK,
             private_data_dir=_PRIVATE_DATA_DIR,
             project_dir=str(ansible_root),
-            playbook=_PLAYBOOK,
             roles_path=str(ansible_root / "roles"),
             inventory=_inventory(plan, lifecycle),
             extravars=extravars,
