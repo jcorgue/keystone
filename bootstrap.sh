@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepare the Arch live ISO to run keystone: fetch the keystone source (remote tarball or local checkout), build the
-# Arch package from its PKGBUILD (ADR-0010) and extract it into /tmp, leaving no build tools or files behind.
+# Arch package from its PKGBUILD (ADR-0010) and extract it into /tmp, leaving no build tools or files behind but the
+# package, which `keystone install` installs on the target.
 
 set -uo pipefail
 
@@ -12,6 +13,8 @@ DOWNLOAD_DIR="${TMP_DIR}/${NAME}-source"
 REPO_TARBALL="${TMP_DIR}/${NAME}.tar.gz"
 BUILD_DIR="${TMP_DIR}/${NAME}-build"
 INSTALL_DIR="${TMP_DIR}/${NAME}"
+# Kept for `keystone install`, which installs it on the target: the target gets the keystone that installed it
+PACKAGE_FILE="${TMP_DIR}/${NAME}.pkg.tar.zst"
 KEYSTONE_LINK="/usr/local/bin/${NAME}"
 PACMAN_CACHE_DIR="/var/cache/pacman/pkg"
 
@@ -82,7 +85,7 @@ rollback() {
     # Rollback installation process. A second Ctrl+C must not interrupt it.
     trap '' SIGINT SIGTERM
     clean_build
-    rm -rf "${INSTALL_DIR}"
+    rm -rf "${INSTALL_DIR}" "${PACKAGE_FILE}"
     [[ -L "${KEYSTONE_LINK}" ]] && rm -f "${KEYSTONE_LINK}"
 
     exit "$1"
@@ -137,7 +140,7 @@ check_if_installed() {
             case "${choice}" in
                 [yY])
                     echo "info: Reinstalling..."
-                    rm -rf "${INSTALL_DIR}" "${KEYSTONE_LINK}"
+                    rm -rf "${INSTALL_DIR}" "${PACKAGE_FILE}" "${KEYSTONE_LINK}"
                     break
                     ;;
                 [nN])
@@ -224,9 +227,11 @@ install_keystone() {
     ex run_makepkg --noconfirm
 
     local packages=("${BUILD_DIR}"/pkg/*.pkg.tar.zst)
+    # Owned by root: the build user that made it is deleted afterwards
+    ex install -m 644 -o root -g root "${packages[0]}" "${PACKAGE_FILE}"
     echo "info: Installing ${NAME} in '${INSTALL_DIR}'..."
     ex mkdir -p "${INSTALL_DIR}"
-    ex tar -xf "${packages[0]}" -C "${INSTALL_DIR}" --exclude='.BUILDINFO' --exclude='.MTREE' --exclude='.PKGINFO'
+    ex tar -xf "${PACKAGE_FILE}" -C "${INSTALL_DIR}" --exclude='.BUILDINFO' --exclude='.MTREE' --exclude='.PKGINFO'
     ex ln -s "${INSTALL_DIR}/usr/bin/${NAME}" "${KEYSTONE_LINK}"
 
     clean_build
