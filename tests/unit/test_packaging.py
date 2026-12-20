@@ -15,6 +15,38 @@ from tests.fixtures import REPO_ROOT
 _PKGBUILD = (REPO_ROOT / "PKGBUILD").read_text()
 
 # ----------------------
+# Helpers
+# ----------------------
+
+_REFERENCE = re.compile(r"\$\{(\w+)\}")
+# `NAME=value` at the top level: a literal, quoted or not, with only `${VAR}` expansions in it
+_ASSIGNMENT = re.compile(
+    r'^(\w+)=(?:"([^"$]*(?:\$\{\w+\}[^"$]*)*)"|([^\s"\'$()]*(?:\$\{\w+\}[^\s"\'$()]*)*))$', re.MULTILINE
+)
+
+
+def _expand(text: str, variables: dict[str, str]) -> str:
+    """
+    Return `text` with each `${VAR}` replaced by its value in `variables`.
+    """
+    return _REFERENCE.sub(lambda m: variables[m.group(1)], text)
+
+
+def _shell_variables(script: str) -> dict[str, str]:
+    """
+    Return the variables a shell script of the repo root assigns a literal at the top level (`NAME="value"` or
+    `NAME=value`), with the `${VAR}` of the earlier ones expanded. One built from a variable without such a literal is
+    left out.
+    """
+    variables: dict[str, str] = {}
+    for name, quoted, unquoted in _ASSIGNMENT.findall((REPO_ROOT / script).read_text()):
+        value = quoted or unquoted
+        if all(reference in variables for reference in _REFERENCE.findall(value)):
+            variables[name] = _expand(value, variables)
+    return variables
+
+
+# ----------------------
 # Version
 # ----------------------
 
@@ -55,10 +87,14 @@ def test_pkgbuild_poetry_version_matches_ci():
 
 def test_pkgbuild_collections_match_requirements():
     """
-    Test that the collection tarballs the PKGBUILD downloads (`<namespace>-<name>-<version>.tar.gz`) are the
-    collections and exact versions of `requirements.yml`, so the package runs the collections CI and the ISO use.
+    Test that the collection tarballs the PKGBUILD downloads (`<namespace>-<name>-<version>.tar.gz`, its `source` with
+    the variables expanded) are the collections and exact versions of `requirements.yml`, so the package runs the
+    collections CI and the ISO use.
     """
-    tarballs = re.findall(r"/([a-z0-9_]+)-([a-z0-9_]+)-([0-9.]+)\.tar\.gz", _PKGBUILD)
+    source = re.search(r"^source=\((.*?)\)$", _PKGBUILD, re.MULTILINE | re.DOTALL)
+    assert source is not None
+    urls = _expand(source.group(1), _shell_variables("PKGBUILD"))
+    tarballs = re.findall(r"/([a-z0-9_]+)-([a-z0-9_]+)-([0-9.]+)\.tar\.gz", urls)
     requirements = yaml.safe_load((REPO_ROOT / "requirements.yml").read_text())["collections"]
 
     assert tarballs
@@ -70,20 +106,6 @@ def test_pkgbuild_collections_match_requirements():
 # ----------------------
 # bootstrap.sh
 # ----------------------
-
-
-def _shell_variables(script: str) -> dict[str, str]:
-    """
-    Return the variables a shell script of the repo root assigns a quoted literal at the top level (`NAME="value"`),
-    with the `${VAR}` of the earlier ones expanded. One built from a variable without such a literal is left out.
-    """
-    variables: dict[str, str] = {}
-    text = (REPO_ROOT / script).read_text()
-    for name, value in re.findall(r'^([A-Z_]+)="([^"$]*(?:\$\{[A-Z_]+\}[^"$]*)*)"$', text, re.MULTILINE):
-        references = re.findall(r"\$\{([A-Z_]+)\}", value)
-        if all(reference in variables for reference in references):
-            variables[name] = re.sub(r"\$\{([A-Z_]+)\}", lambda m: variables[m.group(1)], value)
-    return variables
 
 
 def test_bootstrap_package_path_matches_install():

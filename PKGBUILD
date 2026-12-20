@@ -14,9 +14,12 @@ arch=("x86_64")
 depends=(git python)
 makedepends=(uv)
 _galaxy=https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts
-source=("${_galaxy}/community-general-10.7.6.tar.gz"
-        "${_galaxy}/community-crypto-2.26.6.tar.gz"
-        "${_galaxy}/ansible-posix-1.6.2.tar.gz")
+_community_general=10.7.6
+_community_crypto=2.26.6
+_ansible_posix=1.6.2
+source=("${_galaxy}/community-general-${_community_general}.tar.gz"
+        "${_galaxy}/community-crypto-${_community_crypto}.tar.gz"
+        "${_galaxy}/ansible-posix-${_ansible_posix}.tar.gz")
 noextract=("${source[@]##*/}")   # makepkg extracts tarballs by default: keep them as they are
 b2sums=('fe8ace37bfce898aaf02ee979ccf8f177449e107dc6782841a4f79327621a8f89df3734a84575a2617574e641f102e804f238d72aaf9e2449cb5f7fdbbb3783d'
         '788598eeb99773766d0577a7221ec9231e9ca89a0b6669672cba23b8d8035e985eae7576fdd9f8b7dd7f32c5129d492580e51225d8fca8d64226c63f16aba83b'
