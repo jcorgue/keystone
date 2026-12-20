@@ -449,10 +449,12 @@ the target. The path is `KEYSTONE_PACKAGE` in `probe.py` and `PACKAGE_FILE` in b
   afterwards), but the installed package (about 230 MB) doesn't. `/tmp` is a tmpfs the ISO sizes at half the RAM
   (2 GB with 4 GB); the build and the extracted package peak at about 550 MB there, so bootstrap.sh asks for 1 GB free
   and, short of it, prints the `mount -o remount,size=…` that makes room. It never resizes `/tmp` itself.
-- **A temporary build user.** makepkg refuses to run as root, so it runs through `runuser` as a system user created
-  for the build, with its home and `BUILDDIR`, `PKGDEST` and `SRCDEST` in `/tmp/keystone-build`. `SRCDEST` matters
-  for a local checkout: makepkg downloads the sources next to the `PKGBUILD` by default, and the sandbox mounts the
-  checkout read-only. The package's path comes from `makepkg --packagelist`; the `PKGBUILD` builds one package (no
+- **A temporary build user.** makepkg refuses to run as root, so it runs through `runuser` as a system user created for
+  the build, with its home and `BUILDDIR`, `PKGDEST` and `SRCDEST` in `/tmp/keystone-build`. `SRCDEST` matters for a
+  local checkout: makepkg downloads the sources next to the `PKGBUILD` by default, and the sandbox mounts the checkout
+  read-only. The build user must also be able to read a local checkout: one it can't (under `/root`, say) fails right
+  after the user is created, checked with `test -r` as that user rather than by reading modes, which would miss a parent
+  directory it can't enter. The package's path comes from `makepkg --packagelist`; the `PKGBUILD` builds one package (no
   split packages, `!debug`), and anything else fails asking to report a keystone bug.
 - **Only what it installed is removed.** The build dependencies are the `PKGBUILD`'s `makedepends`, read with
   `makepkg --printsrcinfo` so they are written in one place, plus `fakeroot`, which makepkg itself needs. `pacman -T`
@@ -463,7 +465,7 @@ the target. The path is `KEYSTONE_PACKAGE` in `probe.py` and `PACKAGE_FILE` in b
   `.new` paths first, removed by the rollback like the rest of the build, so a failed or interrupted reinstall keeps
   the working install. The swap (remove the old tree, move the new one and the package into place, relink) ignores
   Ctrl+C, which would otherwise leave neither. Both installs are in `/tmp` meanwhile: the old one counts as used
-  space, and a reinstall peaks at about 800 MB.
+  space, and a reinstall peaks at about 900 MB.
 - **Nothing is rolled back during the prechecks.** They change nothing (`KEYSTONE_SOURCE`, root, the network,
   `/tmp`'s free space, then the reinstall prompt, so a run that can't build fails before asking), so Ctrl+C only
   triggers the rollback once they have passed.
