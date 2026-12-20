@@ -50,8 +50,6 @@ ERR_ALREADY_INSTALLED=4
 ERR_NOT_ROOT=5
 ERR_COMMAND_FAILED=6
 
-trap ctrl_c SIGINT SIGTERM
-
 # shellcheck disable=SC2329
 ctrl_c() {
     echo "warning: The execution was interrupted. Cleaning up..." >&2
@@ -131,8 +129,6 @@ check_tmp_space() {
 }
 
 check_if_installed() {
-    trap - SIGINT SIGTERM
-
     if [[ -d "${INSTALL_DIR}" ]] || [[ -L "${KEYSTONE_LINK}" ]]; then
         while true; do
             read -r -p "warning: The script was already executed. Do you want to reinstall? [y/N]: " choice
@@ -153,8 +149,6 @@ check_if_installed() {
             esac
         done
     fi
-
-    trap ctrl_c SIGINT SIGTERM
 }
 
 sync_pacman_dbs() {
@@ -245,6 +239,9 @@ main() {
     check_network
     check_tmp_space
     check_if_installed
+
+    # Trap `ctrl_c` only after checks are passed
+    trap ctrl_c SIGINT SIGTERM
 
     echo "info: Prechecks successfully passed. Proceeding with the installation..."
 
