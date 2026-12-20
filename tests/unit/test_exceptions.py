@@ -44,6 +44,7 @@ from keystone.exceptions import (
     UnsupportedRepoURL,
     UnsupportedSchemaVersion,
     UnsupportedURLScheme,
+    UnusableKeystonePackage,
     VolumeGroupsUnreadable,
 )
 
@@ -169,6 +170,7 @@ def test_probe_exceptions_are_probe_failures(exception):
         (InvalidYAMLConfigFile, [MalformedYAMLConfigFile, EmptyConfigFile, ConfigFileNotMapping]),
         (InvalidRepo, [RepoNotADirectory, RepoWithoutManifest, RepoNotGitRoot, RepoFileMissing]),
         (UnsupportedRepoURL, [SSHRepoURL, UnsupportedURLScheme, RepoURLWithCredentials]),
+        (UnusableKeystonePackage, [KeystonePackageMissing, KeystonePackageVersionMismatch]),
     ],
 )
 def test_families(base, exceptions):
@@ -178,13 +180,33 @@ def test_families(base, exceptions):
     assert all(issubclass(exception, base) for exception in exceptions)
 
 
-@pytest.mark.parametrize("base", [CommandFailed, InvalidYAMLConfigFile, InvalidRepo, UnsupportedRepoURL])
+@pytest.mark.parametrize(
+    "base", [CommandFailed, InvalidYAMLConfigFile, InvalidRepo, UnsupportedRepoURL, UnusableKeystonePackage]
+)
 def test_family_bases_have_no_exit_code_of_their_own(base):
     """
     Test that the base of a family, never raised itself, keeps the default exit code instead of taking one from a
     range.
     """
     assert base.exit_code == KeystoneException.exit_code
+
+
+def test_keystone_package_errors_carry_their_data():
+    """
+    Test that both package errors keep the package's path, the mismatch both versions, and that their messages name
+    the path and send the user to bootstrap.sh, which builds the package.
+    """
+    path = Path("/tmp/keystone.pkg.tar.zst")
+    missing = KeystonePackageMissing(path)
+    mismatch = KeystonePackageVersionMismatch(path, "0.1.0", "0.2.0")
+
+    assert (missing.path, mismatch.path) == (path, path)
+    assert (mismatch.package_version, mismatch.running_version) == ("0.1.0", "0.2.0")
+    for error in (missing, mismatch):
+        assert str(path) in error.msg
+        assert "bootstrap.sh" in error.msg
+    assert "0.1.0" in mismatch.msg
+    assert "0.2.0" in mismatch.msg
 
 
 def test_probe_failed_carries_the_command():
