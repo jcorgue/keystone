@@ -371,6 +371,8 @@ Each of these already caused a bug once:
 - ansible-runner passes the parent's environment to the child. Without `ANSIBLE_COLLECTIONS_PATH` in `envvars=`,
   Ansible searches `~/.ansible/collections` first: on the ISO that held whatever version `ansible-galaxy` had
   installed there, not the one CI tested.
+- ansible-runner runs `ansible-playbook` from `PATH` unless `binary=` names one. The package's virtualenv is not on
+  `PATH` (ADR-0010), so `runner.py` passes the one next to keystone's interpreter (`sys.prefix/bin`).
 
 ---
 
