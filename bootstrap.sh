@@ -124,8 +124,8 @@ check_tmp_space() {
 
     if [ "${free_mb}" -lt "${MIN_TMP_FREE_MB}" ]; then
         echo "fatal: ${TMP_DIR} needs at least ${MIN_TMP_FREE_MB} MB free to build ${NAME}; it has ${free_mb} MB." >&2
-        echo "       Enlarge it (it lives in RAM) and run this script again:" >&2
-        echo "         mount -o remount,size=$((used_mb + MIN_TMP_FREE_MB))M ${TMP_DIR}" >&2
+        echo "    Enlarge it (it lives in RAM) and run this script again:" >&2
+        echo "        mount -o remount,size=$((used_mb + MIN_TMP_FREE_MB))M ${TMP_DIR}" >&2
         exit "${ERR_LOW_TMP_SPACE}"
     fi
 }
@@ -292,9 +292,9 @@ main() {
 
 success: keystone is installed. Available commands:
 
-  keystone init [--host <host>] [<path>]                  Generate a config repo for this machine
-  keystone validate --host <host> [--ref <ref>] <repo>    Check a host's config without installing
-  keystone install --host <host> [--ref <ref>] <repo>     Install a host from its committed config
+    keystone init [--host <host>] [<path>]                  Generate a config repo for this machine
+    keystone validate --host <host> [--ref <ref>] <repo>    Check a host's config without installing
+    keystone install --host <host> [--ref <ref>] <repo>     Install a host from its committed config
 
 You can run any command with the --help flag for more information.
 
