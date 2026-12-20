@@ -32,7 +32,8 @@ virtual machine booted from the official Arch ISO, with nothing to set up inside
   supports it). cloud-init:
   - authorizes an SSH key generated for the VM, so you can log in without a password;
   - mounts your checkout read-only on `/media/keystone`;
-  - sets `KEYSTONE_SOURCE`, so `bootstrap.sh` installs your working tree instead of downloading `main`.
+  - sets `KEYSTONE_SOURCE=/media/keystone`, so `bootstrap.sh` installs your working tree instead of downloading
+    `main`. It must be an absolute path: bootstrap.sh refuses a relative one.
 - The virtual disk, the key and the logs live in `.test_environment/`, which is ignored by git.
 
 **Install keystone in the VM:**
