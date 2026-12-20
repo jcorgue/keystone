@@ -3,13 +3,16 @@
 pkgname="keystone"
 pkgver=0.1.0
 _python=3.12.16
+# Poetry exports poetry.lock for the venv, run by uv on the bundled Python rather than from the system one
+_poetry=2.4.1
+_poetry_export=1.10.2
 pkgrel=1
 pkgdesc="Declarative Arch Linux configuration, using Ansible as the execution engine."
 url="https://github.com/jcorgue/keystone"
 license=("MIT")
 arch=("x86_64")
 depends=(git python)
-makedepends=(uv python-poetry python-poetry-plugin-export)
+makedepends=(uv)
 _galaxy=https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts
 source=("${_galaxy}/community-general-10.7.6.tar.gz"
         "${_galaxy}/community-crypto-2.26.6.tar.gz"
@@ -54,7 +57,9 @@ package(){
   export ANSIBLE_HOME="${srcdir}/ansible-home"
 
   uv python install --no-bin "$_python"
-  poetry --directory "${startdir}" export --output "${srcdir}/requirements.txt"
+  uv tool run --python "$_python" --python-preference only-managed \
+    --from "poetry==${_poetry}" --with "poetry-plugin-export==${_poetry_export}" \
+    poetry --directory "${startdir}" export --output "${srcdir}/requirements.txt"
   uv venv --relocatable --python "$_python" --python-preference only-managed "${dest}/venv"
   uv pip install --python "${dest}/venv/bin/python" --require-hashes -r "${srcdir}/requirements.txt"
   uv pip install --python "${dest}/venv/bin/python" --no-deps "${startdir}"

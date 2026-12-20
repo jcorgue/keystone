@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Bump together with the Poetry version used locally; poetry.lock must stay readable by it
+  # Bump together with the Poetry version used locally and the PKGBUILD's _poetry (a unit test checks it);
+  # poetry.lock must stay readable by it
   POETRY_VERSION: '2.4.1'
   PYTHONUNBUFFERED: '1'
 
