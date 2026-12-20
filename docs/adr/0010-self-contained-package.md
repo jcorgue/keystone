@@ -78,5 +78,8 @@ Python.
 - Not stripped and no debug package (`options=(!strip !debug)`): binaries from wheels and the standalone
   interpreter are shipped as built.
 - `makepkg` writes `src/`, `pkg/` and the built package next to the PKGBUILD: they are ignored by git.
-- Exporting `poetry.lock` for the build needs `poetry-plugin-export` in Poetry 2, or uv reading the lock in another
-  format; the PKGBUILD settles which.
+- Exporting `poetry.lock` for the build needs `poetry-plugin-export` in Poetry 2. The PKGBUILD runs both through
+  `uv tool run` on the standalone interpreter, at the Poetry version CI uses (a unit test keeps them equal), so the
+  only build dependency is `uv`. Arch's `python-poetry` would belong to the system Python: on an ISO older than a
+  Python bump, `bootstrap.sh`'s partial upgrade (`pacman -Sy`, then `-S`) installs it for a Python the ISO doesn't
+  have, and it fails to start.
