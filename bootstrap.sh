@@ -252,6 +252,12 @@ install_makedepends() {
 
 install_keystone() {
     create_build_user
+    # makepkg runs as the build user, which must be able to read the source: not so for a checkout under /root
+    if ! runuser -u "${BUILD_USER}" -- test -r "${SOURCE_DIR}/PKGBUILD"; then
+        echo "fatal: The build user can't read '${SOURCE_DIR}'." >&2
+        echo "    Move the checkout somewhere every user can read, e.g. under ${TMP_DIR}, or use ${SANDBOX_SOURCE}." >&2
+        rollback "${ERR_INVALID_SOURCE}"
+    fi
     install_makedepends
 
     echo "info: Building the ${NAME} package..."
