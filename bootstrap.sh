@@ -49,6 +49,7 @@ ERR_LOW_TMP_SPACE=3
 ERR_ALREADY_INSTALLED=4
 ERR_NOT_ROOT=5
 ERR_COMMAND_FAILED=6
+ERR_INVALID_SOURCE=7
 
 # shellcheck disable=SC2329
 ctrl_c() {
@@ -126,6 +127,27 @@ check_tmp_space() {
         echo "         mount -o remount,size=$((used_mb + MIN_TMP_FREE_MB))M ${TMP_DIR}" >&2
         exit "${ERR_LOW_TMP_SPACE}"
     fi
+}
+
+check_source() {
+    # KEYSTONE_SOURCE is a keystone checkout, by absolute path, or the URL of a source tarball: anything else fails
+    # here, before anything changes, rather than being taken for one of them
+    case "${KEYSTONE_SOURCE}" in
+        /*)
+            if [[ ! -f "${KEYSTONE_SOURCE}/PKGBUILD" ]]; then
+                echo "fatal: KEYSTONE_SOURCE is '${KEYSTONE_SOURCE}', which is not a keystone checkout:" >&2
+                echo "    it has no PKGBUILD." >&2
+                exit "${ERR_INVALID_SOURCE}"
+            fi
+            ;;
+        https://* | http://*) ;;
+        *)
+            echo "fatal: KEYSTONE_SOURCE must be the absolute path of a keystone checkout or the http(s):// URL" >&2
+            echo "    of a source tarball, not '${KEYSTONE_SOURCE}'. For the current directory:" >&2
+            echo "        KEYSTONE_SOURCE=\"\$PWD\" $0" >&2
+            exit "${ERR_INVALID_SOURCE}"
+            ;;
+    esac
 }
 
 check_if_installed() {
@@ -235,6 +257,7 @@ main() {
     echo "info: Installation initialized. Loading prechecks..."
 
     # Run pre-checks
+    check_source
     check_root
     check_network
     check_if_installed
