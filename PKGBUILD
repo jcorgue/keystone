@@ -1,4 +1,6 @@
 # Maintainer: Javi Correa <jcorgue@pm.me>
+# makepkg reads the package variables and sets srcdir, pkgdir and startdir
+# shellcheck shell=bash disable=SC2034,SC2154
 
 pkgname="keystone"
 pkgver=0.1.0

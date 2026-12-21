@@ -1,6 +1,6 @@
 # Install with: poetry run pre-commit install
-# Tool versions (ruff, ansible-lint) come from poetry.lock: the local hooks below run them through Poetry, so
-# there is a single place to bump them and they match `.claude/hooks/ruff.sh` and CI.
+# Tool versions (ruff, ansible-lint, shellcheck) come from poetry.lock: the local hooks below run them through
+# Poetry, so there is a single place to bump them and they match `.claude/hooks/ruff.sh` and CI.
 
 default_install_hook_types:
   - commit-msg
@@ -93,6 +93,12 @@ repos:
         language: system
         files: ^keystone/ansible/
         pass_filenames: false
+
+      - id: shellcheck
+        name: Lint shell scripts (shellcheck)
+        entry: poetry run shellcheck
+        language: system
+        types: [shell]
 
       - id: poetry-check
         name: Check pyproject.toml and poetry.lock (poetry check --lock)
