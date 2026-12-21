@@ -53,7 +53,7 @@ changes on every boot (`by-diskseq`) or that the install wipes (`by-uuid`). `app
 compares the partition table identifier; the risk is a later install from the same config, e.g. a reinstall, wiping
 whatever disk the name points to then. The warning shows the stable path to use instead: by-id, or by-path when there
 is no by-id. A disk with neither gets no warning, since there is no better name to offer. `keystone init` writes the
-by-id path directly.
+path the warning would offer directly.
 
 ## Consequences
 
