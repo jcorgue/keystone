@@ -103,7 +103,7 @@ ex() {
 
   "$@" || rc="$?"
 
-  if [ "${rc}" -ne 0 ]; then
+  if [[ "${rc}" -ne 0 ]]; then
     echo "fatal: Errors occurred while running the command: '$*' (exit code: ${rc}) Terminating..." >&2
     rollback "${ERR_COMMAND_FAILED}"
   fi
@@ -111,7 +111,7 @@ ex() {
 
 check_root() {
   # Installing packages with pacman, linking into /usr/local/bin and partitioning (keystone install) all need root.
-  if [ "$(id -u)" -ne 0 ]; then
+  if [[ "$(id -u)" -ne 0 ]]; then
     echo "fatal: This script must be run as root." >&2
     exit "${ERR_NOT_ROOT}"
   fi
@@ -128,7 +128,7 @@ check_tmp_space() {
   local used_mb free_mb
   read -r used_mb free_mb < <(df -m --output=used,avail "${TMP_DIR}" | tail -n 1)
 
-  if [ "${free_mb}" -lt "${MIN_TMP_FREE_MB}" ]; then
+  if [[ "${free_mb}" -lt "${MIN_TMP_FREE_MB}" ]]; then
     echo "fatal: ${TMP_DIR} needs at least ${MIN_TMP_FREE_MB} MB free to build ${NAME}; it has ${free_mb} MB." >&2
     echo "    Enlarge it (it lives in RAM) and run this script again:" >&2
     echo "        mount -o remount,size=$((used_mb + MIN_TMP_FREE_MB))M ${TMP_DIR}" >&2
