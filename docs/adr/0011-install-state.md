@@ -31,7 +31,7 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
 {
   "state_version": 1,
   "install": {
-    "snapshot": { "disks": { /* InstallSpec.snapshot(), without disks.disk: ADR-0003, ADR-0012 */ } },
+    "snapshot": { "disks": { /* InstallSpec.snapshot(), ADR-0003 */ } },
     "disk": { /* partition table identifier of the installed disk, and a readable path, ADR-0012 */ },
     "user": "alice"
   },
@@ -59,13 +59,16 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
   that completed.
 - **Writes are atomic:** a temporary file in the same directory, `fsync`, `rename` over `state.json`, then
   `fsync` of the directory. The previous state is kept as `state.json.bak`.
-- **What `install` decided is grouped under `install`** and never changes afterwards: the snapshot of the config
-  and the disk identity. They are kept apart because they are checked apart: the snapshot is the config and is
-  compared as data, the disk is read from the machine and compared by identity, with its own error. Its readable path is only for
-  messages and is never compared: it can change while the disk stays the same.
+- **What `install` decided is grouped under `install`** and never changes afterwards: the snapshot of the config,
+  the disk identity and the user. The snapshot and the disk are kept apart because they are checked apart: the
+  snapshot is the config and is compared as data, the disk is read from the machine and compared by identity, with
+  its own error. Its readable path is only for messages and is never compared: it can change while the disk stays
+  the same.
 - **The install snapshot is stored as data**: `InstallSpec.snapshot()`, the normalized `model_dump(mode="json")`
-  without `disks.disk`, which is compared by identity instead (ADR-0012). `apply` compares it with the current
-  config's `snapshot()` as plain data, so the difference names each field. It is never validated back into an
+  without what doesn't shape the installed system, so changing it is not refused: `disks.disk`, which is compared by
+  identity instead (ADR-0012), the passphrase's variable, which only `install` reads, and `lvm_config` outside the
+  LVM layout. `apply` compares it with the current config's `snapshot()` as plain data, so the difference names each
+  field. It is never validated back into an
   `InstallSpec`: that runs the live-system checks, and the free-space check fails on the installed disk.
 - **`managed` holds what keystone applied because the config declares it**, so that `apply` removes it once the
   config no longer does (ADR-0004). The test is "if it disappeared from the config, should `apply` remove it?":
