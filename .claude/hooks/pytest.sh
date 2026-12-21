@@ -10,7 +10,8 @@ set -uo pipefail
 file_path="$(jq -r '.tool_input.file_path // empty')"
 
 [[ "${file_path}" == *.py && -f "${file_path}" ]] || exit 0
-[[ "${file_path}" == "${CLAUDE_PROJECT_DIR}"/keystone/* || "${file_path}" == "${CLAUDE_PROJECT_DIR}"/tests/* ]] || exit 0
+[[ "${file_path}" == "${CLAUDE_PROJECT_DIR}"/keystone/* || "${file_path}" == "${CLAUDE_PROJECT_DIR}"/tests/* ]] \
+  || exit 0
 
 test_output="$(poetry -C "${CLAUDE_PROJECT_DIR}" run pytest --no-cov -q --tb=short -p no:cacheprovider \
   "${CLAUDE_PROJECT_DIR}/tests/unit" 2>&1)"

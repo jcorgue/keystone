@@ -9,7 +9,8 @@ set -uo pipefail
 file_path="$(jq -r '.tool_input.file_path // empty')"
 
 [[ "${file_path}" == *.py && -f "${file_path}" ]] || exit 0
-[[ "${file_path}" == "${CLAUDE_PROJECT_DIR}"/keystone/* || "${file_path}" == "${CLAUDE_PROJECT_DIR}"/tests/* ]] || exit 0
+[[ "${file_path}" == "${CLAUDE_PROJECT_DIR}"/keystone/* || "${file_path}" == "${CLAUDE_PROJECT_DIR}"/tests/* ]] \
+  || exit 0
 
 check_output="$(poetry -C "${CLAUDE_PROJECT_DIR}" run pyright -p "${CLAUDE_PROJECT_DIR}" 2>&1)"
 check_rc=$?
