@@ -83,11 +83,14 @@ Host requirements, the other `sandbox.sh` options and running several VMs at onc
 
 A change is done when:
 
-1. `ruff check`, `ruff format --check`, `pyright`, `pytest` and `ansible-lint` pass.
-2. New validation rules and `plan.py` branches have tests.
+1. `ruff check`, `ruff format --check`, `pyright`, `pytest`, `ansible-lint` and `shellcheck` pass.
+2. New or changed behaviour has tests: a new feature gets its own, a change updates the tests that cover it (not
+   only until they pass), and removed behaviour takes its tests with it.
 3. Ansible changes are idempotent: a second run reports no changes. Verify in the VM (the integration tests, or
    by hand) when the change touches disks, boot or chroot behaviour, and say so if you could not.
-4. `docs/` is updated when behaviour, a convention or a decision changes. The related issue is closed or updated.
+4. Every reference to changed behaviour is updated in the same change: `docs/`, `AGENTS.md`, `.claude/rules/`,
+   the templates, comments, docstrings, error messages and help text. Search the repo for the old name, path or
+   behaviour before calling it done. The related issue is closed or updated.
 
 ## Working together
 
