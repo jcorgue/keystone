@@ -59,8 +59,8 @@ WAIT=0
 
 usage() {
   cat <<EOF
-usage: $0 [start] [--from cd|disk] [--uefi|--bios] [--reset-disk] [--extra-disks N] [--disk-size SIZE] [--display] [--wait]
-                  [--refresh-iso]
+usage: $0 [start] [--from cd|disk] [--uefi|--bios] [--reset-disk] [--extra-disks N] [--disk-size SIZE]
+                  [--display] [--wait] [--refresh-iso]
        $0 ssh [COMMAND...]
        $0 stop
        $0 fetch-iso
@@ -77,10 +77,11 @@ Options of start:
   --uefi                 Set the boot mode to UEFI.
   --bios                 Set the boot mode to BIOS (the default).
   --reset-disk           Stop the VM, then delete the virtual disks and the UEFI variables.
-  --extra-disks N        Make sure N extra disks of ${EXTRA_DISKS_SIZE} exist (vdb, vdc…), from 0 to 9. Every existing one
-                         is attached on each start, with or without this option, until --reset-disk.
+  --extra-disks N        Make sure N extra disks of ${EXTRA_DISKS_SIZE} exist (vdb, vdc…), from 0 to 9. Every existing
+                         one is attached on each start, with or without this option, until --reset-disk.
   --disk-size SIZE       Size of a new main disk, vda (e.g. 60G). Default is ${DEFAULT_VDA_SIZE}.
-  --display              Add a SPICE display on 127.0.0.1:${SPICE_PORT} (e.g. remote-viewer spice://127.0.0.1:${SPICE_PORT}).
+  --display              Add a SPICE display on 127.0.0.1:${SPICE_PORT}
+                         (e.g. remote-viewer spice://127.0.0.1:${SPICE_PORT}).
   --wait                 Return once SSH answers (at most ${WAIT_TIMEOUT}s), and cloud-init is done on the ISO.
   --refresh-iso          Download the latest ISO, even if one is already cached.
 
@@ -253,7 +254,8 @@ EOF
 
   local out
   out="$(xorriso -as mkisofs -output "${SEED_ISO}" -volid CIDATA -joliet -rock \
-    "${SEED_DIR}/user-data" "${SEED_DIR}/meta-data" 2>&1)" || { echo "${out}" >&2; die "can't create the cloud-init seed"; }
+    "${SEED_DIR}/user-data" "${SEED_DIR}/meta-data" 2>&1)" \
+    || { echo "${out}" >&2; die "can't create the cloud-init seed"; }
 }
 
 # ----------------------
@@ -278,7 +280,8 @@ wait_for_ssh() {
 
   # On the ISO, cloud-init mounts the checkout after sshd is up. Exit code 2 means done with recoverable errors
   # (the ISO's root can't be resized, which is expected).
-  ssh_vm -o BatchMode=yes 'command -v cloud-init >/dev/null || exit 0; cloud-init status --wait >/dev/null; [ $? -ne 1 ]' \
+  local cloud_init_done='command -v cloud-init >/dev/null || exit 0; cloud-init status --wait >/dev/null; [ $? -ne 1 ]'
+  ssh_vm -o BatchMode=yes "${cloud_init_done}" \
     || die "cloud-init failed in the virtual machine: run '$0 ssh cloud-init status --long'"
   echo "info: the virtual machine is ready: $0 ssh"
 }
@@ -351,9 +354,9 @@ start() {
   done
 
   if [[ "${BOOT_MODE}" == "uefi" ]]; then
-    local code vars
-    code="$(first_existing "${UEFI_FIRMWARE_CODE_CANDIDATES[@]}")" || die "UEFI firmware not found: install ovmf/edk2-ovmf"
-    vars="$(first_existing "${UEFI_FIRMWARE_VARS_CANDIDATES[@]}")" || die "UEFI firmware not found: install ovmf/edk2-ovmf"
+    local code vars missing="UEFI firmware not found: install ovmf/edk2-ovmf"
+    code="$(first_existing "${UEFI_FIRMWARE_CODE_CANDIDATES[@]}")" || die "${missing}"
+    vars="$(first_existing "${UEFI_FIRMWARE_VARS_CANDIDATES[@]}")" || die "${missing}"
     # The variables persist next to the disk: the installed system's boot entry lives there
     [[ -f "${UEFI_FIRMWARE_VARS}" ]] || cp "${vars}" "${UEFI_FIRMWARE_VARS}"
     # shellcheck disable=SC2054
