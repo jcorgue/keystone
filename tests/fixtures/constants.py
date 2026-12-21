@@ -47,6 +47,8 @@ DISK_USABLE_BYTES = 100 * GIB
 # ----------------------
 
 DISK = "/dev/vda"
+DISK_BY_ID = "/dev/disk/by-id/virtio-keystone-test"
+"""A link to `DISK`, as `init` writes it."""
 NVME_DISK = "/dev/nvme0n1"
 
 PASSWORD_HASH = "$6$dummysalt$Gq0vF0zQ2pV3l5yXq1o8pT0b9m7c6n5x4z3w2v1u0t9s8r7q6p5o4n3m2l1k0j9i8h7g6f5e4d3c2b1a0"

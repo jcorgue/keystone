@@ -61,6 +61,7 @@ from .exceptions import (
 from .probe import (
     detect_gpus,
     disk_exists,
+    disk_kernel_path,
     disk_usable_space,
     env_var,
     is_legacy_nvidia_gpu,
@@ -825,11 +826,13 @@ class DiskConfig(_StrictModel):
             _skip_check(e, info)
             return self
 
+        disk = disk_kernel_path(self.disk)
+
         # Wiping the target disk would take away part of a volume group's physical volumes, destroying the volume group
         # and the data it keeps on the other disks
         for vg, devices in volume_groups.items():
-            other_disks = devices - {self.disk}
-            if self.disk in devices and other_disks:
+            other_disks = devices - {disk}
+            if disk in devices and other_disks:
                 raise PydanticCustomError(
                     "vg_spans_disks",
                     "Volume group '{vg}' spans '{disk}' and {other_disks}: installing would destroy it; move it off "
@@ -840,7 +843,7 @@ class DiskConfig(_StrictModel):
         # Two volume groups with the same name can't be active at once
         if self.layout == PartitionLayoutEnum.LVM:
             vg_name = self.lvm_config.vg_name
-            other_disks = volume_groups.get(vg_name, set()) - {self.disk}
+            other_disks = volume_groups.get(vg_name, set()) - {disk}
 
             if other_disks:
                 raise PydanticCustomError(

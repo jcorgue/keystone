@@ -175,12 +175,25 @@ class Disk:
     model: str | None
 
 
+def disk_kernel_path(device: str) -> str:
+    """
+    Resolve a disk's link to the kernel's name for it, the one `lsblk` and `pvs` report, so the two can be compared.
+
+    Args:
+        device: Path of the disk, e.g. `/dev/disk/by-id/ata-ST1000DM010-2EP102_W9AKN1YJ`.
+
+    Returns:
+        The kernel's path, e.g. `/dev/sda`; the device itself when it isn't a link, or doesn't exist.
+    """
+    return str(Path(device).resolve())
+
+
 def disk_exists(device: str) -> bool:
     """
     Check whether a block device exists on this machine.
 
     Args:
-        device (str): Device path, e.g. "/dev/nvme0n1".
+        device (str): Device path, e.g. "/dev/nvme0n1", or a link to it (`/dev/disk/by-id/…`).
 
     Returns:
         bool: True if lsblk reports the device, False otherwise.
@@ -191,7 +204,7 @@ def disk_exists(device: str) -> bool:
     result = _run("lsblk", "-J", "-o", "NAME,PATH")
     data = json.loads(result.stdout)
     paths = {dev.get("path") for dev in data.get("blockdevices", [])}
-    return device in paths
+    return disk_kernel_path(device) in paths
 
 
 def list_disks() -> list[Disk]:
@@ -229,7 +242,7 @@ def disk_usable_space(device: str, is_encrypted: bool, is_lvm: bool) -> int:
     Used by contract to validate that the user's requested sizes fit.
 
     Args:
-        device (str): Device path, e.g. "/dev/nvme0n1".
+        device (str): Device path, e.g. "/dev/nvme0n1", or a link to it (`/dev/disk/by-id/…`).
         is_encrypted (bool): Whether the disk will be encrypted or not.
         is_lvm (bool): Whether the partition layout is `lvm` or not.
 
@@ -243,11 +256,12 @@ def disk_usable_space(device: str, is_encrypted: bool, is_lvm: bool) -> int:
     luks_reserved = _LUKS2_CONTAINER_RESERVED if is_encrypted and is_lvm else 0
     reserved_total = luks_reserved + _RESERVED_BYTES + lvm_reserved
 
+    resolved_device = disk_kernel_path(device)
     result = _run("lsblk", "-J", "-b", "-o", "PATH,SIZE")
     data = json.loads(result.stdout)
 
     for dev in data.get("blockdevices", []):
-        if dev.get("path") == device and dev.get("size") is not None:
+        if dev.get("path") == resolved_device and dev.get("size") is not None:
             size = int(dev["size"])
             return size - reserved_total
 
@@ -362,12 +376,12 @@ def disk_ptuuid(device: str) -> str | None:
     return result.stdout.strip() or None
 
 
-def _links_to(device: Path, directory: Path) -> list[Path]:
+def _links_to(device: str, directory: Path) -> list[Path]:
     """
     List the links in a `/dev/disk` directory that point to a device, readable names first.
 
     Args:
-        device: The device, resolved.
+        device: The kernel's path of the device, e.g. `/dev/sda`.
         directory: E.g. `/dev/disk/by-id`.
 
     Returns:
@@ -377,7 +391,7 @@ def _links_to(device: Path, directory: Path) -> list[Path]:
     """
     if not directory.is_dir():
         return []
-    links = [link for link in directory.iterdir() if link.resolve() == device]
+    links = [link for link in directory.iterdir() if disk_kernel_path(str(link)) == device]
     return sorted(links, key=lambda link: (link.name.startswith(_MACHINE_ID_LINKS), len(link.name), link.name))
 
 
@@ -394,9 +408,9 @@ def disk_stable_path(device: str) -> str | None:
     Returns:
         The path, e.g. `/dev/disk/by-id/ata-ST1000DM010-2EP102_W9AKN1YJ`; None when udev made no link to the disk.
     """
-    resolved = Path(device).resolve()
+    kernel_path = disk_kernel_path(device)
     for directory in (_DISK_BY_ID, _DISK_BY_PATH):
-        if links := _links_to(resolved, directory):
+        if links := _links_to(kernel_path, directory):
             return str(links[0])
     return None
 
