@@ -29,6 +29,7 @@ from keystone.probe import (
     Disk,
     current_keymap,
     current_timezone,
+    disk_stable_path,
     is_archiso,
     keymap_exists,
     list_disks,
@@ -101,6 +102,10 @@ def _ask_disk(console: Console) -> str:
     """
     Show the disks of this machine and ask which one to install to, even when there is only one: it gets erased.
 
+    Returns:
+        The chosen disk's stable link, by-id or else by-path, so the config keeps naming the same disk (ADR-0012); its
+            kernel name, e.g. `/dev/sda`, when udev made no stable link to it.
+
     Raises:
         NoDiskFound: If this machine has no disk to install to.
     """
@@ -122,7 +127,9 @@ def _ask_disk(console: Console) -> str:
             "Number of the disk to install to (ALL ITS DATA IS ERASED on install)", type=click.IntRange(1, len(disks))
         ),
     )
-    return disks[choice - 1].path
+
+    disk = disks[choice - 1].path
+    return disk_stable_path(disk) or disk
 
 
 def _video_mode() -> DriversModeEnum:

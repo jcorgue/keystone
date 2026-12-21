@@ -31,18 +31,19 @@ ANSWERS = "alice\ns3cret\ns3cret\n\n1\n\n\n"
 @pytest.fixture
 def init_env(live_system, real_git, monkeypatch) -> SimpleNamespace:
     """
-    Mock what `init` reads from this machine: one disk, a timezone, no keymap, off the ISO. The contract probes come
-    from `live_system`; git is real, on files under `tmp_path`. Hashing is replaced by a fast fake.
+    Mock what `init` reads from this machine: one disk without a stable link, a timezone, no keymap, off the ISO. The
+    contract probes come from `live_system`; git is real, on files under `tmp_path`. Hashing is replaced by a fast fake.
     """
     env = SimpleNamespace(
         list_disks=MagicMock(return_value=[VDA]),
+        disk_stable_path=MagicMock(return_value=None),
         current_timezone=MagicMock(return_value="Europe/Madrid"),
         current_keymap=MagicMock(return_value=None),
         is_archiso=MagicMock(return_value=False),
         hash_password=MagicMock(side_effect=lambda password: f"$6$fake${password}"),
         live_system=live_system,
     )
-    for name in ("list_disks", "current_timezone", "current_keymap", "is_archiso", "hash_password"):
+    for name in ("list_disks", "disk_stable_path", "current_timezone", "current_keymap", "is_archiso", "hash_password"):
         monkeypatch.setattr(f"keystone.cli.init.{name}", getattr(env, name))
     monkeypatch.setattr("keystone.cli.init.timezone_exists", live_system.timezone_exists)
     monkeypatch.setattr("keystone.cli.init.keymap_exists", live_system.keymap_exists)
@@ -138,6 +139,29 @@ def test_init_answers(init_env, init, tmp_path):
     assert install.disks.disk == "/dev/nvme0n1"
     assert (system.system.user.name, system.network.hostname) == ("bob", "workstation")
     assert (system.system.time_region, system.system.keymap) == ("America/New_York", "de-latin1")
+
+
+@pytest.mark.parametrize(
+    "stable_path, expected",
+    [
+        ("/dev/disk/by-id/nvme-Samsung_SSD_980_S64DNX0R", "/dev/disk/by-id/nvme-Samsung_SSD_980_S64DNX0R"),
+        (None, "/dev/nvme0n1"),
+    ],
+    ids=["stable-link", "kernel-name"],
+)
+def test_init_writes_stable_disk_path(init_env, init, tmp_path, stable_path, expected):
+    """
+    Test that the chosen disk is written by its stable link, or by its kernel name when udev made none.
+    """
+    init_env.list_disks.return_value = [VDA, NVME]
+    init_env.disk_stable_path.return_value = stable_path
+
+    result = init("alice\npw\npw\n\n2\n\n\n")
+
+    assert result.exit_code == 0, result.output
+    install, _ = _specs(tmp_path / "config")
+    assert install.disks.disk == expected
+    init_env.disk_stable_path.assert_called_once_with("/dev/nvme0n1")
 
 
 def test_init_detected_keymap_is_the_default(init_env, init, tmp_path):
