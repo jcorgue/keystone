@@ -30,8 +30,10 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
 ```jsonc
 {
   "state_version": 1,
-  "install_snapshot": { "disks": { /* InstallSpec.snapshot(), without disks.disk: ADR-0003, ADR-0012 */ } },
-  "disk": { /* partition table identifier of the installed disk, and a readable path, ADR-0012 */ },
+  "install": {
+    "snapshot": { "disks": { /* InstallSpec.snapshot(), without disks.disk: ADR-0003, ADR-0012 */ } },
+    "disk": { /* partition table identifier of the installed disk, and a readable path, ADR-0012 */ }
+  },
   "generations": [
     {
       "number": 1,
@@ -51,6 +53,10 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
   that completed.
 - **Writes are atomic:** a temporary file in the same directory, `fsync`, `rename` over `state.json`, then
   `fsync` of the directory. The previous state is kept as `state.json.bak`.
+- **What `install` decided is grouped under `install`** and never changes afterwards: the snapshot of the config
+  and the disk identity. They are kept apart because they are checked apart: the snapshot is the config and is
+  compared as data, the disk is read from the machine and compared by identity, with its own error. Its readable path is only for
+  messages and is never compared: it can change while the disk stays the same.
 - **The install snapshot is stored as data**: `InstallSpec.snapshot()`, the normalized `model_dump(mode="json")`
   without `disks.disk`, which is compared by identity instead (ADR-0012). `apply` compares it with the current
   config's `snapshot()` as plain data, so the difference names each field. It is never validated back into an
