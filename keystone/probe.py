@@ -45,8 +45,10 @@ _GPT_END_BYTES_RESERVED = 1 * (1024**2)  # 1 MiB - saved at the end of disk for 
 _LVM_PE_RESERVED = 4 * (1024**2)  # 4 MiB - 1 Physical Extend reserved for LVM metadata
 _LUKS2_CONTAINER_RESERVED = 16 * (1024**2)  # 16 MiB - LUKS container size
 _RESERVED_BYTES = _FIRST_PARTITION_START_RESERVED + _GPT_END_BYTES_RESERVED
-_DISK_BY_ID = Path("/dev/disk/by-id")
-_DISK_BY_PATH = Path("/dev/disk/by-path")
+STABLE_DISK_LINK_DIRS = (Path("/dev/disk/by-id"), Path("/dev/disk/by-path"))
+"""Where udev links whole disks under names that don't change between boots, in order of preference: by-id (model and
+serial), then by-path (the port), for disks without a serial. The other `/dev/disk` directories either change on every
+boot (`by-diskseq`) or name filesystems and partitions, which the install wipes (`by-uuid`, `by-partuuid`...)."""
 _MACHINE_ID_LINKS = ("wwn-", "nvme-eui.", "nvme-nvme.", "nvme-uuid.")
 """By-id links named after a world-wide identifier rather than the model and serial: valid, but unreadable."""
 _BLKID_NOTHING_FOUND = 2
@@ -409,7 +411,7 @@ def disk_stable_path(device: str) -> str | None:
         The path, e.g. `/dev/disk/by-id/ata-ST1000DM010-2EP102_W9AKN1YJ`; None when udev made no link to the disk.
     """
     kernel_path = disk_kernel_path(device)
-    for directory in (_DISK_BY_ID, _DISK_BY_PATH):
+    for directory in STABLE_DISK_LINK_DIRS:
         if links := _links_to(kernel_path, directory):
             return str(links[0])
     return None

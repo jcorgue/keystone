@@ -132,6 +132,8 @@ class LiveSystem:
     env: dict[str, str] = field(default_factory=dict)
     disk_kernel_path: MagicMock = field(default_factory=lambda: MagicMock(side_effect=lambda device: device))
     """Every disk is given by its kernel path; a test of a `/dev/disk/by-id` link maps it with `side_effect`."""
+    disk_stable_path: MagicMock = field(default_factory=lambda: MagicMock(return_value=None))
+    """No disk has a stable link unless a test gives one, so the fixtures' disks raise no unstable-name warning."""
     disk_exists: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
     disk_usable_space: MagicMock = field(default_factory=lambda: MagicMock(return_value=DISK_USABLE_BYTES))
     locale_exists: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
@@ -152,6 +154,7 @@ class LiveSystem:
 _PROBES_BY_MODULE = {
     "keystone.contract": (
         "disk_kernel_path",
+        "disk_stable_path",
         "disk_exists",
         "disk_usable_space",
         "locale_exists",

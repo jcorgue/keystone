@@ -476,8 +476,7 @@ def disk_links(monkeypatch, tmp_path) -> Callable[[dict[str, list[str]]], Path]:
                 link, target = name.split(" -> ")
                 (dev / target).touch()
                 (dev / "disk" / directory / link).symlink_to(Path("..", "..", target))
-        monkeypatch.setattr(probe, "_DISK_BY_ID", dev / "disk" / "by-id")
-        monkeypatch.setattr(probe, "_DISK_BY_PATH", dev / "disk" / "by-path")
+        monkeypatch.setattr(probe, "STABLE_DISK_LINK_DIRS", (dev / "disk" / "by-id", dev / "disk" / "by-path"))
         return dev
 
     return _install

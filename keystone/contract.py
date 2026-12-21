@@ -56,12 +56,15 @@ from .exceptions import (
     RepoWithoutManifest,
     UnableToHibernate,
     UnreadableConfigFile,
+    UnstableDiskName,
     UnsupportedSchemaVersion,
 )
 from .probe import (
+    STABLE_DISK_LINK_DIRS,
     detect_gpus,
     disk_exists,
     disk_kernel_path,
+    disk_stable_path,
     disk_usable_space,
     env_var,
     is_legacy_nvidia_gpu,
@@ -866,6 +869,24 @@ class DiskConfig(_StrictModel):
                 UnableToHibernate(),
                 stacklevel=1,
             )
+        return self
+
+    @model_validator(mode="after")
+    def warning_on_unstable_disk_name(self, info: ValidationInfo) -> DiskConfig:
+        """
+        Warn that a disk given by a name that can change between boots, e.g. `/dev/sda`, may name another disk the next
+        time this config is installed, and show the by-id or by-path link of the same disk to use instead (ADR-0012).
+        `apply` needs no warning: it identifies the disk by its partition table identifier.
+
+        Nothing to warn about when the disk is already given by a stable link, or when udev made none for it: there is
+        no better name to offer. Skipped when schema_only=True (see `_is_schema_only` docstring).
+        """
+        if _is_schema_only(info) or Path(self.disk).parent in STABLE_DISK_LINK_DIRS:
+            return self
+
+        if stable_path := disk_stable_path(self.disk):
+            warnings.warn(UnstableDiskName(self.disk, stable_path), stacklevel=1)
+
         return self
 
 
