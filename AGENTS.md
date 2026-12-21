@@ -30,8 +30,8 @@ milestone) before assuming a feature exists or building on legacy code.
   supersedes it.
 - [GitHub Project #7](https://github.com/users/jcorgue/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release
   goal. Reference the issue in commits (`Closes #N`) and move it to Done when it lands.
-- `.claude/rules/`: Python (`python.md`) and Ansible (`ansible.md`) rules. Claude Code loads them automatically
-  for matching files; other agents must read the relevant one before editing.
+- `.claude/rules/`: Python (`python.md`), Ansible (`ansible.md`) and shell (`shell.md`) rules. Claude Code loads
+  them automatically for matching files; other agents must read the relevant one before editing.
 - `.claude/hooks/ruff.sh`: Claude Code runs `ruff check --fix` and `ruff format` after every `.py` edit; unfixable
   lint errors are reported back so they get fixed in the same turn. Other agents run the ruff command below.
 - `.claude/hooks/pyright.sh`: Claude Code type checks the whole project after every `.py` edit under `keystone/`
