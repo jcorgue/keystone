@@ -2,6 +2,7 @@
 Suite of tests for the config models in `contract` and their validators.
 """
 
+import json
 from collections.abc import Callable
 
 import pytest
@@ -9,6 +10,7 @@ from pydantic import ValidationError
 
 from keystone.contract import (
     DesktopEnvEnum,
+    DiskConfig,
     DriversModeEnum,
     LVMConfig,
     MachineConfig,
@@ -1217,6 +1219,111 @@ def test_machine_rejects_unknown_keys():
     assert [(loc, error_type) for loc, error_type, _ in validation_errors(exc_info.value)] == [
         (("hots",), "extra_forbidden")
     ]
+
+
+# ----------------------
+# Tests - InstallSpec.snapshot
+# ----------------------
+
+
+def test_snapshot_leaves_out_only_the_disk(make_install, full_install):
+    """
+    Test that the snapshot of the LVM layout holds every disk setting but `disks.disk`, which is compared by identity
+    instead, and the passphrase variable, which only `install` reads.
+    """
+    snapshot = make_install(full_install, schema_only=True).snapshot()
+
+    assert set(snapshot["disks"]) == set(DiskConfig.model_fields) - {"disk"}
+    assert snapshot["disks"]["encryption"] == {"enabled": True}
+
+
+def test_snapshot_without_lvm_leaves_out_lvm_config(make_install, install_data):
+    """
+    Test that outside the LVM layout the snapshot has no `lvm_config`, which creates nothing there.
+    """
+    install_data["disks"]["layout"] = "standard"
+    snapshot = make_install(install_data, schema_only=True).snapshot()
+
+    assert "lvm_config" not in snapshot["disks"]
+
+
+@pytest.mark.parametrize(
+    "path, value",
+    [
+        (("encryption", "passphrase_env_var"), "MY_LUKS_PASSPHRASE"),
+        (("lvm_config", "vg_name"), "other"),
+        (("disk",), DISK_BY_ID),
+    ],
+    ids=["passphrase-variable", "lvm-config-without-lvm", "disk-path"],
+)
+def test_snapshot_ignores_what_doesnt_shape_the_system(make_install, install_data, path, value):
+    """
+    Test that changing a setting that doesn't shape the installed system leaves the snapshot as it was. The layout is
+    standard, where `lvm_config` creates nothing.
+    """
+    install_data["disks"]["layout"] = "standard"
+    before = make_install(install_data, schema_only=True).snapshot()
+    *parents, key = path
+    section = install_data["disks"]
+    for parent in parents:
+        section = section.setdefault(parent, {})
+    section[key] = value
+
+    assert make_install(install_data, schema_only=True).snapshot() == before
+
+
+def test_snapshot_includes_defaults(make_install, install_data):
+    """
+    Test that the snapshot is normalized: written back as the config, defaults spelled out, it gives the same snapshot,
+    so a field left out and the same field set to its default compare equal.
+    """
+    snapshot = make_install(install_data, schema_only=True).snapshot()
+    explicit = {"disks": {"disk": DISK, **snapshot["disks"]}}
+
+    assert snapshot["disks"]["encryption"] == {"enabled": False}
+    assert make_install(explicit, schema_only=True).snapshot() == snapshot
+
+
+def test_snapshot_is_json_data(make_install, full_install):
+    """
+    Test that the snapshot is plain JSON data, enums as their values, so the state stores and compares it as is.
+    """
+    snapshot = make_install(full_install, schema_only=True).snapshot()
+
+    assert json.loads(json.dumps(snapshot)) == snapshot
+    assert type(snapshot["disks"]["layout"]) is str
+
+
+@pytest.mark.parametrize(
+    "section, key, value",
+    [
+        ("partitions", "root", "50 GiB"),
+        ("lvm_config", "vg_name", "other"),  # The LVM layout, the default, creates the volume group
+        ("encryption", "enabled", True),
+    ],
+)
+def test_snapshot_changes_with_the_install_config(make_install, install_data, section, key, value):
+    """
+    Test that a change to an install setting shows in the snapshot, so `apply` can refuse it.
+    """
+    before = make_install(install_data, schema_only=True).snapshot()
+    install_data["disks"].setdefault(section, {})[key] = value
+    after = make_install(install_data, schema_only=True).snapshot()
+
+    assert after["disks"][section][key] == value
+    assert after != before
+
+
+@pytest.mark.parametrize("before, after", [("standard", "lvm"), ("lvm", "standard")])
+def test_snapshot_changes_with_the_layout(make_install, install_data, before, after):
+    """
+    Test that switching the layout either way changes the snapshot, though `lvm_config` only shows in one of them.
+    """
+    install_data["disks"]["layout"] = before
+    old = make_install(install_data, schema_only=True).snapshot()
+    install_data["disks"]["layout"] = after
+
+    assert make_install(install_data, schema_only=True).snapshot()["disks"]["layout"] != old["disks"]["layout"]
 
 
 # ----------------------
