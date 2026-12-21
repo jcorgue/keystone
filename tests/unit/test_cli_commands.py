@@ -305,7 +305,7 @@ def test_install_success(install, install_env):
         MachineConfig(repo=WORKING_COPY, ref="main", host=VALID_HOST),
         VALID_REPO,
     )
-    install_env.run_install.assert_called_once_with(install_env.plan, quiet=False, skip_tags=None, force_wipe=False)
+    install_env.run_install.assert_called_once_with(install_env.plan, quiet=False, skip_tags=None, wipe_disk=True)
 
 
 @pytest.mark.parametrize(
@@ -525,13 +525,36 @@ def test_install_failed_run(install, install_env, status, rc):
     assert f"rc={rc}" in result.stderr
 
 
-@pytest.mark.parametrize("flag, kwarg", [("--quiet", "quiet"), ("--force-wipe", "force_wipe")])
-def test_install_flags_reach_runner(install, install_env, flag, kwarg):
+def test_install_quiet_reaches_runner(install, install_env):
     """
-    Test that `--quiet` and `--force-wipe` are passed to the runner.
+    Test that `--quiet` is passed to the runner.
     """
-    install(flag)
-    assert install_env.run_install.call_args.kwargs[kwarg] is True
+    install("--quiet")
+    assert install_env.run_install.call_args.kwargs["quiet"] is True
+
+
+@pytest.mark.parametrize(
+    "setup_done, args, wipe_disk",
+    [
+        (False, [], True),  # A first run sets the disk up
+        (True, [], False),  # A re-run in the same session keeps that setup
+        (True, ["--force-wipe"], True),  # ... unless asked to set the disk up again
+        (False, ["--skip-role", "boot"], True),  # Skipping another role changes nothing
+        (True, ["--skip-role", "setup_disks"], False),
+        (True, ["--skip-role", "setup_disks", "--force-wipe"], False),  # Nothing wipes the disk without its role
+        (True, ["--from", "boot"], False),
+    ],
+)
+def test_install_wipe_disk(install, install_env, setup_done, args, wipe_disk):
+    """
+    Test that the runner is told to wipe the disk when the install sets it up from scratch, and only then.
+    """
+    install_env.disk_setup_done.return_value = setup_done
+
+    result = install(*args)
+
+    assert result.exit_code == 0, result.output
+    assert install_env.run_install.call_args.kwargs["wipe_disk"] is wipe_disk
 
 
 def test_install_unknown_role(install, install_env):
