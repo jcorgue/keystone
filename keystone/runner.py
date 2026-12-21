@@ -196,7 +196,7 @@ def run_install(
     *,
     quiet: bool = True,
     skip_tags: list[str] | None = None,
-    force_wipe: bool = False,
+    wipe_disk: bool,
     event_handler: Callable[[dict[str, Any]], bool] | None = None,
 ) -> PlaybookResult:
     """
@@ -206,7 +206,8 @@ def run_install(
         plan: The formatted execution plan.
         quiet: Omit Ansible's output.
         skip_tags: Tags to be omitted.
-        force_wipe: Force disk wipe even if a previous setup is detected.
+        wipe_disk: Whether the `setup_disks` role wipes the disk and sets it up from scratch, or keeps the setup an
+            earlier run in this ISO session left. The CLI decides it; the role doesn't check for itself.
         event_handler: Optional callback invoked for every Ansible event.
 
     Returns:
@@ -218,7 +219,7 @@ def run_install(
     return _run_playbook(
         plan,
         lifecycle=_Lifecycle.INSTALL,
-        lifecycle_extravars={"keystone_force_wipe": force_wipe},
+        lifecycle_extravars={"keystone_wipe_disk": wipe_disk},
         quiet=quiet,
         skip_tags=skip_tags,
         event_handler=event_handler,

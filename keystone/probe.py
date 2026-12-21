@@ -119,7 +119,7 @@ def is_archiso() -> bool:
 
 def disk_setup_done() -> bool:
     """
-    Check whether the disks were already set up in this ISO session, so a re-run won't wipe them.
+    Check whether a run already set the disk up in this ISO session, so a re-run keeps that setup unless forced.
     """
     return DISK_SENTINEL.exists()
 

@@ -1,12 +1,8 @@
 ---
-- name: Check if disk setup already completed in this session
-  ansible.builtin.stat:
-    path: '{{ _disk_sentinel_path }}'
-  register: _disks_sentinel
-
-# Wipe on a fresh run, or on a re-run when the user asks for it with --force-wipe
+# Python decides whether to wipe (`keystone_wipe_disk`): a fresh run or --force-wipe does, a re-run in the same ISO
+# session keeps the setup of the run that created the sentinel
 - name: Wipe the disk
-  when: keystone_force_wipe or not _disks_sentinel.stat.exists
+  when: keystone_wipe_disk
   ansible.builtin.import_tasks: wipe_disk.yml
 
 - name: Setup the disk
@@ -21,15 +17,16 @@
     - ansible.builtin.import_tasks: format_partitions.yml
     - ansible.builtin.import_tasks: mount.yml
 
+# Created whenever the disk was set up from scratch, so a re-run keeps that setup
 - name: Mark disk setup as complete
-  when: not _disks_sentinel.stat.exists
+  when: keystone_wipe_disk
   block:
     - name: Create directory '{{ _disk_sentinel_dir }}'
       ansible.builtin.file:
         path: '{{ _disk_sentinel_dir }}'
         state: directory
         mode: '0700'
-    - name: Create sentinel file '{{ _disk_sentinel_path }}'
+    - name: Write sentinel file '{{ _disk_sentinel_path }}'
       ansible.builtin.copy:
         content: '{{ ansible_date_time.iso8601 }}'
         dest: '{{ _disk_sentinel_path }}'

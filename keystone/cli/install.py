@@ -182,14 +182,15 @@ def install(
         clone_from = Path(repo).resolve()
 
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
-    will_wipe = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
+    # Decided here only: the `setup_disks` role wipes the disk when told to
+    wipe_disk = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
 
     _require_keystone_package()
 
     # Ask user for confirmation before touching anything. Only warn about data loss when the disk will be wiped.
     if not no_confirm:
         disk = install_spec.disks.disk
-        if will_wipe:
+        if wipe_disk:
             prompt = f"WARNING! All the data in '{disk}' will be erased. Are you sure you want to proceed?"
         elif _Role.SETUP_DISKS in skipped:
             prompt = f"Disk setup is skipped, '{disk}' will be used as it is. Continue?"
@@ -201,7 +202,7 @@ def install(
         typer.confirm(prompt, abort=True)
 
     plan = Plan(install_spec, system_spec, machine, clone_from)
-    result = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, force_wipe=force_wipe)
+    result = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, wipe_disk=wipe_disk)
 
     if not result.succeeded:
         raise InstallationFailed(result.status, result.rc)
