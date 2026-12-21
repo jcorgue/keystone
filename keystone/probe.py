@@ -27,6 +27,7 @@ _PACKAGE_OF_COMMAND = {
     "pacman": "pacman",
     "lspci": "pciutils",
     "bsdtar": "libarchive",
+    "blkid": "util-linux",
 }
 """The Arch package that provides each command the probes run, to name it when the command is missing."""
 
@@ -44,6 +45,13 @@ _GPT_END_BYTES_RESERVED = 1 * (1024**2)  # 1 MiB - saved at the end of disk for 
 _LVM_PE_RESERVED = 4 * (1024**2)  # 4 MiB - 1 Physical Extend reserved for LVM metadata
 _LUKS2_CONTAINER_RESERVED = 16 * (1024**2)  # 16 MiB - LUKS container size
 _RESERVED_BYTES = _FIRST_PARTITION_START_RESERVED + _GPT_END_BYTES_RESERVED
+_DISK_BY_ID = Path("/dev/disk/by-id")
+_DISK_BY_PATH = Path("/dev/disk/by-path")
+_MACHINE_ID_LINKS = ("wwn-", "nvme-eui.", "nvme-nvme.", "nvme-uuid.")
+"""By-id links named after a world-wide identifier rather than the model and serial: valid, but unreadable."""
+_BLKID_NOTHING_FOUND = 2
+"""`blkid`'s exit code when the device has none of the requested tags or doesn't exist, but also when it can't read
+the device (e.g. not root): only the error on stderr tells them apart."""
 _ISO_BOOT_MOUNT = "/run/archiso/bootmnt"
 """Where the live ISO mounts the medium it booted from: that disk is never a target."""
 _NON_TARGET_DISK_PREFIXES = ("zram", "fd")
@@ -327,6 +335,70 @@ def list_crypt_devices(disk: str) -> list[str]:
         ProbeFailed: If lsblk is missing or fails, which it doesn't for a disk validation has checked.
     """
     return _devices_of_type(disk, "crypt")
+
+
+def disk_ptuuid(device: str) -> str | None:
+    """
+    Read the partition table identifier of a disk: the GPT disk GUID, or the MBR disk signature of an `msdos` label.
+
+    Reads the disk itself (`blkid -p`), not the udev database, which can lag right after partitioning.
+
+    Args:
+        device: Path of the disk, e.g. `/dev/sda` or one of its `/dev/disk/by-id` links.
+
+    Returns:
+        The identifier, e.g. `5f3c9a1e-7b2d-4e8f-9c61-0a4d2b7e1f33`, or `c6c05edf` for `msdos`; None when the disk has
+            no partition table, or doesn't exist (`blkid` can't tell them apart; validation checks that it exists).
+
+    Raises:
+        ProbeFailed: If blkid is missing, or can't read the disk (e.g. keystone doesn't run as root).
+    """
+    command = ("blkid", "--probe", "--match-tag", "PTUUID", "--output", "value", device)
+    result = _run(*command, check=False)
+    if result.returncode == _BLKID_NOTHING_FOUND and not result.stderr:
+        return None
+    if result.returncode != 0:
+        raise ProbeFailed(list(command), result.returncode, result.stderr)
+    return result.stdout.strip() or None
+
+
+def _links_to(device: Path, directory: Path) -> list[Path]:
+    """
+    List the links in a `/dev/disk` directory that point to a device, readable names first.
+
+    Args:
+        device: The device, resolved.
+        directory: E.g. `/dev/disk/by-id`.
+
+    Returns:
+        The links, the ones named after a world-wide identifier last, then the shortest first: a by-id disk has
+            several (`ata-<model>_<serial>` and `wwn-…`; `nvme-<model>_<serial>`, with `_1` and `nvme-eui.…`).
+            Empty when none points to it, or the directory doesn't exist.
+    """
+    if not directory.is_dir():
+        return []
+    links = [link for link in directory.iterdir() if link.resolve() == device]
+    return sorted(links, key=lambda link: (link.name.startswith(_MACHINE_ID_LINKS), len(link.name), link.name))
+
+
+def disk_stable_path(device: str) -> str | None:
+    """
+    Find a path of a disk that doesn't change between boots, unlike `/dev/sdX`: the one to write in the config.
+
+    Prefers `/dev/disk/by-id`, named after the disk's model and serial, and falls back to `/dev/disk/by-path`, named
+    after the port it is connected to, for disks without a serial (e.g. a virtio disk).
+
+    Args:
+        device: Path of the disk, e.g. `/dev/sda`, or already a link to it.
+
+    Returns:
+        The path, e.g. `/dev/disk/by-id/ata-ST1000DM010-2EP102_W9AKN1YJ`; None when udev made no link to the disk.
+    """
+    resolved = Path(device).resolve()
+    for directory in (_DISK_BY_ID, _DISK_BY_PATH):
+        if links := _links_to(resolved, directory):
+            return str(links[0])
+    return None
 
 
 # ----------------------

@@ -358,6 +358,145 @@ def test_list_crypt_devices_none(fake_commands):
 
 
 # ----------------------
+# Tests - disk_ptuuid
+# ----------------------
+
+BLKID_PTUUID = ["blkid", "--probe", "--match-tag", "PTUUID", "--output", "value", "/dev/sda"]
+
+
+@pytest.mark.parametrize(
+    "stdout, expected",
+    [
+        ("5f3c9a1e-7b2d-4e8f-9c61-0a4d2b7e1f33\n", "5f3c9a1e-7b2d-4e8f-9c61-0a4d2b7e1f33"),
+        ("c6c05edf\n", "c6c05edf"),
+        ("", None),
+    ],
+    ids=["gpt", "msdos", "filesystem-without-table"],
+)
+def test_disk_ptuuid(fake_run, stdout, expected):
+    """
+    Test that the identifier of a GPT or msdos label is read from the disk, and a disk with a filesystem but no
+    partition table has none.
+    """
+    fake_run(cmd=BLKID_PTUUID, stdout=stdout)
+    assert probe.disk_ptuuid("/dev/sda") == expected
+
+
+def test_disk_ptuuid_nothing_found(fake_run):
+    """
+    Test that a disk without any signature, or a missing one, has no identifier: blkid exits 2 without an error.
+    """
+    fake_run(cmd=BLKID_PTUUID, returncode=2)
+    assert probe.disk_ptuuid("/dev/sda") is None
+
+
+@pytest.mark.parametrize("returncode", [2, 4], ids=["unreadable", "usage"])
+def test_disk_ptuuid_fails(fake_run, returncode):
+    """
+    Test that a disk blkid can't read (exit 2, with an error) or another failure raises instead of reporting no
+    identifier.
+    """
+    fake_run(cmd=BLKID_PTUUID, returncode=returncode, stderr="blkid: error: /dev/sda: Permission denied\n")
+
+    with pytest.raises(ProbeFailed) as exc_info:
+        probe.disk_ptuuid("/dev/sda")
+
+    assert exc_info.value.command == BLKID_PTUUID
+    assert exc_info.value.returncode == returncode
+
+
+# ----------------------
+# Tests - disk_stable_path
+# ----------------------
+
+
+@pytest.fixture
+def disk_links(monkeypatch, tmp_path) -> Callable[[dict[str, list[str]]], Path]:
+    """
+    Factory for a fake `/dev/disk`: each directory (`by-id`, `by-path`) gets links to devices under a fake `/dev`.
+
+    Returns the fake `/dev`, where the devices the links point to are created.
+    """
+
+    def _install(links: dict[str, list[str]]) -> Path:
+        dev = tmp_path / "dev"
+        dev.mkdir()
+        for directory, names in links.items():
+            (dev / "disk" / directory).mkdir(parents=True)
+            for name in names:
+                link, target = name.split(" -> ")
+                (dev / target).touch()
+                (dev / "disk" / directory / link).symlink_to(Path("..", "..", target))
+        monkeypatch.setattr(probe, "_DISK_BY_ID", dev / "disk" / "by-id")
+        monkeypatch.setattr(probe, "_DISK_BY_PATH", dev / "disk" / "by-path")
+        return dev
+
+    return _install
+
+
+@pytest.mark.parametrize(
+    "links, expected",
+    [
+        (["wwn-0x5000c500d0444561 -> sda", "ata-ST1000_W9AKN1YJ -> sda"], "ata-ST1000_W9AKN1YJ"),
+        (
+            [
+                "nvme-eui.0025385b71b0e1a2 -> nvme0n1",
+                "nvme-nvme.1987-3230 -> nvme0n1",
+                "nvme-Force_MP510_2008_1 -> nvme0n1",
+                "nvme-Force_MP510_2008 -> nvme0n1",
+            ],
+            "nvme-Force_MP510_2008",
+        ),
+        (["wwn-0x5000c500d0444561 -> sda"], "wwn-0x5000c500d0444561"),
+    ],
+    ids=["ata-over-wwn", "nvme-model-serial", "only-wwn"],
+)
+def test_disk_stable_path_prefers_readable_by_id(disk_links, links, expected):
+    """
+    Test that the by-id link named after the model and serial wins over the world-wide identifiers, which are only
+    used when there is nothing else.
+    """
+    dev = disk_links({"by-id": links})
+    device = links[0].split(" -> ")[1]
+
+    assert probe.disk_stable_path(str(dev / device)) == str(dev / "disk" / "by-id" / expected)
+
+
+def test_disk_stable_path_ignores_other_devices(disk_links):
+    """
+    Test that links to the disk's partitions or to other disks are never picked.
+    """
+    dev = disk_links({"by-id": ["ata-A_1-part1 -> sda1", "ata-B_2 -> sdb", "ata-A_1 -> sda"]})
+    assert probe.disk_stable_path(str(dev / "sda")) == str(dev / "disk" / "by-id" / "ata-A_1")
+
+
+def test_disk_stable_path_from_a_link(disk_links):
+    """
+    Test that a disk given by one of its links resolves to the readable one.
+    """
+    dev = disk_links({"by-id": ["wwn-0x5000 -> sda", "ata-A_1 -> sda"]})
+    assert probe.disk_stable_path(str(dev / "disk" / "by-id" / "wwn-0x5000")) == str(dev / "disk" / "by-id" / "ata-A_1")
+
+
+def test_disk_stable_path_falls_back_to_by_path(disk_links):
+    """
+    Test that a disk without a by-id link, e.g. a virtio disk without a serial, gets its by-path link.
+    """
+    dev = disk_links({"by-id": ["virtio-OTHER -> vdb"], "by-path": ["pci-0000:00:04.0 -> vda"]})
+    assert probe.disk_stable_path(str(dev / "vda")) == str(dev / "disk" / "by-path" / "pci-0000:00:04.0")
+
+
+def test_disk_stable_path_none(disk_links):
+    """
+    Test that a disk udev made no link to, or a machine without `/dev/disk/by-id`, has no stable path.
+    """
+    dev = disk_links({"by-path": ["pci-0000:00:05.0 -> vdb"]})
+    (dev / "vda").touch()
+
+    assert probe.disk_stable_path(str(dev / "vda")) is None
+
+
+# ----------------------
 # Tests - locale, timezone and keymap
 # ----------------------
 
