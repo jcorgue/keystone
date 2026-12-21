@@ -52,6 +52,8 @@ poetry run pytest -m integration --no-cov \
     tests/integration                       # installs in QEMU VMs (~30 min, KVM): before merging role, disk or boot
                                             # changes; docs/development/testing.md
 poetry run ansible-lint keystone/ansible    # installs requirements.yml itself
+poetry run shellcheck *.sh PKGBUILD \
+    .claude/hooks/*.sh                      # lint the shell scripts
 poetry run keystone validate --schema-only \
     --host test tests/fixtures/data/repo    # the CLI, from the dev venv
 BUILDDIR=/tmp/kbuild PKGDEST=/tmp/kpkg \
