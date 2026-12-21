@@ -32,7 +32,8 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
   "state_version": 1,
   "install": {
     "snapshot": { "disks": { /* InstallSpec.snapshot(), without disks.disk: ADR-0003, ADR-0012 */ } },
-    "disk": { /* partition table identifier of the installed disk, and a readable path, ADR-0012 */ }
+    "disk": { /* partition table identifier of the installed disk, and a readable path, ADR-0012 */ },
+    "user": "alice"
   },
   "generations": [
     {
@@ -40,7 +41,12 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
       "commit": "<sha of the config repo>",
       "keystone_version": "0.1.0",
       "applied_at": "2026-12-20T10:00:00Z",
-      "managed": { /* what this run installed from the config, ADR-0004 */ }
+      "managed": {
+        "packages": ["openssh", "gnome", "gdm", "neovim", "paru", "git", "zsh", "mesa"],
+        "services": ["sshd", "gdm"],
+        "authorized_keys": [{ "user": "alice", "key": "ssh-ed25519 AAAA…" }],
+        "files": ["/etc/NetworkManager/system-connections/home.nmconnection"]
+      }
     }
   ]
 }
@@ -61,6 +67,26 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
   without `disks.disk`, which is compared by identity instead (ADR-0012). `apply` compares it with the current
   config's `snapshot()` as plain data, so the difference names each field. It is never validated back into an
   `InstallSpec`: that runs the live-system checks, and the free-space check fails on the installed disk.
+- **`managed` holds what keystone applied because the config declares it**, so that `apply` removes it once the
+  config no longer does (ADR-0004). The test is "if it disappeared from the config, should `apply` remove it?":
+  - In: what the user declares, and what keystone derives from a declaration, since dropping the declaration should
+    drop it too: `packages.extra`, the packages and service of `security.ssh`, of `desktop` and of the video drivers
+    (the ones `auto` picks included), `paru` and its build dependencies, the shell's package, the SSH keys keystone
+    authorized, and the files named after a config value, like the Wi-Fi profile, whose old name only the state
+    knows.
+  - Out: what keystone always applies, whatever the config says (the base packages, GRUB, NetworkManager, the LUKS
+    keyfiles), and the settings files that always exist (`hostname`, `locale.conf`, `sshd_config` lines...): a
+    change rewrites them, it never removes them, and the roles converge them without the state.
+  - Packages are recorded by the names keystone asks pacman for, a group like `gnome` included; their dependencies
+    go with them. **The base packages are subtracted**, so `apply` never removes one, even if the config declared
+    it (`shell: bash`, or a base package listed in `extra`).
+  - **Declaring something hands it to keystone**, even if it was installed by hand before: it is recorded, and
+    removed once the config drops it. Recording only what a run actually installed would follow ADR-0004 more
+    literally, but would make what `apply` removes depend on the machine's history instead of on the config.
+- **One user account, whose name can't change** in the first release. The state records the name `install`
+  created, and `apply` refuses a different `system.user.name`, like a change to the install config: renaming or
+  removing an account can lose its home, and every user setting assumes one user. More accounts:
+  [#127](https://github.com/jcorgue/keystone/issues/127).
 - **A missing state is an error in `apply`.** Either keystone didn't install this machine, or its state is lost;
   in the first release the only way out is to reinstall. keystone manages machines it installed from scratch.
 - **`state_version` versions the whole file**, the install snapshot included. Like the config's `schema_version`,
@@ -82,6 +108,9 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
 - Something a failed run installed is not in `managed` until a later run completes and declares it: if it is
   removed from the config before then, keystone doesn't remove it. Recording a run that didn't finish would be
   worse: its `managed` set could list things never installed, or miss things that were.
+- A package the user had installed by hand, then declared and later dropped from the config, is removed: once
+  declared, it is keystone's.
+- Renaming the user means reinstalling until [#127](https://github.com/jcorgue/keystone/issues/127) lands.
 - Downgrading keystone after a `state_version` bump stops `apply` until keystone is upgraded again; `state.json.bak`
   only holds the state before the last write.
 - Adopting a machine installed by hand (system part only, with no install snapshot) and recovering a lost state
