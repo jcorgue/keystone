@@ -54,6 +54,9 @@ _GIT_DEFAULT_EMAIL = "test@localhost"
 
 _COMMAND_TIMEOUT = 1800
 """Seconds a command in the VM may run: an install downloads and installs every package."""
+_CLI_COLUMNS = 250
+"""Terminal width keystone renders its errors with: over SSH without a terminal rich falls back to 80 columns and
+wraps a message inside its panel, splitting what the tests look for, e.g. a long `/dev/disk/by-path` link."""
 
 _MONITOR_TIMEOUT = 10
 _SHUTDOWN_TIMEOUT = 120
@@ -677,7 +680,9 @@ class KeystoneSandbox(Sandbox):
         reads = "".join(f"IFS= read -r {name} && export {name} && " for name in env)
         values = "".join(f"{value}\n" for value in env.values())
         result = self.run(
-            f"{reads}keystone install --host {scenario.host} --no-confirm {LIVE_REPO}", stdin=values, check=False
+            f"{reads}COLUMNS={_CLI_COLUMNS} keystone install --host {scenario.host} --no-confirm {LIVE_REPO}",
+            stdin=values,
+            check=False,
         )
         with self._install_log.open("a") as log:
             log.write(f"{result.stdout}{result.stderr}\n")
