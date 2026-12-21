@@ -1282,6 +1282,26 @@ class InstallSpec(_StrictModel):
 
     disks: DiskConfig
 
+    def snapshot(self) -> dict[str, Any]:
+        """
+        The install config as `install` records it in the state and `apply` compares it (ADR-0003, ADR-0011).
+
+        Normalized, defaults included, so a field left out and the same field set to its default compare equal; plain
+        JSON data, so it is stored and compared without validating it back. Left out is what doesn't shape the
+        installed system, so that changing it is not refused as an install-time change:
+        - `disks.disk`: the installed disk is identified by its partition table identifier instead, so naming it by
+          another path is not a change (ADR-0012);
+        - `disks.encryption.passphrase_env_var`: only `install` reads the passphrase;
+        - `disks.lvm_config` outside the LVM layout, which creates no volume group.
+
+        Returns:
+            The spec as JSON data, without those fields.
+        """
+        disks_exclude: dict[str, Any] = {"disk": True, "encryption": {"passphrase_env_var": True}}
+        if self.disks.layout != PartitionLayoutEnum.LVM:
+            disks_exclude["lvm_config"] = True
+        return self.model_dump(mode="json", exclude={"disks": disks_exclude})
+
 
 class SystemSpec(_StrictModel):
     """
