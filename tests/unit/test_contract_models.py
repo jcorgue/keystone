@@ -23,6 +23,7 @@ from keystone.exceptions import (
     IgnoredRootSSHKey,
     ProbeFailed,
     UnableToHibernate,
+    UnstableDiskName,
     VolumeGroupsUnreadable,
 )
 from tests.fixtures import (
@@ -65,6 +66,7 @@ def broken_system(live_system):
 
 
 _PROBES = (
+    "disk_stable_path",
     "disk_exists",
     "disk_usable_space",
     "locale_exists",
@@ -1244,6 +1246,41 @@ def test_hibernation_warning(make_install, install_data, layout, encrypted, swap
             make_install(install_data, schema_only=True)
     else:
         make_install(install_data, schema_only=True)
+
+
+@pytest.mark.parametrize("disk", ["/dev/vda", "/dev/disk/by-diskseq/12"])
+def test_unstable_disk_name_warning(live_system, make_install, install_data, disk):
+    """
+    Test that a disk not given by a by-id or by-path link warns, offering the stable link of the same disk.
+    """
+    install_data["disks"]["disk"] = disk
+    live_system.disk_stable_path.return_value = DISK_BY_ID
+
+    with pytest.warns(UnstableDiskName) as record:
+        make_install(install_data)
+
+    assert [(w.disk, w.stable_path) for w in warnings_of(record, UnstableDiskName)] == [(disk, DISK_BY_ID)]
+    live_system.disk_stable_path.assert_called_once_with(disk)
+
+
+def test_unstable_disk_name_without_stable_link(live_system, make_install, install_data):
+    """
+    Test that a disk udev made no stable link for doesn't warn: there is no better name to offer. An unexpected
+    warning fails the test.
+    """
+    live_system.disk_stable_path.return_value = None
+    make_install(install_data)
+
+
+@pytest.mark.parametrize("disk", [DISK_BY_ID, "/dev/disk/by-path/pci-0000:00:04.0"])
+def test_stable_disk_name_not_checked(live_system, make_install, install_data, disk):
+    """
+    Test that a disk given by a by-id or by-path link neither warns nor looks for another link.
+    """
+    install_data["disks"]["disk"] = disk
+    make_install(install_data)
+
+    live_system.disk_stable_path.assert_not_called()
 
 
 def _wifi_enabled(data: dict) -> None:

@@ -566,6 +566,24 @@ class IgnoredRootSSHKey(KeystoneWarning):
         )
 
 
+class UnstableDiskName(KeystoneWarning):
+    """
+    `disks.disk` given as anything but a `/dev/disk/by-id` or `/dev/disk/by-path` link, e.g. a kernel name like
+    `/dev/sda`, which can name another disk the next time the config is installed. Carries the stable link of the same
+    disk to use instead: without one there is nothing to warn about (ADR-0012).
+    """
+
+    def __init__(self, disk: str, stable_path: str) -> None:
+        self.disk = disk
+        self.stable_path = stable_path
+        msg = (
+            f"disks.disk '{disk}' can name another disk after a reboot or once another disk is plugged in, and a later "
+            "install from this config would wipe that one."
+            f" Use '{stable_path}' instead: the same disk, under a name that doesn't change."
+        )
+        super().__init__(msg)
+
+
 class CheckSkipped(KeystoneWarning):
     """
     A check this machine couldn't run (a `ProbeFailed`), skipped by `validate` instead of failing.
