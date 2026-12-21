@@ -176,7 +176,9 @@ rewritten: to change a decision, write a new ADR that supersedes it.
 This project follows [PEP 8](https://peps.python.org/pep-0008/) as the base coding standard,
 enforced automatically by [Ruff](https://docs.astral.sh/ruff/) (configured in `pyproject.toml`, line length 120).
 Ruff runs as a pre-commit hook, so most style issues are caught before committing. Ansible content must pass
-[ansible-lint](https://docs.ansible.com/projects/lint/).
+[ansible-lint](https://docs.ansible.com/projects/lint/). Shell scripts are bash and must pass
+[ShellCheck](https://www.shellcheck.net/), with two-space indentation and lines of at most 120 columns
+(`.claude/rules/shell.md` has the rest).
 
 Type hints are required for all function signatures.
 
