@@ -1,6 +1,6 @@
 # ADR-0003: Install-time config is immutable after install
 
-Date: 2026-12-05
+Date: 2026-12-05 (clarified 2026-12-20: the state file, ADR-0011, and the disk identity, ADR-0012)
 
 ## Status
 
@@ -15,14 +15,14 @@ edit `install.yml` in the repo at any time, and `apply` must not silently ignore
 ## Decision
 
 `install.yml` cannot change after installation. At install time keystone stores a **normalized snapshot** of the
-validated `InstallSpec` in the state file. `apply` re-validates `install.yml`, compares it to the snapshot, and
-refuses to run if it differs, showing a field-level diff.
+validated `InstallSpec` in the state file (ADR-0011). `apply` re-validates `install.yml`, compares it to the
+snapshot, and refuses to run if it differs, showing a field-level diff.
 
 - The comparison uses the canonical `model_dump(mode="json")`, never raw file bytes: comments, key order or
   `512 MiB` vs `512 mib` must not count as changes.
 - A full snapshot is stored, not just a hash, so the error can say *what* changed.
-- Disks are recorded by stable identity (`/dev/disk/by-id/...`), since `/dev/sdX` / `/dev/nvmeXnY` ordering is
-  not stable across boots.
+- Disks are recorded and compared by stable identity (the partition table identifier, ADR-0012),
+  not by the path the config gives, since `/dev/sdX` / `/dev/nvmeXnY` ordering is not stable across boots.
 
 ## Consequences
 

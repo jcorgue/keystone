@@ -1,6 +1,6 @@
 # ADR-0004: Removal semantics: managed resources only
 
-Date: 2026-12-05
+Date: 2026-12-05 (clarified 2026-12-20: the state file, ADR-0011)
 
 ## Status
 
@@ -14,7 +14,7 @@ has packages, services and files keystone never declared, and users still run `p
 ## Decision
 
 When something disappears from `system.yml`, keystone removes it **only if keystone installed it** in a previous
-generation. The state file records managed packages, services and files per generation; removal is
+generation. The state file (ADR-0011) records managed packages, services and files per generation; removal is
 `previous_managed - current_declared`.
 
 ## Consequences

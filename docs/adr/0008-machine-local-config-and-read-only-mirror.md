@@ -1,6 +1,6 @@
 # ADR-0008: Machine-local config in `/etc/keystone`; the local clone is a read-only mirror
 
-Date: 2026-12-06
+Date: 2026-12-06 (clarified 2026-12-20: the state file, ADR-0011)
 
 ## Status
 
@@ -33,7 +33,7 @@ host: laptop
 |------|-------|-------------|------------|
 | `/etc/keystone/machine.yml` | Which repo, ref and host this machine follows | root, world-readable | `install`; the user may edit it |
 | `/var/lib/keystone/repo/` | Local clone of the config repo (the mirror) | root, world-readable | keystone only |
-| `/var/lib/keystone/state.json` | What keystone applied (ADR-0003, ADR-0004) | root | keystone only |
+| `/var/lib/keystone/state.json` | What keystone applied (ADR-0011) | root, `0600` | keystone only |
 
 **Configuration is always applied from the mirror.** The mirror is a read-only clone of `repo`, which may be an
 `https://` URL or a local path (the working copy from ADR-0009): both go through the same code path. `sync` (run
