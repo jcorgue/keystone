@@ -47,9 +47,13 @@ by-id path of the same disk is not a change.
 **keystone records no other UUID.** The roles keep reading the UUIDs of the LUKS containers and the swap from the
 devices, at install and in `apply`, so the kernel command line and crypttab always match the devices there are.
 
-**A `disks.disk` given as `/dev/sdX`, `/dev/nvmeXnY` or `/dev/vdX` gets a warning**, since the name can change
-between boots. It shows the stable path to use instead: by-id, or by-path when there is no by-id. `keystone init`
-writes the by-id path directly.
+**A `disks.disk` that isn't a `/dev/disk/by-id` or `/dev/disk/by-path` link gets a warning**, since anything else
+can name another disk after a reboot: a kernel name like `/dev/sda`, `/dev/nvme0n1` or `/dev/mmcblk0`, or a link that
+changes on every boot (`by-diskseq`) or that the install wipes (`by-uuid`). `apply` is safe either way, since it
+compares the partition table identifier; the risk is a later install from the same config, e.g. a reinstall, wiping
+whatever disk the name points to then. The warning shows the stable path to use instead: by-id, or by-path when there
+is no by-id. A disk with neither gets no warning, since there is no better name to offer. `keystone init` writes the
+by-id path directly.
 
 ## Consequences
 
