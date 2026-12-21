@@ -281,22 +281,26 @@ class Plan:
     """
 
     def __init__(
-        self, install: InstallSpec, system: SystemSpec, machine: MachineConfig, clone_from: Path | None = None
+        self,
+        install_spec: InstallSpec,
+        system_spec: SystemSpec,
+        machine: MachineConfig,
+        clone_from: Path | None = None,
     ) -> None:
         """
         Initialize calculations and build variables for Ansible runner.
         """
-        self._install = install
-        self._system = system
+        self._install_spec = install_spec
+        self._system_spec = system_spec
         self._machine = machine
         self._clone_from = clone_from
 
         # Base disk-related flags and variables
-        self._disk = self._install.disks.disk
-        self._is_lvm = self._install.disks.layout == "lvm"
-        self._is_encrypt = self._install.disks.encryption.enabled
+        self._disk = self._install_spec.disks.disk
+        self._is_lvm = self._install_spec.disks.layout == "lvm"
+        self._is_encrypt = self._install_spec.disks.encryption.enabled
         self._is_boot_efi = is_boot_efi()
-        self._lvm_config = self._install.disks.lvm_config
+        self._lvm_config = self._install_spec.disks.lvm_config
         self._disk_total_usable_bytes = disk_usable_space(self._disk, self._is_encrypt, self._is_lvm)
 
         # Key-value maps containing partition name as key and size as value
@@ -343,8 +347,8 @@ class Plan:
         Both specs, merged: their top-level sections keep the shape of a single config file. Secrets are left out.
         """
         return {
-            **self._install.model_dump(exclude_none=True),
-            **self._system.model_dump(exclude_none=True, exclude=_SECRET_SYSTEM_FIELDS),
+            **self._install_spec.model_dump(exclude_none=True),
+            **self._system_spec.model_dump(exclude_none=True, exclude=_SECRET_SYSTEM_FIELDS),
         }
 
     def _common_vars(self) -> dict[str, Any]:
@@ -357,7 +361,7 @@ class Plan:
         """
         Variables of the play that prepares the live ISO: the wireless interface to connect with, if Wi-Fi is enabled.
         """
-        if not self._system.network.wifi.enabled:
+        if not self._system_spec.network.wifi.enabled:
             return {}
         return {"wifi_iface": wifi_interface()}
 
@@ -414,8 +418,8 @@ class Plan:
         """
         Variables of the `network` role: the hosts file.
         """
-        hostname = self._system.network.hostname
-        domain = self._system.network.domain or "localdomain"
+        hostname = self._system_spec.network.hostname
+        domain = self._system_spec.network.domain or "localdomain"
         return {"hosts_entry": f"127.0.1.1 {hostname} {hostname}.{domain}"}
 
     def _packages_vars(self) -> dict[str, Any]:
@@ -428,7 +432,7 @@ class Plan:
         """
         Variables of the `desktop` role: the packages and display manager of the desktop environment, if any.
         """
-        selected_de = self._system.desktop.environment
+        selected_de = self._system_spec.desktop.environment
         if selected_de == DesktopEnvEnum.NONE:
             return {}
         return {"de_packages": _DESKTOP_ENV_PACKAGES[selected_de], "dm_service": _DESKTOP_ENV_SERVICE[selected_de]}
@@ -437,7 +441,7 @@ class Plan:
         """
         Variables of the `security` role: root's SSH key, only when SSH is enabled and lets root in.
         """
-        ssh = self._system.security.ssh
+        ssh = self._system_spec.security.ssh
         if not ssh.enabled or ssh.permit_root_login == SSHPermitRootLoginEnum.NO:
             return {}
         return {"root_authorized_key": ssh.ssh_root_key}
@@ -491,7 +495,7 @@ class Plan:
         allocated_bytes = 0
         dynamic_partition = None
 
-        partitions_raw = self._install.disks.partitions.model_dump(exclude_none=True)
+        partitions_raw = self._install_spec.disks.partitions.model_dump(exclude_none=True)
 
         """
         NOTE: model_dump() preserves the field declaration order from `contract.PartitionsConfig`.
@@ -536,7 +540,7 @@ class Plan:
 
         return {
             name: pv_size if name == _LVM_PARTITION_NAME else self._partition_size_map[name]
-            for name in _calculate_partition_names(self._install)
+            for name in _calculate_partition_names(self._install_spec)
         }
 
     def _get_active_device(self, part_name: str, part_number: int) -> str:
@@ -783,11 +787,11 @@ class Plan:
         Dynamical detection only will be performed if `packages.video_drivers.mode` is auto, will return
         the user input otherwise.
         """
-        match self._system.packages.video_drivers.mode:
+        match self._system_spec.packages.video_drivers.mode:
             case DriversModeEnum.NONE:
                 return []
             case DriversModeEnum.MANUAL:
-                return self._system.packages.video_drivers.packages or []
+                return self._system_spec.packages.video_drivers.packages or []
             # The match is exhaustive, which pyright checks (strict): no mode falls through past the last case
             case DriversModeEnum.AUTO:  # pragma: no branch
                 packages: list[str] = []
@@ -804,12 +808,12 @@ class Plan:
         """
         Build the secrets Ansible reads as `keystone_secrets`. Never logged, printed or passed as extravars.
         """
-        user = self._system.system.user
+        user = self._system_spec.system.user
         secrets = {"user_password": user.password}
         if user.root_password is not None:
             secrets["root_password"] = user.root_password
 
-        wifi = self._system.network.wifi
+        wifi = self._system_spec.network.wifi
         if wifi.enabled:
             # `WifiConfig` rejects an enabled config without SSID; reaching this is a keystone bug.
             if wifi.ssid is None:
@@ -817,7 +821,7 @@ class Plan:
             secrets["wifi_psk"] = _derive_wifi_psk(wifi.ssid, _required_env_var(wifi.passphrase_env_var, "WiFi"))
 
         if self._is_encrypt:
-            passphrase_env_var = self._install.disks.encryption.passphrase_env_var
+            passphrase_env_var = self._install_spec.disks.encryption.passphrase_env_var
             secrets["luks_passphrase"] = _required_env_var(passphrase_env_var, "Encryption")
 
         return secrets
@@ -830,8 +834,8 @@ class Plan:
         `ansible-playbook` cli.
         """
         names: list[str] = []
-        if self._system.network.wifi.enabled:
-            names.append(self._system.network.wifi.passphrase_env_var)
+        if self._system_spec.network.wifi.enabled:
+            names.append(self._system_spec.network.wifi.passphrase_env_var)
         if self._is_encrypt:
-            names.append(self._install.disks.encryption.passphrase_env_var)
+            names.append(self._install_spec.disks.encryption.passphrase_env_var)
         return names
