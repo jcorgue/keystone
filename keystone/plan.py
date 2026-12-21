@@ -187,6 +187,16 @@ def _encrypted_device_name(partition_name: str) -> str:
     return "/dev/mapper/" + _encrypted_container_name(partition_name)
 
 
+def _calculate_partition_names(install_spec: InstallSpec) -> list[str]:
+    """
+    Names of the disk partitions the spec asks for, in disk order: in LVM, the PV replaces the partitions it holds.
+    """
+    names = list(install_spec.disks.partitions.model_dump(exclude_none=True))
+    if install_spec.disks.layout != "lvm":
+        return names
+    return [name for name in names if name not in _LVM_PARTITIONS] + [_LVM_PARTITION_NAME]
+
+
 # ----------------------
 # Types
 # ----------------------
@@ -508,22 +518,26 @@ class Plan:
 
     def _calculate_lvm_partition_size(self) -> _PartitionSizeMap:
         """
-        Combines all `_LVM_PARTITIONS` into one single partition that will be used to create LVM Physical Volume.
-        Returns a key-value map where key is the partition name and value is the size.
+        Map each disk partition of the LVM layout to its size in MiB: the partitions of `_LVM_PARTITIONS` become one,
+        the LVM physical volume, sized to hold them plus one physical extent and, if encrypted, the LUKS header. Outside
+        LVM there is no physical volume, so it returns the standard sizes unchanged.
+
+        Returns:
+            The size of each partition, keyed by name, in disk order.
         """
-        partition_size_map_lvm = self._partition_size_map.copy()
-        partition_size_map_lvm[_LVM_PARTITION_NAME] = _PESIZE_MIB
+        pv_size = _PESIZE_MIB
 
         # Ensure that the PV has enough space for LUKS container + VG
         if self._is_encrypt:
-            partition_size_map_lvm[_LVM_PARTITION_NAME] += _LUKS_CONTAINER_SIZE_MIB
+            pv_size += _LUKS_CONTAINER_SIZE_MIB
 
-        for partition in _LVM_PARTITIONS:
-            if partition in self._partition_size_map:
-                del partition_size_map_lvm[partition]
-                partition_size_map_lvm[_LVM_PARTITION_NAME] += self._partition_size_map.get(partition, 0)
+        # Add the sizes of all LVM partitions into one single pv
+        pv_size += sum(size for name, size in self._partition_size_map.items() if name in _LVM_PARTITIONS)
 
-        return partition_size_map_lvm
+        return {
+            name: pv_size if name == _LVM_PARTITION_NAME else self._partition_size_map[name]
+            for name in _calculate_partition_names(self._install)
+        }
 
     def _get_active_device(self, part_name: str, part_number: int) -> str:
         """
