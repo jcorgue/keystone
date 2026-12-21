@@ -64,6 +64,9 @@ jobs:
       - name: Lint Ansible content (ansible-lint)
         run: poetry run ansible-lint keystone/ansible
 
+      - name: Lint shell scripts (shellcheck)
+        run: git ls-files -z '*.sh' PKGBUILD | xargs -0 poetry run shellcheck
+
       # No env vars are set here: schema-only validation must not need secrets or the live system (#19)
       - name: Validate a config repo without secrets
         run: poetry run keystone validate --schema-only --host test tests/fixtures/data/repo
