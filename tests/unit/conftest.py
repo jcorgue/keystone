@@ -15,6 +15,8 @@ import pytest
 
 from keystone.contract import InstallSpec, SystemSpec
 from tests.fixtures import (
+    DISK,
+    DISK_BY_ID,
     DISK_USABLE_BYTES,
     LUKS_ENV_VAR,
     LUKS_PASSPHRASE,
@@ -128,6 +130,8 @@ class LiveSystem:
     """
 
     env: dict[str, str] = field(default_factory=dict)
+    disk_kernel_path: MagicMock = field(default_factory=lambda: MagicMock(side_effect=lambda device: device))
+    """Every disk is given by its kernel path; a test of a `/dev/disk/by-id` link maps it with `side_effect`."""
     disk_exists: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
     disk_usable_space: MagicMock = field(default_factory=lambda: MagicMock(return_value=DISK_USABLE_BYTES))
     locale_exists: MagicMock = field(default_factory=lambda: MagicMock(return_value=True))
@@ -147,6 +151,7 @@ class LiveSystem:
 
 _PROBES_BY_MODULE = {
     "keystone.contract": (
+        "disk_kernel_path",
         "disk_exists",
         "disk_usable_space",
         "locale_exists",
@@ -159,6 +164,7 @@ _PROBES_BY_MODULE = {
         "env_var",
     ),
     "keystone.plan": (
+        "disk_kernel_path",
         "disk_usable_space",
         "wifi_interface",
         "detect_gpus",
@@ -185,6 +191,16 @@ def live_system(monkeypatch) -> LiveSystem:
             monkeypatch.setattr(f"{module}.{name}", getattr(system, name))
 
     return system
+
+
+@pytest.fixture
+def disk_by_id(live_system, install_data) -> dict:
+    """
+    Install data whose `disks.disk` is a `/dev/disk/by-id` link to `DISK`, which the live system resolves.
+    """
+    install_data["disks"]["disk"] = DISK_BY_ID
+    live_system.disk_kernel_path.side_effect = lambda device: DISK if device == DISK_BY_ID else device
+    return install_data
 
 
 @pytest.fixture

@@ -194,6 +194,39 @@ def test_env_var_unset_or_empty_is_none(monkeypatch, value):
 
 
 # ----------------------
+# Tests - disk_kernel_path
+# ----------------------
+
+
+def test_disk_kernel_path_follows_links(tmp_path):
+    """
+    Test that a link, even through another link, resolves to the kernel's path of the disk, whether it exists or not.
+    """
+    (tmp_path / "wwn-0x5000").symlink_to("/dev/sda")
+    (tmp_path / "ata-ST1000_W9AKN1YJ").symlink_to(tmp_path / "wwn-0x5000")
+
+    assert probe.disk_kernel_path(str(tmp_path / "ata-ST1000_W9AKN1YJ")) == "/dev/sda"
+
+
+@pytest.mark.parametrize("device", ["/dev/vda", "/dev/does-not-exist"])
+def test_disk_kernel_path_keeps_kernel_paths(device):
+    """
+    Test that a path that isn't a link, or doesn't exist, is kept as it is.
+    """
+    assert probe.disk_kernel_path(device) == device
+
+
+@pytest.fixture
+def vda_link(tmp_path) -> str:
+    """
+    A by-id style link to `/dev/vda`, the disk of the canned lsblk outputs.
+    """
+    link = tmp_path / "virtio-keystone-test"
+    link.symlink_to("/dev/vda")
+    return str(link)
+
+
+# ----------------------
 # Tests - disk_exists
 # ----------------------
 
@@ -214,6 +247,14 @@ def test_disk_exists(fake_run, lsblk_output, device, expected):
     """
     fake_run(["lsblk", "-J", "-o", "NAME,PATH"], stdout=lsblk_output)
     assert probe.disk_exists(device) is expected
+
+
+def test_disk_exists_through_link(fake_run, lsblk_output, vda_link):
+    """
+    Test that a disk given by a link is found under the kernel's path lsblk reports.
+    """
+    fake_run(stdout=lsblk_output)
+    assert probe.disk_exists(vda_link) is True
 
 
 def test_disk_exists_ignores_partitions(fake_run, lsblk_output):
@@ -244,6 +285,14 @@ def test_disk_usable_space_reserves(fake_run, lsblk_sizes_output, is_encrypted, 
     """
     fake_run(["lsblk", "-J", "-b", "-o", "PATH,SIZE"], stdout=lsblk_sizes_output)
     assert probe.disk_usable_space("/dev/vda", is_encrypted, is_lvm) == 100 * GIB - reserved_mib * MIB
+
+
+def test_disk_usable_space_through_link(fake_run, lsblk_sizes_output, vda_link):
+    """
+    Test that a disk given by a link gets the size lsblk reports under its kernel's path.
+    """
+    fake_run(stdout=lsblk_sizes_output)
+    assert probe.disk_usable_space(vda_link, False, False) == 100 * GIB - 2 * MIB
 
 
 @pytest.mark.parametrize("device", ["/dev/sdz", "/dev/sr0", "/dev/vda1"])

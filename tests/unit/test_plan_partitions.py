@@ -280,6 +280,21 @@ def test_nvme_device_names(make_plan, all_partitions):
     assert [p["device"] for p in partitions] == [f"{NVME_DISK}p{n}" for n in range(1, 6)]
 
 
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_device_names_of_disk_given_by_link(make_plan, secrets_env, all_partitions, encrypted):
+    """
+    Test that the partitions of a disk given by a link are named after the kernel's path of the disk: a by-id link
+    names its partitions `<link>-partN`, and one ending in a digit would get a wrong "p" suffix.
+    """
+    link = "/dev/disk/by-id/nvme-Force_MP510_2008"
+    secrets_env.disk_kernel_path.side_effect = lambda device: NVME_DISK if device == link else device
+
+    partitions = make_plan(all_partitions, disk=link, encrypted=encrypted).ansible_vars["partition_plan"]
+
+    assert [p["device"] for p in partitions] == [f"{NVME_DISK}p{n}" for n in range(1, 6)]
+    assert partitions[0]["active_device"] == f"{NVME_DISK}p1"
+
+
 def test_optional_partitions_omitted(make_plan):
     """
     Test that unset optional partitions don't appear in the plan.

@@ -12,6 +12,7 @@ from keystone.contract import MachineConfig
 from keystone.plan import Plan
 from tests.fixtures import (
     DISK,
+    DISK_BY_ID,
     LUKS_ENV_VAR,
     LUKS_PASSPHRASE,
     MACHINE_CONFIG,
@@ -206,6 +207,18 @@ def test_vgs_to_wipe(secrets_env, plan_for, install_data, system_data):
     """
     secrets_env.list_volume_groups.return_value = {"vg0": {DISK}, "data": {DISK}, "other": {"/dev/sdb"}}
     assert plan_for(install_data, system_data).ansible_vars["vgs_to_wipe"] == ["data", "vg0"]
+
+
+def test_vgs_to_wipe_disk_given_by_link(secrets_env, plan_for, disk_by_id, system_data):
+    """
+    Test that the volume groups on the target disk are found when the disk is given by a link: `pvs` reports the
+    kernel's path, while Ansible gets the disk as the config gives it.
+    """
+    secrets_env.list_volume_groups.return_value = {"vg0": {DISK}, "other": {"/dev/sdb"}}
+    ansible_vars = plan_for(disk_by_id, system_data).ansible_vars
+
+    assert ansible_vars["vgs_to_wipe"] == ["vg0"]
+    assert ansible_vars["disks"]["disk"] == DISK_BY_ID
 
 
 def test_crypts_to_close(secrets_env, plan_for, install_data, system_data):

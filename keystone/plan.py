@@ -25,6 +25,7 @@ from .probe import (
     DISK_SENTINEL,
     KEYSTONE_PACKAGE,
     detect_gpus,
+    disk_kernel_path,
     disk_usable_space,
     env_var,
     is_boot_efi,
@@ -297,6 +298,7 @@ class Plan:
 
         # Base disk-related flags and variables
         self._disk = self._install_spec.disks.disk
+        self._disk_kernel_path = disk_kernel_path(self._disk)
         self._is_lvm = self._install_spec.disks.layout == "lvm"
         self._is_encrypt = self._install_spec.disks.encryption.enabled
         self._is_boot_efi = is_boot_efi()
@@ -379,7 +381,9 @@ class Plan:
             "swap_device": self._get_swap_device(),
             # Volume groups on the target disk, which the wipe removes whatever their name. Validation rejects any
             # that also spans another disk, so removing them touches no other disk
-            "vgs_to_wipe": sorted(vg for vg, devices in list_volume_groups().items() if self._disk in devices),
+            "vgs_to_wipe": sorted(
+                vg for vg, devices in list_volume_groups().items() if self._disk_kernel_path in devices
+            ),
             # LUKS containers open on the target disk, at any depth. The wipe closes them after removing the volume
             # groups, which may live on one of them
             "crypts_to_close": list_crypt_devices(self._disk),
@@ -549,7 +553,7 @@ class Plan:
         Resolves to the LUKS mapper device when encryption is enabled, for every partition except /boot (swap
         included); otherwise returns the raw partition device path.
         """
-        raw_device = _partition_device_name(self._disk, part_number)
+        raw_device = _partition_device_name(self._disk_kernel_path, part_number)
 
         if self._is_encrypt and part_name != "boot":
             return _encrypted_device_name(part_name)
@@ -569,7 +573,7 @@ class Plan:
         for part_name, part_size in selected_partitions.items():
             partition: _PartitionEntry = {
                 "number": current_part_number,
-                "device": _partition_device_name(self._disk, current_part_number),
+                "device": _partition_device_name(self._disk_kernel_path, current_part_number),
                 "active_device": self._get_active_device(part_name, current_part_number),
                 "mount_path": _mount_path(part_name),
                 "part_start": current_start_mib,

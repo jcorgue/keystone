@@ -27,6 +27,7 @@ from keystone.exceptions import (
 )
 from tests.fixtures import (
     DISK,
+    DISK_BY_ID,
     GIB,
     LUKS_ENV_VAR,
     LUKS_PASSPHRASE,
@@ -703,6 +704,32 @@ def test_vg_only_on_target_disk(live_system, make_install, install_data, layout)
     live_system.list_volume_groups.return_value = {"vg0": {DISK}, "data": {DISK}}
 
     make_install(install_data)
+
+
+@pytest.mark.parametrize("layout", ["standard", "lvm"])
+def test_vg_shared_with_another_disk_given_by_link(live_system, make_install, disk_by_id, layout):
+    """
+    Test that a volume group spanning the target disk and another one fails when the disk is given by a link too:
+    `pvs` reports the kernel's path, and the error names the disk as the config does.
+    """
+    disk_by_id["disks"]["layout"] = layout
+    live_system.list_volume_groups.return_value = {"data": {DISK, "/dev/sdb"}}
+
+    with pytest.raises(ValidationError) as exc_info:
+        make_install(disk_by_id)
+
+    assert validation_errors(exc_info.value) == [
+        (("disks",), "vg_spans_disks", {"vg": "data", "disk": DISK_BY_ID, "other_disks": "/dev/sdb"})
+    ]
+
+
+def test_vg_only_on_target_disk_given_by_link(live_system, make_install, disk_by_id):
+    """
+    Test that a volume group with the configured name only on the target disk, given by a link, isn't taken for one on
+    another disk.
+    """
+    live_system.list_volume_groups.return_value = {"vg0": {DISK}}
+    make_install(disk_by_id)
 
 
 def test_vg_name_unreadable_volume_groups(live_system, make_install, install_data):
