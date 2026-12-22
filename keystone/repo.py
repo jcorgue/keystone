@@ -183,15 +183,32 @@ def head_ref(repo: Path) -> str:
     Raises:
         GitFailed: If git can't read HEAD, e.g. `repo` is not a git repository, or git is not installed.
     """
-    action = f"read the HEAD of '{repo}'"
-    branch = _git("-C", str(repo), "symbolic-ref", "--quiet", "--short", "HEAD", action=action)
+    branch = _git("-C", str(repo), "symbolic-ref", "--quiet", "--short", "HEAD", action=_read_head(repo))
     if branch.returncode == 0:
         return branch.stdout.strip()
+    return head_commit(repo)
 
+
+def head_commit(repo: Path) -> str:
+    """
+    Return the full commit HEAD of the git working tree at `repo` points to, whether on a branch or detached: the
+    exact config a run applied, which a branch name isn't once the branch moves.
+
+    Raises:
+        GitFailed: If git can't read HEAD, e.g. `repo` is not a git repository, or git is not installed.
+    """
+    action = _read_head(repo)
     commit = _git("-C", str(repo), "rev-parse", "--verify", "HEAD^{commit}", action=action)
     if commit.returncode == 0:
         return commit.stdout.strip()
     raise _failed(commit, action)
+
+
+def _read_head(repo: Path) -> str:
+    """
+    Return what reading HEAD of `repo` is called in a `GitFailed`, the same for the branch and the commit.
+    """
+    return f"read the HEAD of '{repo}'"
 
 
 def init_repo(path: Path, message: str) -> None:

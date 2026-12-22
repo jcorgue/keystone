@@ -395,6 +395,38 @@ def test_head_ref_not_a_repo(real_git, monkeypatch, tmp_path):
 
 
 # ----------------------
+# Tests - head_commit
+# ----------------------
+
+
+def test_head_commit_on_a_branch(config_origin: ConfigOrigin, real_git):
+    """
+    Test that a working tree on a branch reports the branch's full commit, not its name.
+    """
+    assert repo.head_commit(config_origin.path) == real_git(config_origin.path, "rev-parse", "main")
+
+
+def test_head_commit_detached(config_origin: ConfigOrigin, real_git):
+    """
+    Test that a detached HEAD reports its full commit, even when checked out from a tag.
+    """
+    real_git(config_origin.path, "switch", "--quiet", "--detach", "v1")
+    assert repo.head_commit(config_origin.path) == config_origin.v1
+
+
+def test_head_commit_not_a_repo(real_git, monkeypatch, tmp_path):
+    """
+    Test that a directory outside any git repository is reported with git's own message.
+    """
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+
+    with pytest.raises(GitFailed) as exc_info:
+        repo.head_commit(tmp_path)
+    assert exc_info.value.action == f"read the HEAD of '{tmp_path}'"
+    assert "not a git repository" in exc_info.value.stderr
+
+
+# ----------------------
 # Tests - init_repo
 # ----------------------
 
