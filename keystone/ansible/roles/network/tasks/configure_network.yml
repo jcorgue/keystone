@@ -17,7 +17,7 @@
 - name: Write NetworkManager WiFi connection profile
   ansible.builtin.template:
     src: wifi.nmconnection.j2
-    dest: '{{ _network_manager_wifi_config_path }}'
+    dest: '{{ keystone.wifi_profile_path }}'
     mode: '0600'
   when: keystone.network.wifi.enabled
   no_log: true

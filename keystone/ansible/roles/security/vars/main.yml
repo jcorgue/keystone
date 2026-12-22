@@ -1,4 +1,2 @@
 ---
-_ssh_pkg: openssh
-_ssh_service: sshd
 _ssh_config_path: /etc/ssh/sshd_config

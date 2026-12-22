@@ -109,6 +109,21 @@ _DESKTOP_ENV_SERVICE = {
 }
 """Services to be enabled depending on the DE selected by the user."""
 
+_SSH_PACKAGE = "openssh"
+"""Package `security.ssh` installs."""
+_SSH_SERVICE = "sshd"
+"""Service `security.ssh` enables."""
+
+_PARU_PACKAGE = "paru-bin"
+"""The AUR package `packages.install_paru` builds: the prebuilt binary of a tagged paru release, so there is no Rust
+toolchain to install and nothing to compile. Also the name of its AUR repository and of the package file it builds."""
+_PARU_DEPENDENCIES = ["git"]
+"""Runtime dependencies of paru, which makepkg won't install: it runs without --syncdeps, so a missing one fails the
+build."""
+
+_WIFI_PROFILE_DIR = Path("/etc/NetworkManager/system-connections")
+"""Where NetworkManager reads its connection profiles: the Wi-Fi one is named after its SSID."""
+
 
 # ----------------------
 # Helper functions
@@ -420,17 +435,24 @@ class Plan:
 
     def _network_vars(self) -> dict[str, Any]:
         """
-        Variables of the `network` role: the hosts file.
+        Variables of the `network` role: the hosts file, and the Wi-Fi profile's path when Wi-Fi is enabled.
         """
-        hostname = self._system_spec.network.hostname
-        domain = self._system_spec.network.domain or "localdomain"
-        return {"hosts_entry": f"127.0.1.1 {hostname} {hostname}.{domain}"}
+        network = self._system_spec.network
+        domain = network.domain or "localdomain"
+        network_vars: dict[str, Any] = {"hosts_entry": f"127.0.1.1 {network.hostname} {network.hostname}.{domain}"}
+        if network.wifi.enabled:
+            network_vars["wifi_profile_path"] = str(_WIFI_PROFILE_DIR / f"{network.wifi.ssid}.nmconnection")
+        return network_vars
 
     def _packages_vars(self) -> dict[str, Any]:
         """
-        Variables of the `packages` role: the video driver packages.
+        Variables of the `packages` role: the video driver packages, and the paru package with its dependencies.
         """
-        return {"gpu_drivers_packages": self._build_gpu_driver_packages()}
+        return {
+            "gpu_drivers_packages": self._build_gpu_driver_packages(),
+            "paru_package": _PARU_PACKAGE,
+            "paru_dependencies": _PARU_DEPENDENCIES,
+        }
 
     def _desktop_vars(self) -> dict[str, Any]:
         """
@@ -443,12 +465,14 @@ class Plan:
 
     def _security_vars(self) -> dict[str, Any]:
         """
-        Variables of the `security` role: root's SSH key, only when SSH is enabled and lets root in.
+        Variables of the `security` role: the SSH package and service, and root's SSH key, only when SSH is enabled and
+        lets root in.
         """
         ssh = self._system_spec.security.ssh
-        if not ssh.enabled or ssh.permit_root_login == SSHPermitRootLoginEnum.NO:
-            return {}
-        return {"root_authorized_key": ssh.ssh_root_key}
+        security_vars: dict[str, Any] = {"ssh_package": _SSH_PACKAGE, "ssh_service": _SSH_SERVICE}
+        if ssh.enabled and ssh.permit_root_login != SSHPermitRootLoginEnum.NO:
+            security_vars["root_authorized_key"] = ssh.ssh_root_key
+        return security_vars
 
     def _boot_vars(self) -> dict[str, Any]:
         """

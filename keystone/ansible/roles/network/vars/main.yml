@@ -4,4 +4,3 @@ _etc_hosts_path: '/etc/hosts'
 
 _network_manager_pkg: networkmanager
 _network_manager_service: NetworkManager
-_network_manager_wifi_config_path: '/etc/NetworkManager/system-connections/{{ keystone.network.wifi.ssid }}.nmconnection'
