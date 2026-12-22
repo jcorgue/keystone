@@ -15,15 +15,14 @@ Exit codes, one range per area:
 """
 
 import shlex
+import signal
 from pathlib import Path
 
 from pydantic import ValidationError
 
-# TODO: Dinamically calculate the `ERROR_KEYBOARD_INTERRUPTED` by calculating the exit signal + 127
-
 ERROR_UNEXPECTED = 70  # EX_SOFTWARE (sysexits.h): internal software error
 ERROR_VALIDATION_ERROR = 30
-ERROR_KEYBOARD_INTERRUPTED = 130
+ERROR_KEYBOARD_INTERRUPTED = 128 + signal.SIGINT  # A process killed by signal N exits with 128 + N in the shell: 130
 
 
 class _BaseException(Exception):
