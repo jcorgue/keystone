@@ -38,7 +38,8 @@ from .state import AuthorizedKey, Managed
 # Partition and filesystem related constants
 _FIRST_PARTITION_START_MIB = 1
 _PARTED_UNIT = "MiB"
-_SYSTEM_ROOT = "/mnt"
+SYSTEM_ROOT = Path("/mnt")
+"""Where the install mounts the target: the playbook installs under it, and `install` writes the state there."""
 _STANDARD_FSTYPE = "ext4"
 _BOOT_FSTYPE = "vfat"
 
@@ -180,9 +181,9 @@ def _mount_path(partition_name: str) -> str:
     Returns the filesystem path of a given partition.
     """
     if partition_name == "root":
-        return _SYSTEM_ROOT
+        return str(SYSTEM_ROOT)
 
-    return _SYSTEM_ROOT + "/" + partition_name
+    return str(SYSTEM_ROOT / partition_name)
 
 
 def _partition_device_name(device: str, number: int) -> str:
@@ -393,7 +394,7 @@ class Plan:
         """
         Variables several plays read, including `runner`, which builds the inventory from them.
         """
-        return {"system_root": _SYSTEM_ROOT}
+        return {"system_root": str(SYSTEM_ROOT)}
 
     def _live_iso_vars(self) -> dict[str, Any]:
         """

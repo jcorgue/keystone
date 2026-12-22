@@ -262,6 +262,23 @@ class KeystonePackageVersionMismatch(UnusableKeystonePackage):
         )
 
 
+class InstalledDiskUnidentified(KeystoneException):
+    """
+    Raised when the install succeeded but its disk has no partition table identifier to record (ADR-0012), so the
+    state can't be written and `apply` would refuse the machine. Carries the disk.
+    """
+
+    exit_code = 26
+
+    def __init__(self, disk: str) -> None:
+        self.disk = disk
+        super().__init__(
+            f"The install succeeded, but '{disk}' has no partition table to identify it by, so keystone wrote no state "
+            f"and `keystone apply` will refuse this machine. Check that the install partitioned '{disk}', then "
+            "reinstall."
+        )
+
+
 class UnsupportedSchemaVersion(KeystoneException):
     """
     Raised when the repo manifest declares a config schema this keystone version can't read. Carries the schema found,

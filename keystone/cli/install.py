@@ -15,20 +15,22 @@ from typing import Annotated
 import typer
 
 from keystone.__version__ import __version__
-from keystone.contract import HOSTS_DIR, MANIFEST_FILE, MachineConfig, load_host_config
+from keystone.contract import HOSTS_DIR, MANIFEST_FILE, InstallSpec, MachineConfig, SystemSpec, load_host_config
 from keystone.exceptions import (
     CloneToRemoteRepo,
     InstallationFailed,
+    InstalledDiskUnidentified,
     KeystonePackageMissing,
     KeystonePackageVersionMismatch,
     MutuallyExclusiveOpts,
     NotArchISOEnvironment,
     UncommittedChanges,
 )
-from keystone.plan import Plan
-from keystone.probe import KEYSTONE_PACKAGE, disk_setup_done, is_archiso, package_version
-from keystone.repo import checkout, head_ref, is_remote, uncommitted_paths
+from keystone.plan import SYSTEM_ROOT, Plan
+from keystone.probe import KEYSTONE_PACKAGE, disk_ptuuid, disk_setup_done, disk_stable_path, is_archiso, package_version
+from keystone.repo import checkout, head_commit, head_ref, is_remote, uncommitted_paths
 from keystone.runner import run_install
+from keystone.state import InstalledDisk, InstallRecord, State
 
 from ._shared import REPO_DIR_NAME, HostOption, RefOption, RepoArgument, handle_exceptions
 
@@ -122,6 +124,34 @@ def _require_keystone_package() -> None:
         raise KeystonePackageVersionMismatch(KEYSTONE_PACKAGE, version, __version__)
 
 
+def _write_state(install_spec: InstallSpec, system_spec: SystemSpec, plan: Plan, commit: str) -> None:
+    """
+    Write the first state of the installed system under the target's root, still mounted: what the install decided
+    (the snapshot, the disk's identity, the user) and generation 1 (ADR-0011, ADR-0012).
+
+    Args:
+        install_spec: The install config that was installed.
+        system_spec: The system config that was applied.
+        plan: The plan of the run, whose `managed` the generation records.
+        commit: The full commit of the config repo that was installed.
+
+    Raises:
+        InstalledDiskUnidentified: If the disk has no partition table identifier to record.
+        StateNotWritten: If the state file can't be written.
+    """
+    disk = install_spec.disks.disk
+    ptuuid = disk_ptuuid(disk)
+    if ptuuid is None:
+        raise InstalledDiskUnidentified(disk)
+
+    install = InstallRecord(
+        snapshot=install_spec.snapshot(),
+        disk=InstalledDisk(ptuuid=ptuuid, stable_path=disk_stable_path(disk) or disk),
+        user=system_spec.system.user.name,
+    )
+    State.new(install, plan.managed, commit).write(SYSTEM_ROOT)
+
+
 @app.command()
 @handle_exceptions
 def install(
@@ -168,6 +198,8 @@ def install(
         if ref is None and not remote:
             _require_committed_repo(path)
 
+        # The state records the exact commit installed; the machine follows the ref, a branch when HEAD was on one
+        commit_sha = head_commit(path)
         followed_ref = ref if ref is not None else head_ref(path)
 
     # What the installed system follows (ADR-0008, ADR-0009): a URL as given; a local repo through the working copy
@@ -182,6 +214,8 @@ def install(
         clone_from = Path(repo).resolve()
 
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
+    disk = install_spec.disks.disk
+
     # Decided here only: the `setup_disks` role wipes the disk when told to
     wipe_disk = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())
 
@@ -189,7 +223,6 @@ def install(
 
     # Ask user for confirmation before touching anything. Only warn about data loss when the disk will be wiped.
     if not no_confirm:
-        disk = install_spec.disks.disk
         if wipe_disk:
             prompt = f"WARNING! All the data in '{disk}' will be erased. Are you sure you want to proceed?"
         elif _Role.SETUP_DISKS in skipped:
@@ -206,3 +239,6 @@ def install(
 
     if not result.succeeded:
         raise InstallationFailed(result.status, result.rc)
+
+    # Only a successful run is recorded (ADR-0011)
+    _write_state(install_spec, system_spec, plan, commit_sha)
