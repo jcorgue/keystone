@@ -341,8 +341,10 @@ class Plan:
         self._partition_plan = self._build_partition_plan()
         self._partition_plan_map = {p["name"]: p for p in self._partition_plan}
 
-        # Detected once: the playbook and `managed` must get the same drivers
+        # Decided once, before `ansible_vars`: the playbook gets them and `managed` records them, so the two agree
         self._gpu_driver_packages = self._build_gpu_driver_packages()
+        self._root_authorized_key = self._build_root_authorized_key()
+        self._wifi_profile_path = self._build_wifi_profile_path()
 
         # Main output payload consumed by `runner`
         self.ansible_vars = self._build_plan()
@@ -464,8 +466,8 @@ class Plan:
             "network_manager_package": _NETWORK_MANAGER_PACKAGE,
             "network_manager_service": _NETWORK_MANAGER_SERVICE,
         }
-        if network.wifi.enabled:
-            network_vars["wifi_profile_path"] = str(_WIFI_PROFILE_DIR / f"{network.wifi.ssid}.nmconnection")
+        if self._wifi_profile_path is not None:
+            network_vars["wifi_profile_path"] = str(self._wifi_profile_path)
         return network_vars
 
     def _packages_vars(self) -> dict[str, Any]:
@@ -492,10 +494,9 @@ class Plan:
         Variables of the `security` role: the SSH package and service, and root's SSH key, only when SSH is enabled and
         lets root in.
         """
-        ssh = self._system_spec.security.ssh
         security_vars: dict[str, Any] = {"ssh_package": _SSH_PACKAGE, "ssh_service": _SSH_SERVICE}
-        if ssh.enabled and ssh.permit_root_login != SSHPermitRootLoginEnum.NO:
-            security_vars["root_authorized_key"] = ssh.ssh_root_key
+        if self._root_authorized_key is not None:
+            security_vars["root_authorized_key"] = self._root_authorized_key
         return security_vars
 
     def _boot_vars(self) -> dict[str, Any]:
@@ -830,6 +831,35 @@ class Plan:
         return {"physical_device": physical_device, "logical_device": logical_device, "container_name": container_name}
 
     # ----------------------
+    # network and security helpers
+    # ----------------------
+
+    def _build_wifi_profile_path(self) -> Path | None:
+        """
+        Name the NetworkManager profile of the configured Wi-Fi network after its SSID.
+
+        Returns:
+            Path | None: The profile's path on the installed system; None when Wi-Fi is disabled.
+        """
+        wifi = self._system_spec.network.wifi
+        if not wifi.enabled:
+            return None
+        return _WIFI_PROFILE_DIR / f"{wifi.ssid}.nmconnection"
+
+    def _build_root_authorized_key(self) -> str | None:
+        """
+        Pick root's SSH key, authorized only when SSH is enabled and lets root in. The contract requires the key when
+        root logs in with keys only, and warns that it is ignored when root can't log in.
+
+        Returns:
+            str | None: The key to authorize for root; None when root gets none.
+        """
+        ssh = self._system_spec.security.ssh
+        if not ssh.enabled or ssh.permit_root_login == SSHPermitRootLoginEnum.NO:
+            return None
+        return ssh.ssh_root_key
+
+    # ----------------------
     # packages helpers
     # ----------------------
 
@@ -972,8 +1002,8 @@ class Plan:
 
     def _build_managed_keys(self) -> list[AuthorizedKey]:
         """
-        List the SSH keys this run authorizes: the user's when SSH is enabled, and root's when SSH also lets root in,
-        as `_security_vars` decided. Keys added to `authorized_keys` by hand are never recorded.
+        List the SSH keys this run authorizes: the user's when SSH is enabled, and root's when SSH also lets root in
+        (`_build_root_authorized_key`). Keys added to `authorized_keys` by hand are never recorded.
 
         Returns:
             list[AuthorizedKey]: Each key with the user it is authorized for.
@@ -984,19 +1014,21 @@ class Plan:
         if ssh.enabled and ssh.ssh_key:
             keys.append(AuthorizedKey(user=self._system_spec.system.user.name, key=ssh.ssh_key))
 
-        if root_key := self.ansible_vars.get("root_authorized_key"):
-            keys.append(AuthorizedKey(user="root", key=root_key))
+        if self._root_authorized_key is not None:
+            keys.append(AuthorizedKey(user="root", key=self._root_authorized_key))
 
         return keys
 
     def _build_managed_files(self) -> list[Path]:
         """
         List the files this run writes whose name comes from the config, which only the state can find again once the
-        config changes: the Wi-Fi profile, named after its SSID.
+        config changes: the Wi-Fi profile, named after its SSID. Each comes from the attribute the role's variables are
+        built from, so the state records the path the playbook writes.
 
         Returns:
-            list[Path]: The files' paths on the installed system.
+            list[Path]: The files' paths on the installed system, sorted.
         """
-        if wifi_profile := self.ansible_vars.get("wifi_profile_path"):
-            return [Path(wifi_profile)]
-        return []
+        files: list[Path] = []
+        if self._wifi_profile_path is not None:
+            files.append(self._wifi_profile_path)
+        return sorted(files)
