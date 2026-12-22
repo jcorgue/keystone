@@ -8,6 +8,7 @@ Exit codes, one range per area:
 - 40-49: schema and keystone versions
 - 50-69: the config repo and git
 - 70: unexpected error (a keystone bug)
+- 80-89: the state file
 - 99: a KeystoneException without its own code
 - 100-109: probes of the live system
 - 130: interrupted (Ctrl-C)
@@ -453,6 +454,83 @@ class GitMissing(GitFailed):
         super().__init__(
             command, None, "", action, f"git isn't installed, so it can't {action}: install the `git` package"
         )
+
+
+class StateFileError(KeystoneException):
+    """
+    Base class for a state file keystone can't use (ADR-0011): missing, written by a newer keystone, unreadable or
+    not written. Carries its path. Never raised itself.
+    """
+
+    def __init__(self, path: Path, msg: str) -> None:
+        self.path = path
+        super().__init__(msg)
+
+
+class StateMissing(StateFileError):
+    """
+    Raised when the machine has no state file: keystone didn't install it, or its state is lost. In the first release
+    the only way out is to reinstall.
+    """
+
+    exit_code = 80
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            path,
+            f"There is no keystone state at '{path}': keystone didn't install this machine, or its state is lost. "
+            "keystone only manages machines it installed: reinstall it with `keystone install`",
+        )
+
+
+class StateTooNew(StateFileError):
+    """
+    Raised when the state file was written by a newer keystone, in a `state_version` this one doesn't know: it can't
+    tell what its fields mean, and would drop them on the next write. Carries the version found, the newest one
+    supported and the installed keystone version.
+    """
+
+    exit_code = 81
+
+    def __init__(self, path: Path, found: int, supported: int, installed: str) -> None:
+        self.found = found
+        self.supported = supported
+        self.installed = installed
+        super().__init__(
+            path,
+            f"'{path}' has state version {found}, written by a newer keystone, but keystone {installed} only reads up "
+            f"to version {supported}: update keystone",
+        )
+
+
+class StateUnreadable(StateFileError):
+    """
+    Raised when the state file exists but can't be used: it can't be read, isn't JSON, or doesn't match the state's
+    models. Carries why.
+    """
+
+    exit_code = 82
+
+    def __init__(self, path: Path, reason: str) -> None:
+        self.reason = reason
+        super().__init__(
+            path,
+            f"Could not read the keystone state '{path}': {reason}. The state before the last write is kept next to "
+            "it as state.json.bak",
+        )
+
+
+class StateNotWritten(StateFileError):
+    """
+    Raised when the state file can't be written, e.g. a full disk or a read-only file system. The previous state, if
+    any, is left as it was. Carries why.
+    """
+
+    exit_code = 83
+
+    def __init__(self, path: Path, reason: str) -> None:
+        self.reason = reason
+        super().__init__(path, f"Could not write the keystone state '{path}': {reason}. The file was left as it was")
 
 
 class ProbeFailed(CommandFailed):

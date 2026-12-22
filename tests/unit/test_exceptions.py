@@ -39,6 +39,11 @@ from keystone.exceptions import (
     RepoURLWithCredentials,
     RepoWithoutManifest,
     SSHRepoURL,
+    StateFileError,
+    StateMissing,
+    StateNotWritten,
+    StateTooNew,
+    StateUnreadable,
     UncommittedChanges,
     UnreadableConfigFile,
     UnsupportedRepoURL,
@@ -77,6 +82,10 @@ _EXIT_CODES = {
     GitMissing: 59,
     RepoFileMissing: 60,
     RepoPathNotEmpty: 61,
+    StateMissing: 80,
+    StateTooNew: 81,
+    StateUnreadable: 82,
+    StateNotWritten: 83,
     ProbeFailed: 100,
     ProbeToolMissing: 101,
     VolumeGroupsUnreadable: 102,
@@ -171,6 +180,7 @@ def test_probe_exceptions_are_probe_failures(exception):
         (InvalidRepo, [RepoNotADirectory, RepoWithoutManifest, RepoNotGitRoot, RepoFileMissing]),
         (UnsupportedRepoURL, [SSHRepoURL, UnsupportedURLScheme, RepoURLWithCredentials]),
         (UnusableKeystonePackage, [KeystonePackageMissing, KeystonePackageVersionMismatch]),
+        (StateFileError, [StateMissing, StateTooNew, StateUnreadable, StateNotWritten]),
     ],
 )
 def test_families(base, exceptions):
@@ -181,7 +191,8 @@ def test_families(base, exceptions):
 
 
 @pytest.mark.parametrize(
-    "base", [CommandFailed, InvalidYAMLConfigFile, InvalidRepo, UnsupportedRepoURL, UnusableKeystonePackage]
+    "base",
+    [CommandFailed, InvalidYAMLConfigFile, InvalidRepo, UnsupportedRepoURL, UnusableKeystonePackage, StateFileError],
 )
 def test_family_bases_have_no_exit_code_of_their_own(base):
     """
@@ -438,3 +449,40 @@ def test_base_exception_default_exit_code():
     Test that an exception without its own exit code falls back to 99.
     """
     assert KeystoneException("x").exit_code == 99
+
+
+def test_state_errors_carry_the_path():
+    """
+    Test that every state file error keeps the path, names it, and keeps why when it has a reason.
+    """
+    path = Path("/var/lib/keystone/state.json")
+    unreadable = StateUnreadable(path, "Expecting value: line 1 column 1 (char 0)")
+    not_written = StateNotWritten(path, "No space left on device")
+    errors = [StateMissing(path), StateTooNew(path, found=3, supported=1, installed="0.1.0"), unreadable, not_written]
+
+    assert all(error.path == path and f"'{path}'" in error.msg for error in errors)
+    assert unreadable.reason == "Expecting value: line 1 column 1 (char 0)"
+    assert not_written.reason == "No space left on device"
+
+
+def test_state_missing_points_to_reinstalling():
+    """
+    Test that a missing state names the only way out in the first release.
+    """
+    assert "`keystone install`" in StateMissing(Path("/var/lib/keystone/state.json")).msg
+
+
+def test_state_too_new_carries_the_versions():
+    """
+    Test that a state from a newer keystone keeps the version found, the newest supported and the installed keystone.
+    """
+    error = StateTooNew(Path("/var/lib/keystone/state.json"), found=3, supported=1, installed="0.1.0")
+
+    assert (error.found, error.supported, error.installed) == (3, 1, "0.1.0")
+
+
+def test_state_unreadable_points_to_the_backup():
+    """
+    Test that an unreadable state names the backup kept next to it.
+    """
+    assert "state.json.bak" in StateUnreadable(Path("/var/lib/keystone/state.json"), "bad").msg
