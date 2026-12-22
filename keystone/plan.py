@@ -33,6 +33,7 @@ from .probe import (
     list_volume_groups,
     wifi_interface,
 )
+from .state import AuthorizedKey, Managed
 
 # Partition and filesystem related constants
 _FIRST_PARTITION_START_MIB = 1
@@ -65,8 +66,10 @@ _GPU_VENDOR_TO_DRIVERS_MAP = {
 }
 """GPU vendor to drivers package map."""
 
-_BASE_SYSTEM_PACKAGES = ["base", "base-devel", "linux", "linux-firmware", "python", "git"]
-"""Packages pacstrap installs on every target system."""
+_BASE_SYSTEM_PACKAGES = ["base", "base-devel", "linux", "linux-firmware", "python", "git", "bash"]
+"""Packages pacstrap installs on every target system. `bash` already comes with `base`, but is listed so that the
+state's `managed` set never records it: `system.user.shell: bash` would make it a managed package, and switching to
+another shell would make `apply` remove it (ADR-0011)."""
 
 _BASE_SYSTEM_PACKAGES_LVM = [*_BASE_SYSTEM_PACKAGES, "lvm2"]
 """Base packages of an LVM layout: `lvm2` provides the LVM tools and the initramfs hook."""
@@ -125,6 +128,11 @@ _NETWORK_MANAGER_PACKAGE = "networkmanager"
 """Package the `network` role installs on every system, whatever the config says."""
 _NETWORK_MANAGER_SERVICE = "NetworkManager"
 """Service the `network` role enables on every system, whatever the config says."""
+
+_ALWAYS_INSTALLED_PACKAGES = frozenset({*_BASE_SYSTEM_PACKAGES_LVM, *_GRUB_EFI_PACKAGES, _NETWORK_MANAGER_PACKAGE})
+"""Packages keystone installs on some or every system whatever the config declares, never recorded as managed, so
+`apply` never removes one even if the config declares it too (ADR-0011). Every layout's and firmware's packages are
+in it, `lvm2` and `efibootmgr` included: a system package is safer kept than removed."""
 
 _WIFI_PROFILE_DIR = Path("/etc/NetworkManager/system-connections")
 """Where NetworkManager reads its connection profiles: the Wi-Fi one is named after its SSID."""
@@ -333,8 +341,14 @@ class Plan:
         self._partition_plan = self._build_partition_plan()
         self._partition_plan_map = {p["name"]: p for p in self._partition_plan}
 
+        # Detected once: the playbook and `managed` must get the same drivers
+        self._gpu_driver_packages = self._build_gpu_driver_packages()
+
         # Main output payload consumed by `runner`
         self.ansible_vars = self._build_plan()
+
+        # What the state records this run applied, built from `ansible_vars`
+        self.managed = self._build_managed()
 
         # Kept apart from `ansible_vars`, which ansible-runner records on the command line and in its artifacts
         self.secrets = self._build_secrets()
@@ -459,7 +473,7 @@ class Plan:
         Variables of the `packages` role: the video driver packages, and the paru package with its dependencies.
         """
         return {
-            "gpu_drivers_packages": self._build_gpu_driver_packages(),
+            "gpu_drivers_packages": self._gpu_driver_packages,
             "paru_package": _PARU_PACKAGE,
             "paru_dependencies": _PARU_DEPENDENCIES,
         }
@@ -877,3 +891,112 @@ class Plan:
         if self._is_encrypt:
             names.append(self._install_spec.disks.encryption.passphrase_env_var)
         return names
+
+    # ----------------------
+    # Managed logic
+    # ----------------------
+
+    def _build_managed(self) -> Managed:
+        """
+        Build what this run applies because the config declares it, which the state records and a later `apply`
+        removes once the config no longer does (ADR-0004, ADR-0011).
+
+        In: what the config declares and what keystone derives from a declaration: `packages.extra`, the packages and
+        service of `security.ssh` and of `desktop`, the video drivers (the ones `auto` picks included), `paru` and its
+        build dependencies, the shell's package, the authorized SSH keys, and the files named after a config value,
+        like the Wi-Fi profile. Out: what keystone always applies (base packages, GRUB, NetworkManager, LUKS keyfiles)
+        and the settings files that always exist.
+
+        Built from the values `ansible_vars` already holds, never by running the probes again, so the state records
+        exactly what the playbook was given. The base packages are subtracted, so `apply` never removes one, even if
+        the config declares it. Every list is sorted and without duplicates, so two runs that apply the same thing
+        record the same `Managed`.
+
+        Returns:
+            Managed: The packages, services, authorized keys and files this run applies from the config.
+        """
+        return Managed(
+            packages=self._build_managed_packages(),
+            services=self._build_managed_services(),
+            authorized_keys=self._build_managed_keys(),
+            files=self._build_managed_files(),
+        )
+
+    def _build_managed_packages(self) -> list[str]:
+        """
+        List the packages this run installs because the config declares them, directly (`packages.extra`) or through
+        a setting that needs them: the video drivers, the user's shell, `openssh` with SSH, paru and its dependencies,
+        and the desktop environment's packages. Each comes from the same constant the role's variables do, so the state
+        records what the playbook installs.
+
+        The packages keystone installs on every system are left out, so `apply` never removes one, even if the config
+        declares it too (ADR-0011).
+
+        Returns:
+            list[str]: The package names, sorted and without duplicates.
+        """
+        packages = list(self._system_spec.packages.extra)
+        packages.extend(self._gpu_driver_packages)
+        packages.append(self._system_spec.system.user.shell)
+
+        if self._system_spec.security.ssh.enabled:
+            packages.append(_SSH_PACKAGE)
+
+        if self._system_spec.packages.install_paru:
+            packages.append(_PARU_PACKAGE)
+            packages.extend(_PARU_DEPENDENCIES)
+
+        desktop = self._system_spec.desktop.environment
+        if desktop != DesktopEnvEnum.NONE:
+            packages.extend(_DESKTOP_ENV_PACKAGES[desktop])
+
+        return sorted(set(packages) - _ALWAYS_INSTALLED_PACKAGES)
+
+    def _build_managed_services(self) -> list[str]:
+        """
+        List the services this run enables because the config declares a setting that needs them: `sshd` with SSH, and
+        the desktop environment's display manager. NetworkManager, enabled on every system, is left out.
+
+        Returns:
+            list[str]: The service names, sorted.
+        """
+        services: list[str] = []
+        if self._system_spec.security.ssh.enabled:
+            services.append(_SSH_SERVICE)
+
+        desktop = self._system_spec.desktop.environment
+        if desktop != DesktopEnvEnum.NONE:
+            services.append(_DESKTOP_ENV_SERVICE[desktop])
+
+        return sorted(services)
+
+    def _build_managed_keys(self) -> list[AuthorizedKey]:
+        """
+        List the SSH keys this run authorizes: the user's when SSH is enabled, and root's when SSH also lets root in,
+        as `_security_vars` decided. Keys added to `authorized_keys` by hand are never recorded.
+
+        Returns:
+            list[AuthorizedKey]: Each key with the user it is authorized for.
+        """
+        ssh = self._system_spec.security.ssh
+        keys: list[AuthorizedKey] = []
+
+        if ssh.enabled and ssh.ssh_key:
+            keys.append(AuthorizedKey(user=self._system_spec.system.user.name, key=ssh.ssh_key))
+
+        if root_key := self.ansible_vars.get("root_authorized_key"):
+            keys.append(AuthorizedKey(user="root", key=root_key))
+
+        return keys
+
+    def _build_managed_files(self) -> list[Path]:
+        """
+        List the files this run writes whose name comes from the config, which only the state can find again once the
+        config changes: the Wi-Fi profile, named after its SSID.
+
+        Returns:
+            list[Path]: The files' paths on the installed system.
+        """
+        if wifi_profile := self.ansible_vars.get("wifi_profile_path"):
+            return [Path(wifi_profile)]
+        return []
