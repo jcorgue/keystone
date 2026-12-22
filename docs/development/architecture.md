@@ -330,12 +330,16 @@ how it is versioned) and ADR-0012 (how the disk is identified). keystone manages
 - **`install`** is decided once and never changes. `InstallSpec.snapshot()` is the install config as plain JSON data,
   without what doesn't shape the installed system (`disks.disk`, the passphrase's variable, `lvm_config` outside
   LVM); it is compared as data, never validated back. The disk is identified by its partition table identifier,
-  read with `probe.disk_ptuuid` after partitioning; `stable_path` only names it in messages.
+  read with `probe.disk_ptuuid` once the run has succeeded (a disk without one raises `InstalledDiskUnidentified`
+  and nothing is written); `stable_path`, its by-id or by-path link or `disks.disk` when it has neither, only names
+  it in messages. `user` is the account `install` created: `apply` refuses another `system.user.name`.
 - **`managed`** is `Plan.managed`: what the run applies because the config declares it, built from the same values
   the playbook gets, so `apply` can remove what the config drops (ADR-0004). What every system gets (base packages,
   GRUB, NetworkManager) is left out. `Managed` sorts its lists and drops duplicates, so equal sets compare equal.
-- **Generations** go oldest first and the last 20 are kept; `number` keeps counting. A run whose commit and `managed`
-  equal the last generation's (`State.is_unchanged`) adds none and doesn't write the file.
+- **Generations** go oldest first and the last 20 are kept; `number` keeps counting. `commit` is always the full
+  commit the run applied (`repo.head_commit`), even when the machine follows a branch. A run whose commit and
+  `managed` equal the last generation's (`State.is_unchanged`) adds none and doesn't write the file. Running
+  `install` again (e.g. `--from`) writes a new first state, the previous one kept as `state.json.bak`.
 - **Writes** (`State.write`) are atomic: a temporary file in the same directory (mode `0600`), `fsync`, a hard link
   of the previous state as `state.json.bak`, `rename` over `state.json`, `fsync` of the directory (mode `0700`).
   `install` writes under the target's root, still mounted, once the playbook has succeeded; `apply` writes in place.
