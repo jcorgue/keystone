@@ -53,6 +53,12 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
 ```
 
 - **`install` writes the first state, `apply` appends a generation.** `apply` never creates the state.
+- **The state's size stays bounded.** `apply` runs again and again, so the state keeps only the last 20
+  generations; `number` keeps counting, so it still tells how many runs completed. A run whose commit and `managed`
+  equal the last generation's adds none and doesn't write the state: it changed nothing the state describes. Only
+  the last generation is read (ADR-0004 removes what it lists and the new config doesn't); the earlier ones are a
+  short history for the user. When each run happened, whatever it changed, goes to the logs
+  ([#129](https://github.com/jcorgue/keystone/issues/129)).
 - **The state is written only after a successful run.** keystone writes it from Python once the playbook has
   succeeded, never from Ansible: during `install`, under the target's root, which the playbook leaves mounted;
   during `apply`, in place. A failed run leaves the state as it was, so the last generation always describes a run
@@ -113,6 +119,8 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
   worse: its `managed` set could list things never installed, or miss things that were.
 - A package the user had installed by hand, then declared and later dropped from the config, is removed: once
   declared, it is keystone's.
+- The state holds no full history: generations older than the last 20 are dropped, and a run that changed nothing
+  leaves no generation, so its `keystone_version` and time are only in the logs.
 - Renaming the user means reinstalling until [#127](https://github.com/jcorgue/keystone/issues/127) lands.
 - Downgrading keystone after a `state_version` bump stops `apply` until keystone is upgraded again; `state.json.bak`
   only holds the state before the last write.
