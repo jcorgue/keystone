@@ -2,9 +2,6 @@
 Live-system probing functions used for semantic config validation and to prefill `keystone init`.
 """
 
-# TODO: Improve the way of getting the disk available size since `lsblk` doesn't care about used/free space
-# TODO: Add probe functions to ensure user has enough RAM for installation
-
 import json
 import os
 import re

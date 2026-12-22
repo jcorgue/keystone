@@ -5,14 +5,6 @@ Each file of the repo has its root model: `RepoManifest` (`keystone.yml`), `Inst
 and `SystemSpec` (`hosts/<host>/system.yml`).
 """
 
-# TODO: Raise custom exception on _convert_size_to_bytes()
-# TODO: Add support for multiple PVs in LVM
-# TODO: Implement support for files in `PackagesConfig.extra` to bulk load packages
-# TODO: Validate wifi.ssid using a pattern instead of a raw str
-# TODO: Type size arguments in converting functions (i.e `convert_size_to_bytes`)
-#       so the get Size types instead of raw strings
-# TODO: Add gnome-minimal to desktop environment options (Gnome but with few packages instead all the Gnome suite)
-
 from __future__ import annotations
 
 import re
@@ -265,8 +257,8 @@ def convert_size_to_bytes(size: str | None) -> int:
 
     m = _SIZE_PATTERN.match(size)
 
-    # The size pattern is already validated by `PartitionsConfig`,
-    # just double check for cases when it's used outside the models
+    # Only validated sizes reach here (`PartitionsConfig` checks the pattern): a mismatch is a bug in the caller, not a
+    # user error, so it raises a plain ValueError rather than a validation error or a KeystoneException
     if m is None:
         raise ValueError(f"'{size}' does not match the expected size format")
 

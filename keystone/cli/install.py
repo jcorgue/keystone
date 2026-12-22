@@ -2,12 +2,6 @@
 Install Arch Linux from the config of a host in a config repo.
 """
 
-# TODO: Improve error message when installation fails
-# TODO: Add `--dry-run` mode
-# TODO: Print a summary after installation finished depending on failure of success.
-#       If failure, indicate the user what to solve and how to re-run, if success,
-#       print a little summary of the installation
-
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
