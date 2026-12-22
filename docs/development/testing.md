@@ -83,6 +83,8 @@ by default. Without SSH, add
 **Other options** (`./sandbox.sh --help` lists them all):
 
 - `--reset-disk` starts from empty disks, and `--disk-size` sets the size of a new main disk (`vda`).
+- The main disk has a serial, as real disks do, so udev links it as `/dev/disk/by-id/virtio-keystone-vda`, the path
+  `keystone init` writes. The extra disks have none, so they are only linked in `/dev/disk/by-path`.
 - `--extra-disks N` adds disks next to the main one (`vdb`, `vdc`…, up to 9), e.g. to check that an install leaves
   the other disks of the machine alone. They stay attached on every `start` until `--reset-disk`, so the installed
   system always finds the same disks.
@@ -112,7 +114,7 @@ poetry run pytest -m integration --no-cov tests/integration/test_lvm_layout.py -
 
 | Module | Scenario |
 |--------|----------|
-| `test_lvm_layout.py` | The default install (LVM, no encryption), in UEFI and in BIOS, then checks on the installed system (boot, user, locale, the defaults `keystone init` generates, disks, detected video drivers, `machine.yml`, working copy). The UEFI run also checks that a second install changes nothing. The VM has an extra disk with an open LUKS container and a volume group, which the install must leave alone, and the target disk holds a previous volume group inside an open LUKS container, which it must remove and close. |
+| `test_lvm_layout.py` | The default install (LVM, no encryption), in UEFI and in BIOS, then checks on the installed system (boot, user, locale, the defaults `keystone init` generates, the disk named by its by-id link, disks, detected video drivers, `machine.yml`, working copy, the state file and its disk identifier). The UEFI run also checks that a second install changes nothing. The VM has an extra disk with an open LUKS container and a volume group, which the install must leave alone, and the target disk holds a previous volume group inside an open LUKS container, which it must remove and close. |
 | `test_lvm_layout_encrypted.py` | The default install with encryption on (LVM on LUKS), unlocked at boot by typing the passphrase. |
 | `test_standard_layout_encrypted.py` | Every non-default option in one VM. The standard layout (no LVM) with LUKS and a separate `/var`: root unlocked by the passphrase, `/var` and `/home` by a keyfile through `/etc/crypttab`. Also a root password, zsh, a domain, classic interface names, a Wi-Fi profile, root SSH login with keys only, manual video drivers, extra packages and paru. Checks that a second install changes nothing, and boots the system a second time. |
 | `test_errors.py` | Errors reported on the ISO before any disk is touched, including a volume group shared with another disk and a `vg_name` another disk already holds (the VM has an extra disk). |
