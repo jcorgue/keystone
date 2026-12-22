@@ -10,6 +10,7 @@ import pytest
 from keystone import plan as plan_module
 from keystone.contract import MachineConfig
 from keystone.plan import Plan
+from keystone.state import AuthorizedKey, Managed
 from tests.fixtures import (
     DISK,
     DISK_BY_ID,
@@ -538,3 +539,82 @@ def test_secrets_missing_ssid_is_a_bug(secrets_env, make_install, make_system, i
 
     with pytest.raises(ValueError, match="no SSID is set"):
         Plan(make_install(install_data), system, MACHINE_CONFIG)
+
+
+# ----------------------
+# Tests - managed
+# ----------------------
+
+
+def test_managed_of_every_feature(full_plan):
+    """
+    Test that a run records every package, service, key and file it applies because the config declares it: the extra
+    packages, the drivers, the shell, SSH, paru and the desktop environment, sorted and without duplicates.
+    """
+    managed = full_plan.managed
+    kde = set(plan_module._DESKTOP_ENV_PACKAGES["kde"])
+
+    assert {"neovim", "mesa", "zsh", "openssh", "paru-bin"} | kde <= set(managed.packages)
+    assert managed.packages == sorted(set(managed.packages))
+    assert managed.services == ["sddm", "sshd"]
+    assert managed.authorized_keys == [
+        AuthorizedKey(user="tester", key=SSH_KEY),
+        AuthorizedKey(user="root", key=ROOT_SSH_KEY),
+    ]
+    assert managed.files == [Path(full_plan.ansible_vars["wifi_profile_path"])]
+
+
+def test_managed_of_minimal_config(plan_for, install_data, system_data):
+    """
+    Test that a config declaring nothing optional manages nothing: what it installs, keystone installs on every system.
+    """
+    assert plan_for(install_data, system_data).managed == Managed(
+        packages=[], services=[], authorized_keys=[], files=[]
+    )
+
+
+@pytest.mark.parametrize("layout", ["standard", "lvm"])
+def test_managed_never_holds_always_installed_packages(plan_for, install_data, system_data, layout):
+    """
+    Test that a package keystone installs anyway is never recorded, even when the config declares it or derives it, in
+    any layout: the base packages, `bash` as the shell, GRUB, `lvm2`, NetworkManager, and `git` as paru's dependency.
+    """
+    install_data["disks"]["layout"] = layout
+    system_data["system"]["user"]["shell"] = "bash"
+    system_data["packages"] = {
+        "install_paru": True,
+        "extra": ["base-devel", "linux", "grub", "efibootmgr", "lvm2", "networkmanager", "neovim"],
+    }
+
+    assert plan_for(install_data, system_data).managed.packages == ["neovim", "paru-bin"]
+
+
+def test_managed_without_ssh(plan_for, install_data, system_data):
+    """
+    Test that with SSH disabled neither its package, its service nor its keys are recorded, though the keys are set.
+    """
+    system_data["security"] = {
+        "ssh": {
+            "enabled": False,
+            "ssh_key": SSH_KEY,
+            "permit_root_login": "prohibit-password",
+            "ssh_root_key": ROOT_SSH_KEY,
+        }
+    }
+    managed = plan_for(install_data, system_data).managed
+
+    assert (managed.packages, managed.services, managed.authorized_keys) == ([], [], [])
+
+
+# The key is ignored with a warning, tested in `test_contract_models`
+@pytest.mark.filterwarnings("ignore::keystone.exceptions.IgnoredRootSSHKey")
+def test_managed_root_key_only_when_root_logs_in(plan_for, install_data, system_data):
+    """
+    Test that root's key isn't recorded while SSH doesn't let root in: the role doesn't authorize it.
+    """
+    system_data["security"] = {
+        "ssh": {"enabled": True, "ssh_key": SSH_KEY, "permit_root_login": "no", "ssh_root_key": ROOT_SSH_KEY}
+    }
+    user = system_data["system"]["user"]["name"]
+
+    assert plan_for(install_data, system_data).managed.authorized_keys == [AuthorizedKey(user=user, key=SSH_KEY)]
