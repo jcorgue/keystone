@@ -42,7 +42,7 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
       "keystone_version": "0.1.0",
       "applied_at": "2026-12-20T10:00:00Z",
       "managed": {
-        "packages": ["openssh", "gnome", "gdm", "neovim", "paru", "git", "zsh", "mesa"],
+        "packages": ["gdm", "git", "gnome", "mesa", "neovim", "openssh", "paru-bin", "zsh"],
         "services": ["sshd", "gdm"],
         "authorized_keys": [{ "user": "alice", "key": "ssh-ed25519 AAAA…" }],
         "files": ["/etc/NetworkManager/system-connections/home.nmconnection"]
