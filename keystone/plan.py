@@ -939,7 +939,7 @@ class Plan:
 
         Built from the values `ansible_vars` already holds, never by running the probes again, so the state records
         exactly what the playbook was given. The base packages are subtracted, so `apply` never removes one, even if
-        the config declares it. Every list is sorted and without duplicates, so two runs that apply the same thing
+        the config declares it. `Managed` sorts its lists and drops duplicates, so two runs that apply the same thing
         record the same `Managed`.
 
         Returns:
@@ -963,7 +963,7 @@ class Plan:
         declares it too (ADR-0011).
 
         Returns:
-            list[str]: The package names, sorted and without duplicates.
+            list[str]: The package names.
         """
         packages = list(self._system_spec.packages.extra)
         packages.extend(self._gpu_driver_packages)
@@ -980,7 +980,7 @@ class Plan:
         if desktop != DesktopEnvEnum.NONE:
             packages.extend(_DESKTOP_ENV_PACKAGES[desktop])
 
-        return sorted(set(packages) - _ALWAYS_INSTALLED_PACKAGES)
+        return [package for package in packages if package not in _ALWAYS_INSTALLED_PACKAGES]
 
     def _build_managed_services(self) -> list[str]:
         """
@@ -988,7 +988,7 @@ class Plan:
         the desktop environment's display manager. NetworkManager, enabled on every system, is left out.
 
         Returns:
-            list[str]: The service names, sorted.
+            list[str]: The service names.
         """
         services: list[str] = []
         if self._system_spec.security.ssh.enabled:
@@ -998,7 +998,7 @@ class Plan:
         if desktop != DesktopEnvEnum.NONE:
             services.append(_DESKTOP_ENV_SERVICE[desktop])
 
-        return sorted(services)
+        return services
 
     def _build_managed_keys(self) -> list[AuthorizedKey]:
         """
@@ -1026,9 +1026,9 @@ class Plan:
         built from, so the state records the path the playbook writes.
 
         Returns:
-            list[Path]: The files' paths on the installed system, sorted.
+            list[Path]: The files' paths on the installed system.
         """
         files: list[Path] = []
         if self._wifi_profile_path is not None:
             files.append(self._wifi_profile_path)
-        return sorted(files)
+        return files
