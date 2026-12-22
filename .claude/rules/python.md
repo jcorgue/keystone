@@ -29,8 +29,9 @@ tests keep basic strictness (their own execution environment).
 
 ## Structure
 
-- Dependency direction is `cli → plan → contract → probe`, plus `cli → repo` and `cli → scaffold → contract, repo`. `probe.py` and `repo.py` must never
-  import the models. Every git call lives in `repo.py`.
+- Dependency direction is `cli → plan → contract → probe`, plus `cli → repo`, `cli → scaffold → contract, repo`,
+  and `cli → state` and `plan → state`. `probe.py`, `repo.py` and `state.py` must never import the models. Every git
+  call lives in `repo.py`.
 - Don't over-modularize. A helper used in one place lives next to its caller. A new module needs more than one
   consumer or a clearly separate responsibility.
 - No duplication: logic used twice goes into a helper; constants go into named module-level constants.
