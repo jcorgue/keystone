@@ -7,11 +7,14 @@ successful run: a failed run leaves the state as it was. Only keystone writes it
 atomically, keeping the previous state as `state.json.bak`. `state_version` covers the whole file: keystone migrates
 an older state when it reads it and refuses a newer one.
 
-This module imports nothing else from keystone but its version: the caller builds the state from the specs,
-the probes and the plan, and `plan` imports `Managed` to build what a run applies.
+This module imports nothing else from keystone but its version and its exceptions: the caller builds the state
+from the specs, the probes and the plan, and `plan` imports `Managed` to build what a run applies.
 """
 
 import itertools
+import os
+import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -23,12 +26,19 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    TypeAdapter,
+    ValidationError,
     field_validator,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
 
 from .__version__ import __version__
+from .exceptions import StateMissing, StateNotWritten, StateTooNew, StateUnreadable
+
+# ----------------------
+# Constants
+# ----------------------
 
 _STATE_VERSION = 1
 """The current format of the state file. Raised only on a breaking change, with a migration from the previous one."""
@@ -46,8 +56,11 @@ _GPT_DISK_GUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 """A GPT disk GUID as `blkid` prints it, e.g. `5f3c9a1e-7b2d-4e8f-9c61-0a4d2b7e1f33`."""
 _MBR_DISK_SIGNATURE = r"[0-9a-f]{8}"
 """An MBR disk signature as `blkid` prints it, without `0x`, e.g. `c6c05edf`."""
-PartitionTableId = Annotated[str, StringConstraints(pattern=rf"^(?:{_GPT_DISK_GUID}|{_MBR_DISK_SIGNATURE})$")]
-"""The identifier of a GPT or `msdos` partition table, lowercase as `blkid` prints it, so `apply` compares it as is."""
+
+
+# ----------------------
+# Helpers
+# ----------------------
 
 
 def _sorted_unique[T: (str, Path)](items: list[T]) -> list[T]:
@@ -63,10 +76,75 @@ def _sorted_unique[T: (str, Path)](items: list[T]) -> list[T]:
     return sorted(set(items))
 
 
+def _migrate(data: dict[str, Any], version: int) -> dict[str, Any]:
+    """
+    Bring a state written in an older `state_version` to the current one, one version at a time.
+
+    Args:
+        data: The state as it was read, not validated.
+        version: Its `state_version`.
+
+    Returns:
+        The state in the current format, not validated yet. Unchanged when it already is, or when `version` is not a
+        version keystone ever wrote: validating it then fails.
+    """
+    for from_version in range(version, _STATE_VERSION):
+        data = _MIGRATIONS[from_version](data)
+    return data
+
+
+def _describe(error: ValidationError) -> str:
+    """
+    Sum up why the state file doesn't parse or match the models, one `location: message` per error, without the
+    values themselves.
+
+    Args:
+        error: What pydantic raised.
+
+    Returns:
+        The errors, separated by `; `.
+    """
+    return "; ".join(
+        f"{'.'.join(str(part) for part in item['loc']) or 'file'}: {item['msg']}"
+        for item in error.errors(include_url=False)
+    )
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Make a rename in `directory` survive a crash: the new entry is on disk once its directory is synced."""
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+# ----------------------
+# Types
+# ----------------------
+
+PartitionTableId = Annotated[str, StringConstraints(pattern=rf"^(?:{_GPT_DISK_GUID}|{_MBR_DISK_SIGNATURE})$")]
+"""The identifier of a GPT or `msdos` partition table, lowercase as `blkid` prints it, so `apply` compares it as is."""
+
 _NameSet = Annotated[list[str], AfterValidator(_sorted_unique)]
 """A set of names stored as a sorted list without duplicates: equal sets compare and serialize equal."""
 _PathSet = Annotated[list[Path], AfterValidator(_sorted_unique)]
 """A set of paths stored as a sorted list without duplicates: equal sets compare and serialize equal."""
+
+type _Migration = Callable[[dict[str, Any]], dict[str, Any]]
+
+_MIGRATIONS: dict[int, _Migration] = {}
+"""
+The migration from each `state_version` to the next, keyed by the version it migrates from: `read` applies them in
+order, on the raw data, before validating it. Every version from 1 to `_STATE_VERSION - 1` needs one; a test checks it.
+"""
+_RAW_STATE = TypeAdapter(dict[str, Any])
+"""Parses the state file as a JSON object without validating it, so its `state_version` is read before the models."""
+
+
+# ----------------------
+# Models
+# ----------------------
 
 
 class _StateModel(BaseModel):
@@ -262,7 +340,24 @@ class State(_StateModel):
             StateTooNew: If a newer keystone wrote it: this one can't know what its fields mean, and would drop them.
             StateUnreadable: If the file can't be read, isn't JSON or doesn't match the models.
         """
-        raise NotImplementedError
+        path = _SYSTEM_ROOT / STATE_PATH
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError as err:
+            raise StateMissing(path) from err
+        except OSError as err:
+            raise StateUnreadable(path, err.strerror or str(err)) from err
+
+        try:
+            data = _RAW_STATE.validate_json(raw)
+            version = data.get("state_version")
+            if isinstance(version, int):
+                if version > _STATE_VERSION:
+                    raise StateTooNew(path, version, _STATE_VERSION, __version__)
+                data = _migrate(data, version)
+            return cls.model_validate(data)
+        except ValidationError as err:
+            raise StateUnreadable(path, _describe(err)) from err
 
     def write(self, root: Path = _SYSTEM_ROOT) -> None:
         """
@@ -279,4 +374,24 @@ class State(_StateModel):
         Raises:
             StateNotWritten: If the file can't be written, e.g. a full disk; the previous state is left as it was.
         """
-        raise NotImplementedError
+        path = root / STATE_PATH
+
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                "w", dir=path.parent, prefix=f".{path.name}.", delete_on_close=False, encoding="utf-8"
+            ) as temp:
+                temp.write(self.model_dump_json(indent=4))
+                temp.flush()
+                os.fsync(temp.fileno())
+
+                if path.exists():
+                    backup = root / STATE_PATH_BAK
+                    backup.unlink(missing_ok=True)
+                    backup.hardlink_to(path)
+
+                Path(temp.name).replace(path)
+            _fsync_directory(path.parent)
+
+        except OSError as err:
+            raise StateNotWritten(path, err.strerror or str(err)) from err
