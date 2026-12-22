@@ -6,7 +6,8 @@ That is the LVM layout `keystone init` generates, without encryption: `/boot` on
 swap, `/` (40 GiB) and `/home` (the rest of the disk) on logical volumes of `vg0`. Besides the disks, the checks cover
 the boot, the system config `init` asked for (hostname, user, timezone, keymap…) and what `init` leaves at its
 defaults (root locked, no domain, predictable interface names, video drivers detected, no paru), `machine.yml`, the
-working copy, keystone itself (for `apply`), and that a second install changes nothing (UEFI only).
+working copy, keystone itself (for `apply`), the state file, that `init` names the disk by its stable link, and that
+a second install changes nothing (UEFI only).
 
 The VM has a second disk, which the install must leave alone: an open LUKS container and an active volume group,
 `data`, with a file on it. The target disk holds what a previous encrypted install would leave: a volume group,
@@ -17,6 +18,7 @@ Each firmware gets one install, shared by every check of the module, so a failur
 without reinstalling for each one.
 """
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -28,6 +30,7 @@ from tests.fixtures import GIB, LIVE_REPO
 from tests.fixtures.sandbox import (
     EXTRA_DISK,
     TARGET_DISK,
+    TARGET_DISK_BY_ID,
     Firmware,
     KeystoneSandbox,
     Scenario,
@@ -405,3 +408,41 @@ def test_working_copy(installed: Installed, scenario: Scenario):
     assert vm.run(f"stat --format=%U {path}").stdout.strip() == scenario.user
     assert vm.run(f"git -C {path} rev-parse HEAD").stdout.strip() == installed.commit
     assert vm.run(f"git -C {path} remote get-url origin").stdout.strip() == f"file://{LIVE_REPO}"
+
+
+def test_init_names_the_disk_by_id(installed: Installed, scenario: Scenario):
+    """
+    Test that `keystone init` wrote the disk's stable link in the config, not its kernel name, which can name another
+    disk after a reboot.
+    """
+    path = f"/home/{scenario.user}/keystone-config/hosts/{scenario.host}/install.yml"
+    install = yaml.safe_load(installed.vm.run(f"cat {path}").stdout)
+
+    assert install["disks"]["disk"] == TARGET_DISK_BY_ID
+
+
+def test_state_file(installed: Installed, scenario: Scenario):
+    """
+    Test that the install recorded the state `apply` reads (ADR-0011): root-only, with the disk's partition table
+    identifier as `blkid` reads it on the installed system, the user, and generation 1 at the installed commit with
+    what the config declared (SSH is enabled).
+    """
+    vm = installed.vm
+    path = "/var/lib/keystone/state.json"
+
+    modes = vm.run(f"stat --format='%U %a' {path} {path.rsplit('/', 1)[0]}", sudo=True).stdout.split()
+    assert modes == ["root", "600", "root", "700"]
+    state = json.loads(vm.run(f"cat {path}", sudo=True).stdout)
+    ptuuid = vm.run(f"blkid --probe --match-tag PTUUID --output value {TARGET_DISK}", sudo=True).stdout.strip()
+
+    assert state["state_version"] == 1
+    assert state["install"]["disk"] == {"ptuuid": ptuuid, "stable_path": TARGET_DISK_BY_ID}
+    assert state["install"]["user"] == scenario.user
+    [generation] = state["generations"]
+    assert (generation["number"], generation["commit"], generation["keystone_version"]) == (
+        1,
+        installed.commit,
+        __version__,
+    )
+    assert "openssh" in generation["managed"]["packages"]
+    assert generation["managed"]["services"] == ["sshd"]
