@@ -121,6 +121,11 @@ _PARU_DEPENDENCIES = ["git"]
 """Runtime dependencies of paru, which makepkg won't install: it runs without --syncdeps, so a missing one fails the
 build."""
 
+_NETWORK_MANAGER_PACKAGE = "networkmanager"
+"""Package the `network` role installs on every system, whatever the config says."""
+_NETWORK_MANAGER_SERVICE = "NetworkManager"
+"""Service the `network` role enables on every system, whatever the config says."""
+
 _WIFI_PROFILE_DIR = Path("/etc/NetworkManager/system-connections")
 """Where NetworkManager reads its connection profiles: the Wi-Fi one is named after its SSID."""
 
@@ -435,11 +440,16 @@ class Plan:
 
     def _network_vars(self) -> dict[str, Any]:
         """
-        Variables of the `network` role: the hosts file, and the Wi-Fi profile's path when Wi-Fi is enabled.
+        Variables of the `network` role: the hosts file, the NetworkManager package and service, and the Wi-Fi
+        profile's path when Wi-Fi is enabled.
         """
         network = self._system_spec.network
         domain = network.domain or "localdomain"
-        network_vars: dict[str, Any] = {"hosts_entry": f"127.0.1.1 {network.hostname} {network.hostname}.{domain}"}
+        network_vars: dict[str, Any] = {
+            "hosts_entry": f"127.0.1.1 {network.hostname} {network.hostname}.{domain}",
+            "network_manager_package": _NETWORK_MANAGER_PACKAGE,
+            "network_manager_service": _NETWORK_MANAGER_SERVICE,
+        }
         if network.wifi.enabled:
             network_vars["wifi_profile_path"] = str(_WIFI_PROFILE_DIR / f"{network.wifi.ssid}.nmconnection")
         return network_vars

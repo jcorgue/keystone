@@ -1,5 +1,5 @@
 ---
 - name: Enable network manager
   ansible.builtin.service:
-    name: '{{ _network_manager_service }}'
+    name: '{{ keystone.network_manager_service }}'
     enabled: true

@@ -10,7 +10,7 @@
 
 - name: Install network manager
   community.general.pacman:
-    name: '{{ _network_manager_pkg }}'
+    name: '{{ keystone.network_manager_package }}'
     state: present
   notify: Enable network manager
 

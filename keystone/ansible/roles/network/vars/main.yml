@@ -1,6 +1,3 @@
 ---
 _hostname_path: '/etc/hostname'
 _etc_hosts_path: '/etc/hosts'
-
-_network_manager_pkg: networkmanager
-_network_manager_service: NetworkManager
