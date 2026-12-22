@@ -367,11 +367,14 @@ class State(_StateModel):
             raise StateUnreadable(path, err.strerror or str(err)) from err
 
         try:
+            # The version is read before the models: validated first, a newer state would fail on its unknown fields
+            # and report "unreadable" instead of "update keystone". A missing or non-integer one is left to the models
             data = _RAW_STATE.validate_json(raw)
             version = data.get("state_version")
             if isinstance(version, int):
                 if version > _STATE_VERSION:
                     raise StateTooNew(path, version, _STATE_VERSION, __version__)
+                # A no-op for a state already in the current version: `_migrate` only runs the steps it lacks
                 data = _migrate(data, version)
             return cls.model_validate(data)
         except ValidationError as err:
@@ -396,19 +399,26 @@ class State(_StateModel):
 
         try:
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            # In the same directory, so the rename below stays on one file system, where it is atomic. The file is
+            # created with mode 0600, and deleted on the way out if anything fails before the rename
             with tempfile.NamedTemporaryFile(
                 "w", dir=path.parent, prefix=f".{path.name}.", delete_on_close=False, encoding="utf-8"
             ) as temp:
                 temp.write(self.model_dump_json(indent=4))
+                # `flush` hands Python's buffer to the kernel, `fsync` gets it to the disk. Without both, a crash
+                # right after the rename could leave `state.json` pointing to an empty file
                 temp.flush()
                 os.fsync(temp.fileno())
 
+                # A hard link, not a rename of `state.json` to `.bak`: `state.json` exists at every moment, so a crash
+                # here never leaves the machine without a state (`apply` would then refuse it as never installed)
                 if path.exists():
                     backup = root / STATE_PATH_BAK
                     backup.unlink(missing_ok=True)
                     backup.hardlink_to(path)
 
                 Path(temp.name).replace(path)
+            # The rename lives in the directory: until the directory is on disk, a crash can undo it
             _fsync_directory(path.parent)
 
         except OSError as err:
