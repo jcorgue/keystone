@@ -1,0 +1,45 @@
+{
+    "state_version": 1,
+    "install": {
+        "snapshot": {
+            "disks": {
+                "layout": "lvm",
+                "partitions": {"efi": "1GiB", "swap": "8GiB", "root": "100%FREE"},
+                "encryption": {"enabled": true},
+                "lvm_config": {"vg_name": "vg0"}
+            },
+            "system": {"hostname": "laptop", "locale": "en_US.UTF-8", "timezone": "Europe/Madrid"}
+        },
+        "disk": {
+            "ptuuid": "5f3c9a1e-7b2d-4e8f-9c61-0a4d2b7e1f33",
+            "stable_path": "/dev/disk/by-id/nvme-Samsung_SSD_980_1TB_S64ANS0T123456"
+        },
+        "user": "alice"
+    },
+    "generations": [
+        {
+            "number": 1,
+            "commit": "3f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
+            "keystone_version": "0.1.0",
+            "applied_at": "2026-12-20T10:00:00Z",
+            "managed": {
+                "packages": ["gdm", "git", "gnome", "mesa", "neovim", "openssh", "paru-bin", "zsh"],
+                "services": ["gdm", "sshd"],
+                "authorized_keys": [{"user": "alice", "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample alice@laptop"}],
+                "files": ["/etc/NetworkManager/system-connections/home.nmconnection"]
+            }
+        },
+        {
+            "number": 2,
+            "commit": "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+            "keystone_version": "0.1.0",
+            "applied_at": "2026-12-21T18:30:00Z",
+            "managed": {
+                "packages": ["gdm", "git", "gnome", "mesa", "neovim", "openssh", "paru-bin", "ripgrep", "zsh"],
+                "services": ["gdm", "sshd"],
+                "authorized_keys": [{"user": "alice", "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample alice@laptop"}],
+                "files": ["/etc/NetworkManager/system-connections/home.nmconnection"]
+            }
+        }
+    ]
+}

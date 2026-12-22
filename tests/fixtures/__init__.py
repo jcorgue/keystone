@@ -25,6 +25,7 @@ from .constants import (
     ROOT_PASSWORD_HASH,
     ROOT_SSH_KEY,
     SSH_KEY,
+    STATE_V1,
     VALID_HOST,
     VALID_INSTALL_FILE,
     VALID_REPO,
