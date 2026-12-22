@@ -176,6 +176,9 @@ def install(
 ) -> None:
     """
     Install Arch Linux from the config of a host in a config repo.
+
+    Once the run succeeds, it records what it installed in /var/lib/keystone/state.json on the new system, which
+    keystone apply needs. A failed run records nothing.
     """
     # Reject invalid option combinations before anything else, including the confirmation prompt
     if from_role and skip_roles:
