@@ -42,6 +42,8 @@ from .exceptions import StateMissing, StateNotWritten, StateTooNew, StateUnreada
 
 _STATE_VERSION = 1
 """The current format of the state file. Raised only on a breaking change, with a migration from the previous one."""
+_FIRST_STATE_VERSION = 1
+"""The format of the first release: no state keystone wrote has an older one, so `read` never migrates from below it."""
 STATE_PATH = Path("var/lib/keystone/state.json")
 """The state file, relative to the root of the system it describes: `/` in `apply`, the target's root in `install`."""
 STATE_PATH_BAK = STATE_PATH.with_name("state.json.bak")
@@ -88,6 +90,8 @@ def _migrate(data: dict[str, Any], version: int) -> dict[str, Any]:
         The state in the current format, not validated yet. Unchanged when it already is, or when `version` is not a
         version keystone ever wrote: validating it then fails.
     """
+    if version < _FIRST_STATE_VERSION:
+        return data
     for from_version in range(version, _STATE_VERSION):
         data = _MIGRATIONS[from_version](data)
     return data
@@ -136,7 +140,8 @@ type _Migration = Callable[[dict[str, Any]], dict[str, Any]]
 _MIGRATIONS: dict[int, _Migration] = {}
 """
 The migration from each `state_version` to the next, keyed by the version it migrates from: `read` applies them in
-order, on the raw data, before validating it. Every version from 1 to `_STATE_VERSION - 1` needs one; a test checks it.
+order, on the raw data, before validating it. Every version from `_FIRST_STATE_VERSION` to `_STATE_VERSION - 1` needs
+one; a test checks it.
 """
 _RAW_STATE = TypeAdapter(dict[str, Any])
 """Parses the state file as a JSON object without validating it, so its `state_version` is read before the models."""
