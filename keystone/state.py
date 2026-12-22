@@ -230,6 +230,19 @@ class Generation(_StateModel):
 
 
 class State(_StateModel):
+    """
+    What keystone did on this machine: the install config and disk it installed, and every successful run since.
+
+    - `install`: decided once by `install` and never changed: the install snapshot (`InstallSpec.snapshot()`), the
+      installed disk's identity (ADR-0012) and the user account.
+    - `generations`: one per successful run that changed something, oldest first, the last 20 only, each with what it
+      applied from the config (`managed`, ADR-0004). Never empty; the numbers grow, and the last one describes the
+      last completed run.
+
+    It holds no secret: it is built from the specs and probes, never from the `Plan`, whose secrets must stay out of
+    any file keystone writes.
+    """
+
     state_version: Literal[1]
     install: InstallRecord
     generations: Annotated[list[Generation], Field(min_length=1)]
