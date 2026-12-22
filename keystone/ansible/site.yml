@@ -19,7 +19,9 @@
   hosts: iso
   gather_facts: false
   vars:
-    _internet_check_url: https://archlinux.org
+    # Arch's endpoint for connectivity checks, the one its NetworkManager uses: a tiny static file. archlinux.org
+    # itself rate-limits and drops connections at times, which failed installs that were online
+    _internet_check_url: https://ping.archlinux.org/nm-check.txt
   tasks:
     # The configured Wi-Fi is how a machine without a cable reaches the mirrors; one that is already online (e.g.
     # through a cable) doesn't need it, and the network may not even be in range of the live ISO
@@ -50,10 +52,15 @@
           register: _iwctl
           changed_when: _iwctl.rc == 0
 
+    # Retried: one dropped connection shouldn't fail an install that is online
     - name: Check internet connectivity
       ansible.builtin.uri:
         url: '{{ _internet_check_url }}'
         method: GET
+      register: _connectivity
+      until: _connectivity.status == 200
+      retries: 5
+      delay: 3
 
 - name: Install the base system
   hosts: iso
