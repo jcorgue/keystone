@@ -1,10 +1,7 @@
 ---
-# paru-bin is the prebuilt binary of a tagged paru release: no Rust toolchain to install and nothing to compile
+# The package itself, `keystone.paru_package`, and its runtime dependencies come from plan.py
 _makepkg_cmd: makepkg --noconfirm
 _paru_bin: /usr/bin/paru
-_paru_repo: https://aur.archlinux.org/paru-bin.git
-_paru_build_dir: /home/{{ keystone.system.user.name }}/paru-bin
-_paru_pkg_pattern: 'paru-bin-[0-9]*.pkg.tar.zst'
-# Runtime dependency of paru, which makepkg won't install: it runs without --syncdeps, so a missing one fails the build
-_paru_dependencies:
-  - git
+_paru_repo: 'https://aur.archlinux.org/{{ keystone.paru_package }}.git'
+_paru_build_dir: '/home/{{ keystone.system.user.name }}/{{ keystone.paru_package }}'
+_paru_pkg_pattern: '{{ keystone.paru_package }}-[0-9]*.pkg.tar.zst'

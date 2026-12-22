@@ -1,10 +1,10 @@
 ---
 - name: Ensure paru runtime dependencies are installed
   community.general.pacman:
-    name: '{{ _paru_dependencies }}'
+    name: '{{ keystone.paru_dependencies }}'
     state: present
 
-- name: Ensure the paru-bin AUR repository is cloned
+- name: Ensure the paru AUR repository is cloned
   ansible.builtin.git:
     repo: '{{ _paru_repo }}'
     dest: '{{ _paru_build_dir }}'
@@ -53,7 +53,7 @@
   ansible.builtin.assert:
     that: _paru_version.rc == 0
     fail_msg: >-
-      paru-bin was installed but doesn't start: {{ _paru_version.stderr | trim }}.
-      It is probably linked against the libalpm of an older pacman: retry once paru-bin is updated on the AUR, or set
-      packages.install_paru to false.
+      {{ keystone.paru_package }} was installed but doesn't start: {{ _paru_version.stderr | trim }}.
+      It is probably linked against the libalpm of an older pacman: retry once {{ keystone.paru_package }} is updated
+      on the AUR, or set packages.install_paru to false.
     quiet: true

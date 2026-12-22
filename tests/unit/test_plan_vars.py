@@ -398,6 +398,23 @@ def test_wifi_interface_variable(secrets_env, full_plan):
     assert full_plan.ansible_vars["wifi_iface"] == WIFI_IFACE
 
 
+def test_wifi_profile_path(secrets_env, full_plan):
+    """
+    Test that the Wi-Fi profile is named after the SSID, in NetworkManager's connection profiles.
+    """
+    assert (
+        full_plan.ansible_vars["wifi_profile_path"]
+        == f"/etc/NetworkManager/system-connections/{WIFI_SSID}.nmconnection"
+    )
+
+
+def test_wifi_disabled_skips_profile(secrets_env, plan_for, install_data, system_data):
+    """
+    Test that without Wi-Fi there is no profile to write.
+    """
+    assert "wifi_profile_path" not in plan_for(install_data, system_data).ansible_vars
+
+
 def test_wifi_disabled_skips_interface(secrets_env, plan_for, install_data, system_data):
     """
     Test that without Wi-Fi no interface is detected or passed.

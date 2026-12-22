@@ -1,7 +1,7 @@
 ---
 - name: Install SSH package
   community.general.pacman:
-    name: '{{ _ssh_pkg }}'
+    name: '{{ keystone.ssh_package }}'
     state: present
 
 - name: Configure SSH port
@@ -40,5 +40,5 @@
 
 - name: Enable sshd service
   ansible.builtin.service:
-    name: '{{ _ssh_service }}'
+    name: '{{ keystone.ssh_service }}'
     enabled: true
