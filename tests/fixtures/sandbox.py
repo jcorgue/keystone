@@ -41,6 +41,9 @@ _LIVE_SOURCE = "/media/keystone"
 TARGET_DISK = "/dev/vda"
 """The VM's main disk, where every install goes. QEMU names virtio disks in the order of its command line, and
 `sandbox.sh` attaches this one first: `start` checks it, so a change in the order fails there, not in a test."""
+TARGET_DISK_BY_ID = "/dev/disk/by-id/virtio-keystone-vda"
+"""The stable link of `TARGET_DISK`: `sandbox.sh` gives it a serial, as real disks have, so udev links it by id. The
+extra disks have none, so they are only linked by path."""
 EXTRA_DISK = "/dev/vdb"
 """The VM's first extra disk (`Scenario.extra_disks`), which an install must leave alone."""
 _TARGET_DISK_SIZE = "64G"

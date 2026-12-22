@@ -11,7 +11,15 @@ import pytest
 
 from keystone.exceptions import ERROR_VALIDATION_ERROR, RepoPathNotEmpty, UncommittedChanges
 from tests.fixtures import LIVE_REPO
-from tests.fixtures.sandbox import EXTRA_DISK, TARGET_DISK, Firmware, KeystoneSandbox, Scenario, VmFactory
+from tests.fixtures.sandbox import (
+    EXTRA_DISK,
+    TARGET_DISK,
+    TARGET_DISK_BY_ID,
+    Firmware,
+    KeystoneSandbox,
+    Scenario,
+    VmFactory,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -78,15 +86,6 @@ def install_file(scenario: Scenario) -> str:
     The install file of the generated repo, relative to the repo: the path keystone's errors name.
     """
     return f"hosts/{scenario.host}/install.yml"
-
-
-@pytest.fixture(scope="module")
-def configured_disk(live: KeystoneSandbox, install_file: str) -> str:
-    """
-    The target disk as the generated config names it, the path keystone's errors show: `keystone init` writes the
-    stable link of `TARGET_DISK`, not its kernel name.
-    """
-    return live.run(f"sed -n 's/^  disk: \\([^ ]*\\).*/\\1/p' {LIVE_REPO}/{install_file}").stdout.strip()
 
 
 @pytest.fixture
@@ -183,9 +182,7 @@ def test_validate_reports_a_partition_larger_than_the_disk(
     assert install_file in result.stderr
 
 
-def test_install_refuses_a_vg_shared_with_another_disk(
-    shared_vg: KeystoneSandbox, scenario: Scenario, configured_disk: str
-):
+def test_install_refuses_a_vg_shared_with_another_disk(shared_vg: KeystoneSandbox, scenario: Scenario):
     """
     Test that `keystone install` refuses a volume group that spans the target disk and another one, naming both,
     before touching either disk. The config gives the target disk by a link, so this also checks that it is matched
@@ -194,8 +191,7 @@ def test_install_refuses_a_vg_shared_with_another_disk(
     result = _install_touching_no_disk(shared_vg, scenario)
 
     assert result.returncode == ERROR_VALIDATION_ERROR
-    assert configured_disk.startswith("/dev/disk/")
-    assert f"spans '{configured_disk}' and {EXTRA_DISK}" in result.stderr
+    assert f"spans '{TARGET_DISK_BY_ID}' and {EXTRA_DISK}" in result.stderr
 
 
 def test_install_refuses_a_vg_name_taken_on_another_disk(duplicated_vg: KeystoneSandbox, scenario: Scenario):
