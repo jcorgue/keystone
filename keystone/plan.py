@@ -4,8 +4,6 @@ Parsing of the user input into serialized data that Ansible can understand.
 This module exposes `Plan` object that will be consumed by Ansible through `runner` module.
 """
 
-# TODO: Avoid importing `convert_size_to_bytes` from `contract`. Maybe move those functions to `helpers` module
-
 from hashlib import pbkdf2_hmac
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
