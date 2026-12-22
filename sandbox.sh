@@ -20,6 +20,7 @@ MEM="${SANDBOX_MEM:-8G}"
 WAIT_TIMEOUT="${SANDBOX_WAIT_TIMEOUT:-300}"  # Seconds `start --wait` waits for SSH
 
 VDA="${SANDBOX_DIR}/arch.qcow2"
+VDA_SERIAL="keystone-vda"  # virtio-blk keeps 20 characters at most; udev links it as /dev/disk/by-id/virtio-keystone-vda
 EXTRA_DISK_PREFIX="${SANDBOX_DIR}/extra"  # extra1.qcow2, extra2.qcow2… attached as vdb, vdc…
 PID_FILE="${SANDBOX_DIR}/qemu.pid"
 SERIAL_LOG="${SANDBOX_DIR}/serial.log"
@@ -335,7 +336,11 @@ start() {
     -boot order="${BOOT_TYPE}"
     -drive file="${iso}",media=cdrom,readonly=on,index=0
     -drive file="${SEED_ISO}",media=cdrom,readonly=on,index=1
-    -drive file="${VDA}",if=virtio,format=qcow2
+    # The main disk has a serial, so udev links it in /dev/disk/by-id as on real hardware; the extra disks have none,
+    # so they only have a by-path link. QEMU only takes a serial on the device, so every disk is one, in order: vda
+    # first, then vdb…
+    -drive file="${VDA}",if=none,id=vda,format=qcow2
+    -device virtio-blk-pci,drive=vda,serial="${VDA_SERIAL}"
     -virtfs local,path="${REPO_DIR}",mount_tag="${SOURCE_MOUNT_TAG}",security_model=none,readonly=on
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:"${SSH_PORT}"-:22
     -device virtio-net-pci,netdev=net0
@@ -346,11 +351,12 @@ start() {
   )
 
   # Append the extra disks to the VM (if any)
-  local f
+  local f i=0
   for f in "${EXTRA_DISK_PREFIX}"*.qcow2; do
     [[ -f "${f}" ]] || continue
+    i=$((i + 1))
     # shellcheck disable=SC2054
-    qemu_args+=(-drive file="${f}",if=virtio,format=qcow2)
+    qemu_args+=(-drive "file=${f},if=none,id=extra${i},format=qcow2" -device "virtio-blk-pci,drive=extra${i}")
   done
 
   if [[ "${BOOT_MODE}" == "uefi" ]]; then
