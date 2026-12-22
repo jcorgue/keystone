@@ -44,11 +44,13 @@ config repo ──► contract (validate) ──► plan (compute) ──► run
 | `scaffold.py` | Renders the templates in `templates/` into a new config repo and commits it (`keystone init`); hashes the password |
 | `plan.py` | Turns a validated config into the concrete variables Ansible needs (partition table, mounts, LVM, LUKS, hooks, packages), grouped by the role or play that reads them |
 | `runner.py` | The **only** module that touches `ansible-runner` |
+| `state.py` | The state file, `/var/lib/keystone/state.json`: its models, how a run's generation is added, and its atomic write and versioned read (see [State](#state-target)) |
 | `exceptions.py` | Exceptions carrying structured data and an `exit_code`; they never terminate the process |
 | `cli/` | Typer app, one module per subcommand; renders exceptions; owns process exit |
 
-Dependencies run one way: `cli → plan → contract → probe`, plus `cli → repo` and `cli → scaffold → contract, repo`.
-`probe` and `repo` import nothing from keystone except `exceptions`.
+Dependencies run one way: `cli → plan → contract → probe`, plus `cli → repo`, `cli → scaffold → contract, repo`, and
+`cli → state` and `plan → state`. `probe` and `repo` import nothing from keystone except `exceptions`; `state` imports
+only `exceptions` and the version, so a state is never validated against today's config rules.
 
 ---
 
@@ -301,28 +303,49 @@ what `install` was given:
 `yaml.safe_dump` quotes any ref that YAML would read as another type, such as a short commit like `1234567`, so
 the file always loads back into the model.
 
-Proposed shape:
+The state file is defined by the models in `state.py` and decided in ADR-0011 (what it holds, when it is written,
+how it is versioned) and ADR-0012 (how the disk is identified). keystone manages machines it installed from scratch:
+`install` writes the first state, and `apply` refuses to run without one.
 
 ```jsonc
 {
   "state_version": 1,
-  "install_snapshot": { /* normalized InstallSpec, ADR-0003 */ },
-  "disk_id": "/dev/disk/by-id/nvme-...",
+  "install": {
+    "snapshot": { "disks": { /* InstallSpec.snapshot() */ } },
+    "disk": { "ptuuid": "5f3c9a1e-…", "stable_path": "/dev/disk/by-id/nvme-…" },
+    "user": "alice"
+  },
   "generations": [
     {
-      "number": 3,
+      "number": 1,
       "commit": "<sha of the config repo>",
-      "keystone_version": "0.2.0",
-      "applied_at": "2026-12-05T10:00:00Z",
-      "managed": { "packages": [], "services": [], "files": [] }  // ADR-0004
+      "keystone_version": "0.1.0",
+      "applied_at": "2026-12-20T10:00:00Z",
+      "managed": { "packages": ["openssh", "zsh"], "services": ["sshd"], "authorized_keys": [], "files": [] }
     }
   ]
 }
 ```
 
+- **`install`** is decided once and never changes. `InstallSpec.snapshot()` is the install config as plain JSON data,
+  without what doesn't shape the installed system (`disks.disk`, the passphrase's variable, `lvm_config` outside
+  LVM); it is compared as data, never validated back. The disk is identified by its partition table identifier,
+  read with `probe.disk_ptuuid` after partitioning; `stable_path` only names it in messages.
+- **`managed`** is `Plan.managed`: what the run applies because the config declares it, built from the same values
+  the playbook gets, so `apply` can remove what the config drops (ADR-0004). What every system gets (base packages,
+  GRUB, NetworkManager) is left out. `Managed` sorts its lists and drops duplicates, so equal sets compare equal.
+- **Generations** go oldest first and the last 20 are kept; `number` keeps counting. A run whose commit and `managed`
+  equal the last generation's (`State.is_unchanged`) adds none and doesn't write the file.
+- **Writes** (`State.write`) are atomic: a temporary file in the same directory (mode `0600`), `fsync`, a hard link
+  of the previous state as `state.json.bak`, `rename` over `state.json`, `fsync` of the directory (mode `0700`).
+  `install` writes under the target's root, still mounted, once the playbook has succeeded; `apply` writes in place.
+- **Reads** (`State.read`) always look at the running system's `/`. A `state_version` newer than keystone's is
+  refused before validating; an older one is migrated on the raw data (`_MIGRATIONS`), then validated. Reading never
+  rewrites the file. A sample of every released version stays in `tests/fixtures/data/`.
+
 `apply` flow: sync the mirror (`fetch` + `reset --hard`) → check `keystone.yml` requirements → validate →
-compare install snapshot → compute diff against the last generation's `managed` set → show plan → confirm → run →
-append generation.
+compare the install snapshot and the disk's identity → compute diff against the last generation's `managed` set →
+show plan → confirm → run → append a generation, unless nothing changed.
 
 Any destructive step (partitioning, removals) goes through an explicit plan-and-confirm gate.
 
