@@ -1,14 +1,20 @@
 """
-Suite of integration tests for the errors keystone reports on the live ISO before touching a disk.
+Suite of integration tests for the errors keystone reports on the live ISO before touching a disk, and for the
+package names keystone asks pacman for by itself, which only the official repositories can confirm.
 
 They share one live system with a generated repo, and never install.
 """
 
+import re
+import shlex
 import subprocess
 from collections.abc import Iterator
+from itertools import chain
 
 import pytest
 
+from keystone import plan
+from keystone.contract import ShellEnum
 from keystone.exceptions import ERROR_VALIDATION_ERROR, RepoPathNotEmpty, UncommittedChanges
 from tests.fixtures import LIVE_REPO
 from tests.fixtures.sandbox import (
@@ -26,6 +32,29 @@ pytestmark = pytest.mark.integration
 # ----------------------
 # Helpers
 # ----------------------
+
+
+def _keystone_packages() -> list[str]:
+    """
+    Return every package name keystone asks pacman for by itself, whatever the config declares: the base system,
+    GRUB, the video drivers of each vendor, each desktop environment, the shells `system.user.shell` offers, SSH,
+    NetworkManager and paru's dependencies. Built from the constants the plan reads, so a name added to them is checked
+    too.
+
+    paru itself is left out: it comes from the AUR, which pacman can't see. The standard scenario installs it.
+    """
+    return sorted(
+        {
+            *plan._BASE_SYSTEM_PACKAGES_LVM,
+            *plan._GRUB_EFI_PACKAGES,
+            *chain.from_iterable(plan._GPU_VENDOR_TO_DRIVERS_MAP.values()),
+            *chain.from_iterable(plan._DESKTOP_ENV_PACKAGES.values()),
+            *(shell.value for shell in ShellEnum),
+            plan._SSH_PACKAGE,
+            plan._NETWORK_MANAGER_PACKAGE,
+            *plan._PARU_DEPENDENCIES,
+        }
+    )
 
 
 def _remove_volume_group(vm: KeystoneSandbox, vg: str, devices: list[str]) -> None:
@@ -203,3 +232,20 @@ def test_install_refuses_a_vg_name_taken_on_another_disk(duplicated_vg: Keystone
 
     assert result.returncode == ERROR_VALIDATION_ERROR
     assert f"'vg0' already exists on {EXTRA_DISK}" in result.stderr
+
+
+def test_keystone_packages_exist(live: KeystoneSandbox):
+    """
+    Test that every package keystone picks by itself resolves in the official repositories, so a typo, or a package
+    Arch renames or drops, fails here and not halfway through a user's install, after the disk was wiped. Most of them
+    never reach a test VM: no scenario installs a desktop, and QEMU's is the only GPU ever detected.
+
+    Uses the same `pacman -Sp` as keystone's own check of `packages.extra`, which resolves groups (`gnome`, `plasma`)
+    like `pacman -S` does.
+    """
+    names = _keystone_packages()
+
+    result = live.run(f"pacman -Sp --print-format %n -- {shlex.join(names)}", check=False)
+
+    assert re.findall(r"target not found: (\S+)", result.stderr) == []
+    assert result.returncode == 0, result.stderr
