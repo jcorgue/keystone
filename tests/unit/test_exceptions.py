@@ -18,6 +18,7 @@ from keystone.exceptions import (
     HostNotFound,
     IncompatibleKeystoneVersion,
     InstallationFailed,
+    InstalledDiskUnidentified,
     InvalidConfig,
     InvalidRepo,
     InvalidYAMLConfigFile,
@@ -67,6 +68,7 @@ _EXIT_CODES = {
     CloneToRemoteRepo: 23,
     KeystonePackageMissing: 24,
     KeystonePackageVersionMismatch: 25,
+    InstalledDiskUnidentified: 26,
     InvalidConfig: 30,
     UnsupportedSchemaVersion: 40,
     IncompatibleKeystoneVersion: 41,
@@ -486,3 +488,13 @@ def test_state_unreadable_points_to_the_backup():
     Test that an unreadable state names the backup kept next to it.
     """
     assert "state.json.bak" in StateUnreadable(Path("/var/lib/keystone/state.json"), "bad").msg
+
+
+def test_installed_disk_unidentified_carries_the_disk():
+    """
+    Test that an install without a disk identity keeps the disk and names it.
+    """
+    error = InstalledDiskUnidentified("/dev/disk/by-id/nvme-test")
+
+    assert error.disk == "/dev/disk/by-id/nvme-test"
+    assert "'/dev/disk/by-id/nvme-test'" in error.msg

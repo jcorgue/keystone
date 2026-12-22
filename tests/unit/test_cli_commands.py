@@ -20,10 +20,22 @@ from keystone.cli.main import _version_callback, app
 from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
 from keystone.exceptions import ConfigFileNotFound, RefNotFound, RepoNotGitRoot, VolumeGroupsUnreadable
 from keystone.runner import PlaybookResult
-from tests.fixtures import DISK, VALID_HOST, VALID_REPO
+from keystone.state import STATE_PATH, AuthorizedKey, InstalledDisk, Managed, State
+from tests.fixtures import DISK, DISK_BY_ID, VALID_HOST, VALID_REPO
 
 WORKING_COPY = "/home/tester/keystone-config"
 """Where install clones a local repo by default: the home of the test repo's user."""
+HEAD_COMMIT = "3f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a39"
+"""The full commit HEAD of the test repo's checkout points to."""
+PTUUID = "5f3c9a1e-7b2d-4e8f-9c61-0a4d2b7e1f33"
+"""The partition table identifier of the installed disk."""
+MANAGED = Managed(
+    packages=["openssh", "zsh"],
+    services=["sshd"],
+    authorized_keys=[AuthorizedKey(user="tester", key="ssh-ed25519 A")],
+    files=[],
+)
+"""What the test plan's run applies from the config."""
 
 # ----------------------
 # Fixtures
@@ -39,14 +51,15 @@ def runner() -> CliRunner:
 
 
 @pytest.fixture
-def install_env(monkeypatch, make_install, make_system, install_data, system_data):
+def install_env(monkeypatch, tmp_path, make_install, make_system, install_data, system_data):
     """
     Mock everything `install` touches: the ISO, sentinel and package checks, the repo checkout, repo loading, the git
-    checks, the plan and the Ansible run.
+    checks, the plan, the Ansible run and the installed disk's probes. The target's root is `target_root`, a temporary
+    directory, where the state is written.
 
     Defaults describe a first run on the ISO, after bootstrap.sh built the running keystone's package, from a clean
-    repo on branch `main`, that succeeds. The checkout yields
-    the repo it is given, as a path. Tests tweak the returned namespace.
+    repo on branch `main`, that succeeds on a disk without a stable link. The checkout yields the repo it is given, as
+    a path. Tests tweak the returned namespace.
     """
 
     @contextmanager
@@ -62,8 +75,12 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
         system_spec=make_system(system_data),
         uncommitted_paths=MagicMock(return_value=[]),
         head_ref=MagicMock(return_value="main"),
-        plan=MagicMock(),
+        head_commit=MagicMock(return_value=HEAD_COMMIT),
+        plan=MagicMock(managed=MANAGED),
         run_install=MagicMock(return_value=PlaybookResult(status="successful", rc=0)),
+        disk_ptuuid=MagicMock(return_value=PTUUID),
+        disk_stable_path=MagicMock(return_value=None),
+        target_root=tmp_path,
     )
     env.load_host_config = MagicMock(return_value=(env.install_spec, env.system_spec))
     env.Plan = MagicMock(return_value=env.plan)
@@ -75,6 +92,10 @@ def install_env(monkeypatch, make_install, make_system, install_data, system_dat
     monkeypatch.setattr("keystone.cli.install.load_host_config", env.load_host_config)
     monkeypatch.setattr("keystone.cli.install.uncommitted_paths", env.uncommitted_paths)
     monkeypatch.setattr("keystone.cli.install.head_ref", env.head_ref)
+    monkeypatch.setattr("keystone.cli.install.head_commit", env.head_commit)
+    monkeypatch.setattr("keystone.cli.install.disk_ptuuid", env.disk_ptuuid)
+    monkeypatch.setattr("keystone.cli.install.disk_stable_path", env.disk_stable_path)
+    monkeypatch.setattr("keystone.cli.install.SYSTEM_ROOT", env.target_root)
     monkeypatch.setattr("keystone.cli.install.Plan", env.Plan)
     monkeypatch.setattr("keystone.cli.install.run_install", env.run_install)
     return env
@@ -523,6 +544,74 @@ def test_install_failed_run(install, install_env, status, rc):
     assert result.exit_code == 20
     assert status in result.stderr
     assert f"rc={rc}" in result.stderr
+
+
+def _written_state(install_env: SimpleNamespace) -> State:
+    """
+    Return the state `install` wrote under the test's target root.
+    """
+    return State.model_validate_json((install_env.target_root / STATE_PATH).read_text())
+
+
+def test_install_writes_the_state(install, install_env):
+    """
+    Test that a successful install records what it decided and generation 1: the install snapshot, the disk's
+    partition table identifier, the user, the full commit installed and what the run applied.
+    """
+    result = install()
+
+    assert result.exit_code == 0
+    state = _written_state(install_env)
+    assert state.install.snapshot == install_env.install_spec.snapshot()
+    assert state.install.disk == InstalledDisk(ptuuid=PTUUID, stable_path=DISK)
+    assert state.install.user == install_env.system_spec.system.user.name
+    [generation] = state.generations
+    assert (generation.number, generation.commit, generation.managed) == (1, HEAD_COMMIT, MANAGED)
+    install_env.disk_ptuuid.assert_called_once_with(DISK)
+
+
+def test_install_records_the_stable_path(install, install_env):
+    """
+    Test that the state names the disk by its stable link, when it has one, for later messages.
+    """
+    install_env.disk_stable_path.return_value = DISK_BY_ID
+    install()
+
+    assert _written_state(install_env).install.disk.stable_path == DISK_BY_ID
+
+
+@pytest.mark.parametrize("args", [[], ["--ref", "v1.0.1"]])
+def test_install_records_the_commit_not_the_ref(install, install_env, args):
+    """
+    Test that the state records the full commit installed, while the machine follows the branch or the ref given.
+    """
+    install(*args)
+
+    assert _written_state(install_env).generations[0].commit == HEAD_COMMIT
+    install_env.head_commit.assert_called_once_with(VALID_REPO)
+
+
+def test_install_failed_run_writes_no_state(install, install_env):
+    """
+    Test that a failed run leaves no state, so the last generation always describes a run that completed.
+    """
+    install_env.run_install.return_value = PlaybookResult(status="failed", rc=2)
+    install()
+
+    assert not (install_env.target_root / STATE_PATH).exists()
+    install_env.disk_ptuuid.assert_not_called()
+
+
+def test_install_disk_without_identifier(install, install_env):
+    """
+    Test that a disk without a partition table identifier after the install exits with 26 and writes no state.
+    """
+    install_env.disk_ptuuid.return_value = None
+    result = install()
+
+    assert result.exit_code == 26
+    assert f"'{DISK}'" in result.stderr
+    assert not (install_env.target_root / STATE_PATH).exists()
 
 
 def test_install_quiet_reaches_runner(install, install_env):
