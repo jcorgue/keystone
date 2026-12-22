@@ -558,8 +558,8 @@ def test_managed_of_every_feature(full_plan):
     assert managed.packages == sorted(set(managed.packages))
     assert managed.services == ["sddm", "sshd"]
     assert managed.authorized_keys == [
-        AuthorizedKey(user="tester", key=SSH_KEY),
         AuthorizedKey(user="root", key=ROOT_SSH_KEY),
+        AuthorizedKey(user="tester", key=SSH_KEY),
     ]
     assert managed.files == [Path(full_plan.ansible_vars["wifi_profile_path"])]
 
