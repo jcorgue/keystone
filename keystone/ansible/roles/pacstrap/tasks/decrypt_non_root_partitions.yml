@@ -25,7 +25,8 @@
   no_log: true
 
 - name: Get UUID of non-root encrypted partitions
-  ansible.builtin.command: 'blkid -s UUID -o value {{ item.device }}'
+  ansible.builtin.command:
+    argv: [blkid, -s, UUID, -o, value, '{{ item.device }}']
   register: _non_root_luks_devices_uuids
   changed_when: false
   loop: '{{ keystone.non_root_encryption_plan }}'
