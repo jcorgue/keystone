@@ -46,9 +46,10 @@
             mode: '0600'
           no_log: true
 
+        # argv, not a command line: an SSID may hold quotes or spaces
         - name: Connect to WiFi network
-          ansible.builtin.command: >
-            iwctl station '{{ keystone.wifi_iface }}' connect '{{ keystone.network.wifi.ssid }}'
+          ansible.builtin.command:
+            argv: [iwctl, station, '{{ keystone.wifi_iface }}', connect, '{{ keystone.network.wifi.ssid }}']
           register: _iwctl
           changed_when: _iwctl.rc == 0
 
