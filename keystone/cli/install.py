@@ -7,6 +7,10 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.console import Console, Group
+from rich.markup import escape
+from rich.table import Table
+from rich.text import Text
 
 from keystone.__version__ import __version__
 from keystone.contract import HOSTS_DIR, MANIFEST_FILE, InstallSpec, MachineConfig, SystemSpec, load_host_config
@@ -26,7 +30,7 @@ from keystone.repo import checkout, head_commit, head_ref, is_remote, uncommitte
 from keystone.runner import run_install
 from keystone.state import InstalledDisk, InstallRecord, State
 
-from ._shared import REPO_DIR_NAME, HostOption, RefOption, RepoArgument, handle_exceptions
+from ._shared import REPO_DIR_NAME, HostOption, RefOption, RepoArgument, handle_exceptions, print_success
 
 
 class _Role(StrEnum):
@@ -46,6 +50,9 @@ class _Role(StrEnum):
 
 _ROLE_ORDER: list[_Role] = list(_Role)
 """List with all the roles in execution order."""
+
+_SHORT_COMMIT_LENGTH = 12
+"""Characters of a commit's hash the install summary shows, as `git log --abbrev=12` would."""
 
 _HOME_DIR = Path("/home")
 """Parent of the user's home on the installed system, where a local repo is cloned by default."""
@@ -146,6 +153,68 @@ def _write_state(install_spec: InstallSpec, system_spec: SystemSpec, plan: Plan,
     State.new(install, plan.managed, commit).write(SYSTEM_ROOT)
 
 
+def _resume_command(repo: str, host: str, ref: str | None, clone_to: Path | None, role: str | None) -> list[str] | None:
+    """
+    Build the `install` command that resumes a failed run from the role it stopped in: the same repo, host, `--ref` and
+    `--clone-to`, plus `--from`. The options that are the user's choice for each run (`--quiet`, `--no-confirm`) are
+    left out, and so is `--force-wipe`: resuming from a role never wipes the disk again.
+
+    Returns:
+        list[str] | None: The command's arguments; None when there is no role to resume from: the task that failed is
+            outside a role, or in one `--from` doesn't take.
+    """
+    if role not in {r.value for r in _Role}:
+        return None
+    command = ["keystone", "install", "--host", host]
+    if ref is not None:
+        command += ["--ref", ref]
+    if clone_to is not None:
+        command += ["--clone-to", str(clone_to)]
+    return [*command, "--from", str(role), repo]
+
+
+def _print_summary(
+    console: Console, host: str, install_spec: InstallSpec, user: str, machine: MachineConfig, commit: str, remote: bool
+) -> None:
+    """
+    Print what was installed, and what to do next.
+
+    Args:
+        console: Where to print it.
+        host: The host of the config repo that was installed.
+        install_spec: The install config that was installed.
+        user: The user created on the installed system.
+        machine: What the installed system follows: a working copy cloned from a local repo, or the repo's URL.
+        commit: The full commit of the config repo that was installed.
+        remote: Whether the repo was a URL, which the machine follows directly.
+    """
+    disks = install_spec.disks
+    layout = f"{disks.layout}, encrypted" if disks.encryption.enabled else str(disks.layout)
+
+    table = Table(show_header=False, box=None, padding=(0, 2, 0, 0))
+    table.add_column(style="bold")
+    table.add_column()
+    rows = [
+        ("Host", host),
+        ("Disk", disks.disk),
+        ("Layout", layout),
+        ("User", user),
+        ("Commit", f"{commit[:_SHORT_COMMIT_LENGTH]} ({machine.ref})"),
+        ("Follows" if remote else "Config", machine.repo),
+    ]
+    for name, value in rows:
+        # Text, not markup: a path or a URL may hold brackets, which rich would read as tags
+        table.add_row(name, Text(value))
+
+    steps = (
+        "\n[bold]Next steps[/]\n"
+        "  1. Remove the installation medium.\n"
+        "  2. Reboot: [bold]reboot[/]\n"
+        f"  3. Log in as [bold]{escape(user)}[/]."
+    )
+    print_success(Group("Installation complete\n", table, steps), console)
+
+
 @app.command()
 @handle_exceptions
 def install(
@@ -172,7 +241,8 @@ def install(
     Install Arch Linux from the config of a host in a config repo.
 
     Once the run succeeds, it records what it installed in /var/lib/keystone/state.json on the new system, which
-    keystone apply needs. A failed run records nothing.
+    keystone apply needs, and prints a summary and the next steps. A failed run records nothing, and names the role
+    it stopped in with the --from command that resumes from it.
     """
     # Reject invalid option combinations before anything else, including the confirmation prompt
     if from_role and skip_roles:
@@ -235,7 +305,14 @@ def install(
     result = run_install(plan, quiet=quiet, skip_tags=[r.value for r in skipped] or None, wipe_disk=wipe_disk)
 
     if not result.succeeded:
-        raise InstallationFailed(result.status, result.rc)
+        raise InstallationFailed(
+            result.status,
+            result.rc,
+            result.failed_role,
+            result.failed_task,
+            _resume_command(repo, host, ref, clone_to, result.failed_role),
+        )
 
     # Only a successful run is recorded (ADR-0011)
     _write_state(install_spec, system_spec, plan, commit_sha)
+    _print_summary(ctx.obj.console, host, install_spec, system_spec.system.user.name, machine, commit_sha, remote)

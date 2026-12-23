@@ -10,7 +10,7 @@ from typing import Annotated, Literal, TextIO
 import click
 import typer
 from pydantic import ValidationError
-from rich.console import Console
+from rich.console import Console, RenderableType
 from rich.panel import Panel
 
 from keystone.__version__ import __issues_url__
@@ -52,9 +52,10 @@ HostOption = Annotated[str, typer.Option("--host", help="Host to use: a director
 # ----------------------
 
 
-def _print_panel(msg: str, panel_type: _PanelType, console: Console) -> None:
+def _print_panel(msg: RenderableType, panel_type: _PanelType, console: Console) -> None:
     """
-    Generic function to print a rich.Panel with a given type. The type determines the style of the panel.
+    Generic function to print a rich.Panel with a given type. The type determines the style of the panel. The content
+    is text with rich markup, or any rich renderable (a table, a group of them).
     """
     styles = {
         "info": ("Info", "white"),
@@ -78,9 +79,9 @@ def print_info(msg: str, console: Console) -> None:
     _print_panel(msg, panel_type="info", console=console)
 
 
-def print_success(msg: str, console: Console) -> None:
+def print_success(msg: RenderableType, console: Console) -> None:
     """
-    Print info in pretty format using `rich.Panel`.
+    Print a success in pretty format using `rich.Panel`: text, or any rich renderable.
     """
     _print_panel(msg, panel_type="success", console=console)
 
