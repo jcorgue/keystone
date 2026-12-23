@@ -137,6 +137,7 @@ _DEFAULT_INSTALL_PARU = False
 _DEFAULT_HOSTNAME = "keystone"
 _DEFAULT_IF_NAMES = False
 _DEFAULT_WIFI_ENABLED = False
+_SSID_MAX_BYTES = 32  # IEEE 802.11: an SSID is 1 to 32 bytes, of any value
 
 REST_OF_DISK_KEYWORD = "100%FREE"
 """Special value used by the user to choose all the remaining space in a partition."""
@@ -159,8 +160,8 @@ _HOSTNAME_PATTERN = re.compile(rf"^{_DNS_LABEL}$")
 _DOMAIN_PATTERN = re.compile(rf"^{_DNS_LABEL}(\.{_DNS_LABEL})*$")
 """Domain: one or more labels separated by dots."""
 
-_SSID_PATTERN = re.compile(r"^[\x20-\x7E]{1,32}$")
-"""IEEE 802.11 SSID: printable ASCII characters, 1-32 characters."""
+_CONTROL_CHARACTER_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
+"""ASCII control characters: a newline, a tab… A line of a NetworkManager key file can't hold them as they are."""
 
 _USERNAME_PATTERN = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 """POSIX portable username: lowercase start, alphanumeric/underscore/hyphen, <=32 chars"""
@@ -319,6 +320,34 @@ def _pattern_validator(
         return value
 
     return _validate
+
+
+def _validate_wifi_ssid(value: str) -> str:
+    """
+    Ensure an SSID fits IEEE 802.11 and a NetworkManager key file.
+
+    The limit is in bytes, not characters: an SSID with accents or emoji is UTF-8 and takes more bytes than it has
+    characters. Any other character is fine: the profile stores the SSID's bytes, and its file name is escaped
+    (https://github.com/jcorgue/keystone/issues/132).
+
+    Raises:
+        PydanticCustomError: `invalid_ssid_size`, if it is empty or longer than 32 bytes once encoded as UTF-8;
+            `invalid_ssid_character`, if it holds a control character.
+    """
+    size = len(value.encode())
+    if not 1 <= size <= _SSID_MAX_BYTES:
+        raise PydanticCustomError(
+            "invalid_ssid_size",
+            "An SSID has 1 to {maximum} bytes in UTF-8, '{value}' has {size}",
+            {"value": value, "size": size, "maximum": _SSID_MAX_BYTES},
+        )
+    if _CONTROL_CHARACTER_PATTERN.search(value):
+        raise PydanticCustomError(
+            "invalid_ssid_character",
+            "The SSID '{value}' holds a control character (a newline, a tab…), which keystone can't write",
+            {"value": value},
+        )
+    return value
 
 
 def _default_if_none(default_value: Any) -> Callable[[Any], Any]:
@@ -561,10 +590,7 @@ PasswordHash = Annotated[
     ),
 ]
 
-WiFiSSID = Annotated[
-    str,
-    Field(pattern=_SSID_PATTERN.pattern, description="WiFi network name (SSID)"),
-]
+WiFiSSID = Annotated[str, AfterValidator(_validate_wifi_ssid), Field(description="WiFi network name (SSID)")]
 
 SSHPublicKey = Annotated[
     str,

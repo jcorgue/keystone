@@ -16,7 +16,7 @@ network:
 
   wifi:
     enabled: false # Optional - Default: false - If true, export the env var below before `keystone install`
-    ssid: null # Required if enabled = true is set
+    ssid: null # Required if enabled = true is set - Up to 32 bytes: an accent or emoji takes 2 to 4
     passphrase_env_var: KEYSTONE_WIFI_PSK # Optional - Default: KEYSTONE_WIFI_PSK - Read from this env var, never stored here
 
 system:

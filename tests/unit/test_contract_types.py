@@ -286,21 +286,60 @@ def test_password_hash_invalid(validate, value):
     assert validation_errors(exc_info.value) == [((), "password_not_hashed", None)]
 
 
-@pytest.mark.parametrize("value", ["home", "My Network!", "a", "a" * 32, "free ascii ~"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "home",
+        "a",
+        "a" * 32,
+        "é" * 16,  # 32 bytes in UTF-8
+        "Casa/5G",
+        "../../x",
+        " lead space",
+        "back\\slash",
+        "a;b",
+        "it's",
+        "Café ☕",
+        "\x80",  # Not a control character for the key file: UTF-8 takes two bytes for it
+    ],
+)
 def test_wifi_ssid_valid(validate, value):
     """
-    Test that printable ASCII SSIDs of 1 to 32 characters are accepted.
+    Test that an SSID of 1 to 32 bytes in UTF-8 is accepted, whatever characters it holds besides control characters.
     """
     assert validate(WiFiSSID, value) == value
 
 
-@pytest.mark.parametrize("value", ["", "a" * 33, "café", "tab\there"])
-def test_wifi_ssid_invalid(validate, value):
+@pytest.mark.parametrize(
+    "value, size",
+    [
+        ("", 0),
+        ("a" * 33, 33),
+        ("é" * 17, 34),  # 17 characters, over the limit in bytes
+        ("☕" * 11, 33),
+    ],
+)
+def test_wifi_ssid_size(validate, value, size):
     """
-    Test that empty, too long and non-printable-ASCII SSIDs are rejected.
+    Test that an SSID outside 1 to 32 bytes is rejected, counting bytes in UTF-8 and not characters.
     """
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as exc_info:
         validate(WiFiSSID, value)
+
+    assert validation_errors(exc_info.value) == [
+        ((), "invalid_ssid_size", {"value": value, "size": size, "maximum": 32})
+    ]
+
+
+@pytest.mark.parametrize("value", ["new\nline", "tab\there", "carriage\rreturn", "nul\x00", "del\x7f"])
+def test_wifi_ssid_control_character(validate, value):
+    """
+    Test that an SSID with a control character is rejected.
+    """
+    with pytest.raises(ValidationError) as exc_info:
+        validate(WiFiSSID, value)
+
+    assert validation_errors(exc_info.value) == [((), "invalid_ssid_character", {"value": value})]
 
 
 @pytest.mark.parametrize(
