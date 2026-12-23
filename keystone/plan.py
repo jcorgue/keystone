@@ -4,6 +4,7 @@ Parsing of the user input into serialized data that Ansible can understand.
 This module exposes `Plan` object that will be consumed by Ansible through `runner` module.
 """
 
+import re
 from hashlib import pbkdf2_hmac
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
@@ -136,6 +137,12 @@ in it, `lvm2` and `efibootmgr` included: a system package is safer kept than rem
 _WIFI_PROFILE_DIR = Path("/etc/NetworkManager/system-connections")
 """Where NetworkManager reads its connection profiles: the Wi-Fi one is named after its SSID."""
 
+_IWD_PROFILE_DIR = Path("/var/lib/iwd")
+"""Where iwd, the live ISO's Wi-Fi daemon, reads its network profiles: one per SSID."""
+
+_IWD_VERBATIM_SSID_PATTERN = re.compile(r"[A-Za-z0-9 _-]+")
+"""SSIDs iwd names its profile after as they are; any other is hex-encoded (`man iwd.network`, NAMING)."""
+
 
 # ----------------------
 # Helper functions
@@ -164,6 +171,19 @@ def _wifi_profile_path(ssid: str) -> Path:
     if file_name.startswith("."):
         file_name = file_name.replace(".", "%2E", 1)
     return _WIFI_PROFILE_DIR / f"{file_name}.nmconnection"
+
+
+def _iwd_profile_path(ssid: str) -> Path:
+    """
+    Name the iwd profile of a WPA-PSK Wi-Fi network after its SSID, as iwd does: as it is when it holds only ASCII
+    letters, digits, spaces, `_` and `-`, else `=` followed by its UTF-8 bytes in lowercase hex. iwd ignores a profile
+    named otherwise (`storage_network_ssid_from_path` in iwd's `src/storage.c`).
+
+    Returns:
+        Path: The profile's path on the live ISO.
+    """
+    name = ssid if _IWD_VERBATIM_SSID_PATTERN.fullmatch(ssid) else f"={ssid.encode().hex()}"
+    return _IWD_PROFILE_DIR / f"{name}.psk"
 
 
 def _escape_key_file_value(value: str) -> str:
@@ -430,11 +450,12 @@ class Plan:
 
     def _live_iso_vars(self) -> dict[str, Any]:
         """
-        Variables of the play that prepares the live ISO: the wireless interface to connect with, if Wi-Fi is enabled.
+        Variables of the play that prepares the live ISO, if Wi-Fi is enabled: the wireless interface to connect with
+        and the path of iwd's profile.
         """
-        if not self._system_spec.network.wifi.enabled:
+        if self._wifi_ssid is None:
             return {}
-        return {"wifi_iface": wifi_interface()}
+        return {"wifi_iface": wifi_interface(), "wifi_iwd_profile_path": str(_iwd_profile_path(self._wifi_ssid))}
 
     def _setup_disks_vars(self) -> dict[str, Any]:
         """
