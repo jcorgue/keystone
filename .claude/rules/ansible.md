@@ -52,6 +52,10 @@ See `docs/development/architecture.md` § Execution contexts.
     no value.
 - `plan.py` passes data, never Jinja or a formatted command line: a list of packages, not a string with
   `{{ ... }}` or joined with spaces. The role formats it for the module or command that uses it.
+- A command that takes a config value passes it in `argv:`, never in a command line: `command:` splits its line with
+  shell quoting, so a quote or a space in the value (an SSID) breaks it.
+- A config value that names a file, or goes in a file with its own escaping (a NetworkManager key file), is escaped
+  in `plan.py`, by a tested helper: the role writes what it gets.
 - Role-internal variables are prefixed with `_` and live in the role's `vars/main.yml`.
 - Secrets never arrive via extravars or the environment. Read them from `keystone_secrets` (see
   `docs/development/architecture.md` § Secrets and ansible-runner) and mark consuming tasks `no_log: true`.
