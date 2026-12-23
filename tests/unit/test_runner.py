@@ -5,12 +5,16 @@ Suite of tests for `runner`: the inventory per lifecycle and `run_install`, the 
 import json
 import stat
 import sys
+from enum import StrEnum
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import ansible_runner
 import pytest
+import yaml
+from ansible.parsing.dataloader import DataLoader
+from ansible.template import Templar
 
 from keystone import runner
 from keystone.__version__ import __issues_url__
@@ -28,11 +32,45 @@ def _option(command: list[str], flag: str) -> str:
     return command[command.index(flag) + 1]
 
 
+def _extra_vars_args(command: list[str]) -> list[str]:
+    """
+    Return the value of every `-e` in a command line.
+    """
+    return [command[i + 1] for i, arg in enumerate(command) if arg == "-e"]
+
+
 def _extravars(command: list[str]) -> dict:
     """
     Return the extravars a command line passes inline (`-e '{...}'`).
     """
-    return json.loads(_option(command, "-e"))
+    (inline,) = [arg for arg in _extra_vars_args(command) if not arg.startswith("@")]
+    return json.loads(inline)
+
+
+def _vars_file_path(command: list[str]) -> Path:
+    """
+    Return the path of the extra vars file a command line passes (`-e @<path>`).
+    """
+    (path,) = [arg.removeprefix("@") for arg in _extra_vars_args(command) if arg.startswith("@")]
+    return Path(path)
+
+
+class _UnsafeLoader(yaml.SafeLoader):
+    """
+    Loads `!unsafe` strings as plain strings, to compare a vars file with the data it was written from.
+    """
+
+
+def _construct_unsafe(loader: yaml.SafeLoader, node: yaml.Node) -> str:
+    assert isinstance(node, yaml.ScalarNode)
+    return str(loader.construct_scalar(node))
+
+
+_UnsafeLoader.add_constructor("!unsafe", _construct_unsafe)
+
+
+class _Color(StrEnum):
+    RED = "red"
 
 
 @pytest.fixture
@@ -68,7 +106,7 @@ def fake_run(monkeypatch, private_data_dir):
     the kwargs: with `binary=`, ansible-runner silently left `playbook=` out of the command.
     """
     result = MagicMock(spec=ansible_runner.runner.Runner, status="successful", rc=0)
-    state = SimpleNamespace(kwargs=None, secrets_file=None, result=result)
+    state = SimpleNamespace(kwargs=None, secrets_file=None, vars_file=None, result=result)
 
     def _run(**kwargs):
         state.kwargs = kwargs
@@ -79,12 +117,14 @@ def fake_run(monkeypatch, private_data_dir):
             content=json.loads(path.read_text()),
         )
         state.private_dir_existed = private_data_dir.is_dir()
-        state.playbook_existed = (Path(kwargs["project_dir"]) / kwargs["cmdline"]).is_file()
+        state.playbook_existed = (Path(kwargs["project_dir"]) / runner._PLAYBOOK).is_file()
         built = ansible_runner.interface.init_runner(**kwargs)
         assert isinstance(built, ansible_runner.runner.Runner)
         state.runner = built
         state.config = built.config
         state.command = built.config.command
+        vars_path = _vars_file_path(built.config.command)
+        state.vars_file = SimpleNamespace(path=vars_path, text=vars_path.read_text())
         state.inventory = json.loads(Path(_option(built.config.command, "-i")).read_text())
         return state.result
 
@@ -196,23 +236,104 @@ def test_run_install_defaults(fake_run, fake_plan):
 @pytest.mark.parametrize("wipe_disk", [True, False])
 def test_run_install_extravars(fake_run, fake_plan, wipe_disk):
     """
-    Test that extravars carry the plan under `keystone`, the lifecycle, the issues URL, the wipe flag and only the path
-    to the secrets.
+    Test that the inline extravars carry the lifecycle, the issues URL, the wipe flag and only the path to the secrets,
+    and the extra vars file the plan under `keystone`.
     """
     runner.run_install(fake_plan, wipe_disk=wipe_disk)
     extravars = _extravars(fake_run.command)
 
+    assert yaml.load(fake_run.vars_file.text, Loader=_UnsafeLoader) == {"keystone": fake_plan.ansible_vars}
     assert set(extravars) == {
-        "keystone",
         "keystone_lifecycle",
         "keystone_issues_url",
         "keystone_wipe_disk",
         "keystone_secrets_path",
     }
-    assert extravars["keystone"] == fake_plan.ansible_vars
     assert extravars["keystone_lifecycle"] == "install"
     assert extravars["keystone_issues_url"] == __issues_url__
     assert extravars["keystone_wipe_disk"] is wipe_disk
+
+
+# ----------------------
+# Tests - unsafe config
+# ----------------------
+
+
+def test_vars_file_tags_every_string(fake_run, fake_plan):
+    """
+    Test that the extra vars file tags every string `!unsafe`, keys and `StrEnum` values included, and leaves numbers,
+    booleans and null as they are.
+    """
+    fake_plan.ansible_vars = {
+        "system_root": "/mnt",
+        "ssid": "{{ 7 * 6 }}",
+        "shell": _Color.RED,
+        "size": 3,
+        "on": True,
+        "none": None,
+        "l": ["a"],
+    }
+    runner.run_install(fake_plan, wipe_disk=False)
+    tags: list[tuple[str, str]] = []
+
+    def _walk(node: yaml.Node) -> None:
+        if isinstance(node, yaml.ScalarNode):
+            tags.append((node.value, node.tag))
+        elif isinstance(node, yaml.SequenceNode):
+            for item in node.value:
+                _walk(item)
+        elif isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                _walk(key)
+                _walk(value)
+
+    _walk(yaml.compose(fake_run.vars_file.text, Loader=_UnsafeLoader))
+
+    assert set(tags) == {
+        ("keystone", "!unsafe"),
+        ("system_root", "!unsafe"),
+        ("/mnt", "!unsafe"),
+        ("ssid", "!unsafe"),
+        ("{{ 7 * 6 }}", "!unsafe"),
+        ("shell", "!unsafe"),
+        ("red", "!unsafe"),
+        ("size", "!unsafe"),
+        ("3", "tag:yaml.org,2002:int"),
+        ("on", "!unsafe"),
+        ("true", "tag:yaml.org,2002:bool"),
+        ("none", "!unsafe"),
+        ("null", "tag:yaml.org,2002:null"),
+        ("l", "!unsafe"),
+        ("a", "!unsafe"),
+    }
+
+
+def test_vars_file(fake_run, fake_plan, private_data_dir):
+    """
+    Test that the extra vars file lives outside the persistent ansible-runner artifacts, readable only by its owner,
+    and is deleted once the run ends; and that the config isn't on the command line, which artifacts record.
+    """
+    runner.run_install(fake_plan, wipe_disk=False)
+
+    assert not fake_run.vars_file.path.is_relative_to(private_data_dir)
+    assert not fake_run.vars_file.path.exists()
+    assert "box" not in " ".join(fake_run.command)
+
+
+@pytest.mark.parametrize(
+    "dumper, rendered",
+    [(runner._UnsafeDumper, "[{{ 7 * 6 }}] 4"), (yaml.SafeDumper, "[42] 4")],  # Untagged: the Jinja runs
+)
+def test_ansible_does_not_template_unsafe_vars(dumper, rendered):
+    """
+    Test, with Ansible's own loader and templar (what `-e @file` goes through), that a string written by
+    `_UnsafeDumper` reaches a template as the literal text, Jinja included, while a number keeps its type.
+    """
+    loader = DataLoader()
+    variables = loader.load(yaml.dump({"keystone": {"ssid": "{{ 7 * 6 }}", "size": 3}}, Dumper=dumper))
+    templar = Templar(loader=loader, variables=variables)
+
+    assert templar.template("[{{ keystone.ssid }}] {{ keystone.size + 1 }}") == rendered
 
 
 # ----------------------

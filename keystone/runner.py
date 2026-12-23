@@ -6,6 +6,7 @@ This is the only module that interacts directly with Ansible.
 """
 
 import json
+import shlex
 import sys
 import tempfile
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import ansible_runner
+import yaml
 
 from .__version__ import __issues_url__
 from .plan import Plan
@@ -47,6 +49,29 @@ class _Lifecycle(StrEnum):
 
     INSTALL = "install"
     APPLY = "apply"
+
+
+class _UnsafeDumper(yaml.SafeDumper):
+    """
+    YAML dumper that writes every string tagged `!unsafe`, keys included, for the variables keystone passes to
+    Ansible. Numbers, booleans and null keep their type.
+
+    Ansible templates the strings of the variables a task reads: Jinja in a config value (an SSID with `{{ … }}`) would
+    run during the install, as root. Extra vars count as a trusted source in ansible-core 2.18 and 2.19 alike, so only
+    an unsafe value stays data. JSON can't carry the tag, so the variables travel in a YAML file (`-e @file`).
+    https://github.com/jcorgue/keystone/issues/136
+    """
+
+
+def _represent_unsafe(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
+    """
+    Represent a string as an `!unsafe` scalar.
+    """
+    return dumper.represent_scalar("!unsafe", str(value))
+
+
+_UnsafeDumper.add_representer(str, _represent_unsafe)  # Plain `str`: `SafeDumper` has its own for it
+_UnsafeDumper.add_multi_representer(str, _represent_unsafe)  # Its subclasses: the `StrEnum`s (`Shell`…)
 
 
 @dataclass(frozen=True)
@@ -85,13 +110,13 @@ def _inventory(plan: Plan, lifecycle: _Lifecycle) -> dict[str, Any]:
     is_install = lifecycle == _Lifecycle.INSTALL
 
     # Shared by every host. ansible-runner writes the inventory into the private data dir, so it must hold no secret.
-    # Only keystone's own values: Ansible templates inventory values, so the config reaches the roles through
-    # `keystone` alone (https://github.com/jcorgue/keystone/issues/136)
+    # Only keystone's own values: the config reaches the roles through `keystone` alone, passed unsafe (`_UnsafeDumper`)
     common_vars = {
         "system_root": plan.ansible_vars["system_root"],
         "ansible_python_interpreter": "/usr/bin/python",
         # Secrets stay out of extravars and of this inventory: keystone writes them to a temporary 0600 file, which
-        # this template reads when a task uses them. Consuming tasks set no_log
+        # this template reads when a task uses them. Consuming tasks set no_log. A lookup's result is unsafe: Ansible
+        # never templates a secret, whatever it holds
         "keystone_secrets": "{{ lookup('file', keystone_secrets_path) | from_json }}",
     }
     chroot = {
@@ -124,7 +149,7 @@ def _run_playbook(
     Run the bundled `site.yml` against a validated config, for one lifecycle.
 
     Resolves the playbook and roles shipped inside keystone/ansible/ and hands them to ansible-runner, with the
-    inventory of the lifecycle and the config as extravars.
+    inventory of the lifecycle and the config as an extra vars file, every string in it unsafe (`_UnsafeDumper`).
 
     ansible-runner records the command line (extravars included) and the child's full environment in
     `artifacts/<id>/command`, so secrets travel in a temporary 0600 file, read in Ansible as `keystone_secrets`,
@@ -152,12 +177,14 @@ def _run_playbook(
     with (
         as_file(files("keystone.ansible")) as ansible_root,
         tempfile.NamedTemporaryFile("w", prefix="keystone-secrets-", suffix=".json", delete_on_close=False) as secrets,
+        tempfile.NamedTemporaryFile("w", prefix="keystone-vars-", suffix=".yml", delete_on_close=False) as ansible_vars,
     ):
         json.dump(plan.secrets, secrets)
         secrets.close()
+        yaml.dump({"keystone": plan.ansible_vars}, ansible_vars, Dumper=_UnsafeDumper, allow_unicode=True)
+        ansible_vars.close()
 
         extravars = {
-            "keystone": plan.ansible_vars,
             "keystone_lifecycle": lifecycle,
             "keystone_issues_url": __issues_url__,
             "keystone_secrets_path": secrets.name,
@@ -166,8 +193,9 @@ def _run_playbook(
 
         result = ansible_runner.run(
             binary=_ANSIBLE_PLAYBOOK,
-            # With `binary`, ansible-runner builds a raw command that leaves out `playbook=`: pass it as an argument
-            cmdline=_PLAYBOOK,
+            # With `binary`, ansible-runner builds a raw command that leaves out `playbook=`: pass it as an argument,
+            # then the config, in the file `_UnsafeDumper` wrote
+            cmdline=f"{_PLAYBOOK} -e @{shlex.quote(ansible_vars.name)}",
             private_data_dir=_PRIVATE_DATA_DIR,
             project_dir=str(ansible_root),
             roles_path=str(ansible_root / "roles"),
