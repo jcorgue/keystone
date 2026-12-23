@@ -1,7 +1,7 @@
 ---
 - name: Create the partitions
   community.general.parted:
-    device: '{{ disk }}'
+    device: '{{ keystone.disks.disk }}'
     number: '{{ item.number }}'
     state: present
     unit: '{{ keystone.parted_unit }}'

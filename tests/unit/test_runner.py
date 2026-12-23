@@ -42,7 +42,6 @@ def fake_plan() -> SimpleNamespace:
     """
     return SimpleNamespace(
         ansible_vars={
-            "disks": {"disk": "/dev/vda"},
             "system_root": "/mnt",
             "network": {"hostname": "box"},
         },
@@ -248,11 +247,12 @@ def test_inventory_apply(fake_plan):
 @pytest.mark.parametrize("lifecycle", list(runner._Lifecycle))
 def test_inventory_common_vars(fake_plan, lifecycle):
     """
-    Test that every lifecycle shares the disk, system root and secrets lookup across hosts.
+    Test that every lifecycle shares the system root, the interpreter and the secrets lookup across hosts, and no
+    config value: the config reaches the roles through `keystone` only.
     """
     common_vars = runner._inventory(fake_plan, lifecycle)["all"]["vars"]
 
-    assert common_vars["disk"] == "/dev/vda"
+    assert set(common_vars) == {"system_root", "ansible_python_interpreter", "keystone_secrets"}
     assert common_vars["system_root"] == "/mnt"
     assert "keystone_secrets_path" in common_vars["keystone_secrets"]
 
