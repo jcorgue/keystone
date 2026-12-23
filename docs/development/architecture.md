@@ -138,6 +138,10 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
 
 - **Sizes** are `"<int> MiB|GiB"` (e.g. `"512 MiB"`). IEC binary units only — `MB`/`GB` are ambiguous between
   decimal and 1024-based, and `lsblk`/`parted` report binary.
+- **Partition sizes have no schema defaults**: `boot` and `root` are required, and without a size `swap`, `var` and
+  `home` get no partition. Partitioning is the most destructive choice in the config, so the contract never makes
+  up a size. `init` doesn't ask for them yet: it writes the fixed sizes above into `install.yml`, where the user
+  sees them before installing.
 - **`"100%FREE"`** means "all remaining space". At most one partition may use it; validation checks the
   remainder still clears that partition's minimum.
 - **Logical volume names** in `disks.lvm_config` must be distinct after defaults are applied. The volume

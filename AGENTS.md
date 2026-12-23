@@ -118,6 +118,7 @@ A change is done when:
 - Comments, docstrings and tests describe what the code does now. When behaviour changes or is removed, delete
   what referred to it instead of noting that it's gone: until the first release there is no old behaviour anyone
   knows, and history lives in the commits. Explaining why the current design is as it is stays.
+- No TODOs in the code: what is left to do goes in an issue, which a comment may link.
 - Code that isn't obvious (a workaround, a limit, a decision with discarded options) says why in its comment and links
   the issue or ADR that holds the full context. The comment must stand on its own; the link adds the details.
 - Link an issue by its full URL in code and in repo files (`https://github.com/jcorgue/keystone/issues/97`; in
@@ -154,6 +155,9 @@ of each logical change. Don't commit unless asked.
 When committing several changes in a row, make **one commit per command** and check its exit code before staging
 the next. A commit that fails a hook (e.g. a 51-character subject) leaves its files staged, and a chained next
 commit silently takes them in. Don't hide the exit code behind a pipe (`git commit … | grep`).
+
+Never skip a hook (`SKIP=<hook>`, `--no-verify`), even if the editor hooks already passed: pre-commit checks the
+exact staged content. If a hook fails for an unrelated reason, report it instead of skipping it.
 
 ## Branches and PRs
 
