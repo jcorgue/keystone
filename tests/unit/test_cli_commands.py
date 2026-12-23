@@ -2,6 +2,7 @@
 Suite of tests for the CLI commands: the root app, `validate` and `install`.
 """
 
+import shlex
 import shutil
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ from click.testing import Result
 from typer.testing import CliRunner
 
 from keystone.__version__ import __version__
+from keystone.cli import install as install_module
 from keystone.cli.main import _version_callback, app
 from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
 from keystone.exceptions import ConfigFileNotFound, RefNotFound, RepoNotGitRoot, VolumeGroupsUnreadable
@@ -544,6 +546,101 @@ def test_install_failed_run(install, install_env, status, rc):
     assert result.exit_code == 20
     assert status in result.stderr
     assert f"rc={rc}" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "args, options",
+    [
+        ([], []),
+        (["--ref", "v1.0.1", "--clone-to", "/srv/config"], ["--ref", "v1.0.1", "--clone-to", "/srv/config"]),
+        (["--quiet", "--no-confirm", "--force-wipe"], []),  # The user's choice for each run, never repeated
+    ],
+)
+def test_install_failed_in_a_role(install, install_env, args, options):
+    """
+    Test that a run that stopped in a role names the role and task, and the command that resumes from that role with
+    the same repo, host, `--ref` and `--clone-to`.
+    """
+    install_env.run_install.return_value = PlaybookResult(
+        "failed", 2, failed_role="network", failed_task="Ensure Wi-Fi"
+    )
+    result = install(*args)
+    resume = ["keystone", "install", "--host", VALID_HOST, *options, "--from", "network", str(VALID_REPO)]
+
+    assert result.exit_code == 20
+    assert "'network'" in result.stderr
+    assert "'Ensure Wi-Fi'" in result.stderr
+    assert shlex.join(resume) in result.stderr
+
+
+@pytest.mark.parametrize("role", [None, "not_a_role"])
+def test_install_failed_outside_a_role(install, install_env, role):
+    """
+    Test that a run that stopped outside a role, or in one `--from` doesn't take, names the task and offers no command
+    to resume.
+    """
+    install_env.run_install.return_value = PlaybookResult("failed", 2, failed_role=role, failed_task="Check internet")
+    result = install()
+
+    assert result.exit_code == 20
+    assert "'Check internet'" in result.stderr
+    assert "--from" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "role, command",
+    [
+        ("setup_disks", ["keystone", "install", "--host", "h", "--from", "setup_disks", "repo"]),
+        ("boot", ["keystone", "install", "--host", "h", "--from", "boot", "repo"]),
+        (None, None),
+        ("not_a_role", None),
+    ],
+)
+def test_resume_command(role, command):
+    """
+    Test that the resume command takes `--from` only for an install role.
+    """
+    assert install_module._resume_command("repo", "h", None, None, role) == command
+
+
+@pytest.mark.parametrize(
+    "repo, args, followed, label",
+    [
+        (str(VALID_REPO), [], WORKING_COPY, "Config"),
+        ("https://example.com/config.git", ["--ref", "v1.0.1"], "https://example.com/config.git", "Follows"),
+    ],
+)
+def test_install_prints_summary(install, install_env, repo, args, followed, label):
+    """
+    Test that a successful install prints what it installed: the host, disk, layout, user, the commit with the ref the
+    machine follows, and the working copy of a local repo or the URL of a remote one, then the next steps.
+    """
+    result = install(*args, repo=repo)
+    lines = [" ".join(line.strip("│ ").split()) for line in result.stdout.splitlines()]
+    ref = args[1] if args else "main"
+    disks = install_env.install_spec.disks
+
+    assert result.exit_code == 0
+    assert f"Host {VALID_HOST}" in lines
+    assert f"Disk {disks.disk}" in lines
+    assert f"Layout {disks.layout}" in lines
+    assert f"User {install_env.system_spec.system.user.name}" in lines
+    assert f"Commit {HEAD_COMMIT[:12]} ({ref})" in lines
+    assert f"{label} {followed}" in lines
+    assert install_env.system_spec.system.user.name in lines[-2]  # Last step: log in as the user
+
+
+def test_install_summary_encrypted(secrets_env, install, install_env, make_install, install_data):
+    """
+    Test that the summary says the disk is encrypted.
+    """
+    install_data["disks"]["encryption"] = {"enabled": True}
+    install_env.install_spec = make_install(install_data)
+    install_env.load_host_config.return_value = (install_env.install_spec, install_env.system_spec)
+    result = install()
+
+    assert result.exit_code == 0
+    assert f"{install_env.install_spec.disks.layout}, encrypted" in result.stdout
 
 
 def _written_state(install_env: SimpleNamespace) -> State:

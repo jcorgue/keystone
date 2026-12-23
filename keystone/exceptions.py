@@ -184,14 +184,45 @@ class NoDiskFound(KeystoneException):
 
 
 class InstallationFailed(KeystoneException):
-    """Raised when the Ansible run of an install doesn't succeed. Carries ansible-runner's status and exit code."""
+    """
+    Raised when the Ansible run of an install doesn't succeed. Carries ansible-runner's status and exit code, where
+    the run stopped, and the command that resumes it.
+    """
 
     exit_code = 20
 
-    def __init__(self, status: str, rc: int | None) -> None:
+    def __init__(
+        self,
+        status: str,
+        rc: int | None,
+        failed_role: str | None = None,
+        failed_task: str | None = None,
+        resume_command: list[str] | None = None,
+    ) -> None:
+        """
+        Args:
+            status: ansible-runner's final status, e.g. `failed` or `timeout`.
+            rc: The playbook's exit code; None if it never ran.
+            failed_role: The role of the task that stopped the run; None if it is outside a role or unknown.
+            failed_task: The task that stopped the run; None if unknown (e.g. a timeout).
+            resume_command: The `install` command that resumes from `failed_role` (`--from`); None when the run can
+                only be repeated: the task is outside a role, or none is known.
+        """
         self.status = status
         self.rc = rc
-        super().__init__(f"Installation {status} (rc={rc})")
+        self.failed_role = failed_role
+        self.failed_task = failed_task
+        self.resume_command = resume_command
+
+        msg = f"Installation {status} (rc={rc})"
+        if failed_task is not None:
+            where = f"role '{failed_role}', task" if failed_role is not None else "task"
+            msg += f" in {where} '{failed_task}'"
+        if resume_command is not None:
+            msg += f".\nFix the cause, then resume from that role with:\n\n  {shlex.join(resume_command)}"
+        elif failed_task is not None:
+            msg += ".\nFix the cause, then run the install again."
+        super().__init__(msg)
 
 
 class NotArchISOEnvironment(KeystoneException):

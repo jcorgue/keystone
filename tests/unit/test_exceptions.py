@@ -406,6 +406,19 @@ def test_installation_failed_carries_the_run():
     assert "rc=254" in error.msg
 
 
+def test_installation_failed_names_where_it_stopped():
+    """
+    Test that a failed install keeps the role and task it stopped in and the command that resumes it, and shows them.
+    """
+    command = ["keystone", "install", "--host", "h", "--from", "network", "/root/my config"]
+    error = InstallationFailed("failed", 2, "network", "Ensure Wi-Fi", command)
+
+    assert (error.failed_role, error.failed_task, error.resume_command) == ("network", "Ensure Wi-Fi", command)
+    assert "'network'" in error.msg
+    assert "'Ensure Wi-Fi'" in error.msg
+    assert "keystone install --host h --from network '/root/my config'" in error.msg  # Quoted for a shell
+
+
 def test_mutually_exclusive_opts_names_both():
     """
     Test that the error keeps both options, and names them.
