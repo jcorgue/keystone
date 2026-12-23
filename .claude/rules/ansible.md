@@ -41,8 +41,9 @@ See `docs/development/architecture.md` § Execution contexts.
 
 ## Variables
 
-- The config arrives as a single namespaced extravar, `keystone`. Read user values from it. Don't re-derive in
-  Jinja what `plan.py` already computes: complex logic belongs in Python, where it is tested.
+- The config arrives as a single namespaced variable, `keystone`, every string in it unsafe (never templated). Read
+  user values from it, never from the inventory. Don't re-derive in Jinja what `plan.py` already computes: complex
+  logic belongs in Python, where it is tested.
 - Where a value lives depends on whether it changes with the config or the machine:
   - A **decision**, a value built from the config, the firmware or the hardware (which packages, hooks,
     parameters, devices), comes from `plan.py`.
