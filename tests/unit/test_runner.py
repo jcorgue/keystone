@@ -25,6 +25,13 @@ from tests.fixtures import LUKS_ENV_VAR, LUKS_PASSPHRASE, PASSWORD_HASH, WIFI_EN
 # ----------------------
 
 
+def _event(name: str, ignore_errors: bool | None = None, **data: str) -> dict:
+    """
+    Build an ansible-runner event: its name and its data. A task outside a role has no `role` in it.
+    """
+    return {"event": name, "event_data": {"ignore_errors": ignore_errors, **data}}
+
+
 def _option(command: list[str], flag: str) -> str:
     """
     Return the value that follows `flag` in a command line.
@@ -102,11 +109,12 @@ def private_data_dir(monkeypatch, tmp_path) -> Path:
 def fake_run(monkeypatch, private_data_dir):
     """
     Replace `ansible_runner.run` with a fake that records its kwargs, the `Runner` ansible-runner builds from them
-    (without running it) and what the secrets file held during the run. Tests check what reaches the `Runner`, not
+    (without running it) and what the secrets file held during the run. It feeds `events` to the `Runner`'s event
+    handler and records in `written` what the handler answered for each. Tests check what reaches the `Runner`, not
     the kwargs: with `binary=`, ansible-runner silently left `playbook=` out of the command.
     """
     result = MagicMock(spec=ansible_runner.runner.Runner, status="successful", rc=0)
-    state = SimpleNamespace(kwargs=None, secrets_file=None, vars_file=None, result=result)
+    state = SimpleNamespace(kwargs=None, secrets_file=None, vars_file=None, result=result, events=[], written=None)
 
     def _run(**kwargs):
         state.kwargs = kwargs
@@ -126,6 +134,10 @@ def fake_run(monkeypatch, private_data_dir):
         vars_path = _vars_file_path(built.config.command)
         state.vars_file = SimpleNamespace(path=vars_path, text=vars_path.read_text())
         state.inventory = json.loads(Path(_option(built.config.command, "-i")).read_text())
+        # Ansible's events, through the handler the `Runner` got, as ansible-runner calls it during a run
+        handler = built.event_handler
+        assert handler is not None
+        state.written = [handler(event) for event in state.events]
         return state.result
 
     monkeypatch.setattr("keystone.runner.ansible_runner.run", _run)
@@ -210,12 +222,10 @@ def test_run_install_passes_options(fake_run, fake_plan, quiet, skip_tags):
     Test that the output options reach ansible-runner unchanged, and the skipped tags reach `ansible-playbook` as one
     `--skip-tags` with a comma-separated list.
     """
-    handler = MagicMock()
-    runner.run_install(fake_plan, wipe_disk=False, quiet=quiet, skip_tags=skip_tags, event_handler=handler)
+    runner.run_install(fake_plan, wipe_disk=False, quiet=quiet, skip_tags=skip_tags)
     command = fake_run.command
 
     assert fake_run.config.quiet is quiet
-    assert fake_run.runner.event_handler is handler
     if skip_tags is None:
         assert "--skip-tags" not in command
     else:
@@ -224,13 +234,15 @@ def test_run_install_passes_options(fake_run, fake_plan, quiet, skip_tags):
 
 def test_run_install_defaults(fake_run, fake_plan):
     """
-    Test the defaults: quiet output, no skipped tags and no event handler.
+    Test the defaults: quiet output, no skipped tags, and without an event handler of the caller's, every event
+    written to the artifacts.
     """
+    fake_run.events = [_event("runner_on_ok"), _event("runner_on_failed", role="network", task="Ensure Wi-Fi")]
     runner.run_install(fake_plan, wipe_disk=False)
 
     assert fake_run.config.quiet is True
     assert "--skip-tags" not in fake_run.command
-    assert fake_run.runner.event_handler is None
+    assert fake_run.written == [True, True]
 
 
 @pytest.mark.parametrize("wipe_disk", [True, False])
@@ -334,6 +346,69 @@ def test_ansible_does_not_template_unsafe_vars(dumper, rendered):
     templar = Templar(loader=loader, variables=variables)
 
     assert templar.template("[{{ keystone.ssid }}] {{ keystone.size + 1 }}") == rendered
+
+
+# ----------------------
+# Tests - failure
+# ----------------------
+
+
+@pytest.mark.parametrize("failure_event", ["runner_on_failed", "runner_on_unreachable"])
+def test_run_install_records_the_failure(fake_run, fake_plan, failure_event):
+    """
+    Test that the result names the role and task of the first failure that isn't ignored, where the run stopped.
+    """
+    fake_run.result.status, fake_run.result.rc = "failed", 2
+    fake_run.events = [
+        _event("runner_on_ok", role="system", task="Ensure the locale"),
+        _event("runner_on_failed", ignore_errors=True, role="system", task="Probe something"),
+        _event(failure_event, role="network", task="Ensure Wi-Fi"),
+        _event("runner_on_failed", role="boot", task="Install grub"),
+    ]
+
+    result = runner.run_install(fake_plan, wipe_disk=False)
+
+    assert (result.failed_role, result.failed_task) == ("network", "Ensure Wi-Fi")
+
+
+def test_run_install_records_a_failure_outside_a_role(fake_run, fake_plan):
+    """
+    Test that a failed task outside any role (a play's own tasks) is named, with no role.
+    """
+    fake_run.result.status, fake_run.result.rc = "failed", 2
+    fake_run.events = [_event("runner_on_failed", task="Check internet connectivity")]
+
+    result = runner.run_install(fake_plan, wipe_disk=False)
+
+    assert (result.failed_role, result.failed_task) == (None, "Check internet connectivity")
+
+
+def test_run_install_without_failure(fake_run, fake_plan):
+    """
+    Test that a run where nothing failed, or only ignored failures, names no role or task.
+    """
+    fake_run.events = [
+        _event("runner_on_ok", role="system", task="Ensure the locale"),
+        _event("runner_on_failed", ignore_errors=True, role="system", task="Probe something"),
+    ]
+
+    result = runner.run_install(fake_plan, wipe_disk=False)
+
+    assert (result.failed_role, result.failed_task) == (None, None)
+
+
+def test_run_install_forwards_events(fake_run, fake_plan):
+    """
+    Test that the caller's event handler gets every event, and its answer decides whether ansible-runner writes the
+    event to the artifacts.
+    """
+    fake_run.events = [_event("runner_on_ok", task="A"), _event("runner_on_failed", role="network", task="B")]
+    handler = MagicMock(side_effect=[True, False])
+
+    runner.run_install(fake_plan, wipe_disk=False, event_handler=handler)
+
+    assert [c.args[0] for c in handler.call_args_list] == fake_run.events
+    assert fake_run.written == [True, False]
 
 
 # ----------------------
