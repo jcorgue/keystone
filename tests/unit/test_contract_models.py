@@ -775,7 +775,7 @@ def wifi_data(system_data):
     "ssid, location, error_type",
     [
         (None, ("network", "wifi"), "wifi_without_ssid"),
-        ("", ("network", "wifi", "ssid"), "string_pattern_mismatch"),  # An SSID has 1 to 32 characters
+        ("", ("network", "wifi", "ssid"), "invalid_ssid_size"),
     ],
 )
 def test_wifi_requires_ssid(live_system, make_system, wifi_data, schema_only, ssid, location, error_type):
