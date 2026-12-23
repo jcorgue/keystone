@@ -11,6 +11,7 @@ that the second install changes nothing, and booted twice.
   root login over SSH with keys only, manual video drivers, extra packages and paru.
 """
 
+import shlex
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -33,6 +34,12 @@ _VIDEO_DRIVER = "vulkan-swrast"
 _EXTRA_PACKAGE = "htop"
 _WIFI_TIMEOUT = 30
 
+_WIFI_SSID = " Café\\☕/x;y'"
+"""An SSID with every character that needs care: a leading space and `\\` (escaped in the profile's id), non-ASCII
+(written as bytes), `/` (escaped in the file name) and `;` and `'` (a list separator and a quote)."""
+_WIFI_PROFILE_PATH = "/etc/NetworkManager/system-connections/ Café\\☕%2Fx;y'.nmconnection"
+"""Written out rather than computed with keystone's own helper, so that a wrong escape fails here."""
+
 # ----------------------
 # Fixtures
 # ----------------------
@@ -53,9 +60,10 @@ class StandardInstall:
 @pytest.fixture(scope="module")
 def scenario() -> Scenario:
     """
-    The default answers, encrypted, with the Wi-Fi profile and paru on: the only scenario that installs paru.
+    The default answers, encrypted, with the Wi-Fi profile for an SSID that needs escaping and paru on: the only
+    scenario that installs paru.
     """
-    return Scenario(encrypted=True, wifi=True, install_paru=True)
+    return Scenario(encrypted=True, wifi=True, wifi_ssid=_WIFI_SSID, install_paru=True)
 
 
 @pytest.fixture(scope="module")
@@ -279,16 +287,24 @@ def test_paru_runs(standard: StandardInstall):
 
 def test_wifi_profile(standard: StandardInstall, scenario: Scenario):
     """
-    Test that the Wi-Fi profile is written for the configured SSID, readable by root only, and without the
-    passphrase in clear: keystone stores the PSK derived from it.
+    Test that the Wi-Fi profile is written under its escaped name, readable by root only, without the passphrase in
+    clear (keystone stores the PSK derived from it), and that NetworkManager reads back the configured SSID as both
+    its name and its SSID.
     """
     vm = standard.vm
-    path = f"/etc/NetworkManager/system-connections/{scenario.wifi_ssid}.nmconnection"
+    path = shlex.quote(_WIFI_PROFILE_PATH)
     profile = vm.run(f"cat {path}", sudo=True).stdout
+    # `--escape no`: the SSID holds a backslash, which terse output would escape
+    loaded = vm.run("nmcli --escape no --get-values NAME,FILENAME connection show").stdout.splitlines()
+    fields = "connection.id,802-11-wireless.ssid"
+    values = vm.run(
+        f"nmcli --escape no --get-values {fields} connection show id {shlex.quote(_WIFI_SSID)}"
+    ).stdout.splitlines()
 
-    assert f"ssid={scenario.wifi_ssid}" in profile.splitlines()
     assert scenario.wifi_passphrase not in profile
     assert vm.run(f"stat --format='%U %a' {path}", sudo=True).stdout.strip() == "root 600"
+    assert f"{_WIFI_SSID}:{_WIFI_PROFILE_PATH}" in loaded
+    assert values == [_WIFI_SSID, _WIFI_SSID]
 
 
 def test_wifi_interface_is_usable(standard: StandardInstall, scenario: Scenario):
@@ -307,7 +323,7 @@ def test_wifi_interface_is_usable(standard: StandardInstall, scenario: Scenario)
     while "wifi:disconnected" not in devices and time.monotonic() < deadline:
         time.sleep(1)
         devices = vm.run("nmcli --terse --fields TYPE,STATE device").stdout.splitlines()
-    connections = vm.run("nmcli --terse --fields NAME connection show").stdout.splitlines()
+    connections = vm.run("nmcli --escape no --get-values NAME connection show").stdout.splitlines()
 
     assert "wifi:disconnected" in devices, devices
     assert scenario.wifi_ssid in connections

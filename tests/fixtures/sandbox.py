@@ -12,6 +12,7 @@ Each `Sandbox` has its own directory and SSH port, so several can run at once; t
 """
 
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -736,7 +737,9 @@ class KeystoneSandbox(Sandbox):
             # `install` refuses Wi-Fi without a wireless interface, as on a machine without one: simulate a radio
             self.run("modprobe mac80211_hwsim radios=1")
             self.replace_in_file(system_file, "  wifi:\n    enabled: false", "  wifi:\n    enabled: true")
-            self.replace_in_file(system_file, "    ssid: null", f"    ssid: {scenario.wifi_ssid}")
+            # JSON is YAML: a quoted scalar for any SSID, quotes and backslashes included
+            ssid = json.dumps(scenario.wifi_ssid, ensure_ascii=False)
+            self.replace_in_file(system_file, "    ssid: null", f"    ssid: {ssid}")
         if scenario.install_paru:
             self.replace_in_file(system_file, "install_paru: false", "install_paru: true")
 
