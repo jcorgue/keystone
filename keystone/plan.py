@@ -149,6 +149,40 @@ def _bytes_to_mib(b: int) -> int:
     return b // (1024**2)
 
 
+def _wifi_profile_path(ssid: str) -> Path:
+    """
+    Name the NetworkManager profile of a Wi-Fi network after its SSID, escaped for a file name.
+
+    `%` is escaped first, so the name maps back to one SSID only (`a/b` gives `a%2Fb`, `a%2Fb` gives `a%252Fb`); `/` so
+    that the profile stays in its directory; a leading dot because NetworkManager ignores hidden files. The name is the
+    same on every run, as the state's managed files need (ADR-0011).
+
+    Returns:
+        Path: The profile's path on the installed system.
+    """
+    file_name = ssid.replace("%", "%25").replace("/", "%2F")
+    if file_name.startswith("."):
+        file_name = file_name.replace(".", "%2E", 1)
+    return _WIFI_PROFILE_DIR / f"{file_name}.nmconnection"
+
+
+def _escape_key_file_value(value: str) -> str:
+    r"""
+    Escape a string for a NetworkManager profile, a GLib key file.
+
+    GLib reads `\` as an escape and drops a leading space (`\s` keeps it). Those are the only escapes a value from the
+    config needs: the contract refuses the control characters GLib would also escape, and anything else, a trailing
+    space or `;` included, reads back as written (checked with GLib's parser).
+
+    Returns:
+        str: The value as the key file holds it.
+    """
+    escaped = value.replace("\\", "\\\\")
+    if escaped.startswith(" "):
+        escaped = escaped.replace(" ", "\\s", 1)
+    return escaped
+
+
 def _derive_wifi_psk(ssid: str, passphrase: str) -> str:
     """Derive WPA2 PSK from SSID and passphrase using PBKDF2-HMAC-SHA1 (IEEE 802.11)."""
     return pbkdf2_hmac("sha1", passphrase.encode(), ssid.encode(), 4096, 32).hex()
@@ -343,7 +377,7 @@ class Plan:
         # Decided once, before `ansible_vars`: the playbook gets them and `managed` records them, so the two agree
         self._gpu_driver_packages = self._build_gpu_driver_packages()
         self._root_authorized_key = self._build_root_authorized_key()
-        self._wifi_profile_path = self._build_wifi_profile_path()
+        self._wifi_ssid = self._read_wifi_ssid()
 
         # Main output payload consumed by `runner`
         self.ansible_vars = self._build_plan()
@@ -456,7 +490,7 @@ class Plan:
     def _network_vars(self) -> dict[str, Any]:
         """
         Variables of the `network` role: the hosts file, the NetworkManager package and service, and the Wi-Fi
-        profile's path when Wi-Fi is enabled.
+        profile's path, id and SSID when Wi-Fi is enabled.
         """
         network = self._system_spec.network
         domain = network.domain or "localdomain"
@@ -465,8 +499,11 @@ class Plan:
             "network_manager_package": _NETWORK_MANAGER_PACKAGE,
             "network_manager_service": _NETWORK_MANAGER_SERVICE,
         }
-        if self._wifi_profile_path is not None:
-            network_vars["wifi_profile_path"] = str(self._wifi_profile_path)
+        if self._wifi_ssid is not None:
+            network_vars["wifi_profile_path"] = str(_wifi_profile_path(self._wifi_ssid))
+            network_vars["wifi_profile_id"] = _escape_key_file_value(self._wifi_ssid)
+            # Bytes, as NetworkManager writes an SSID that isn't ASCII: no escaping to get wrong
+            network_vars["wifi_ssid_bytes"] = list(self._wifi_ssid.encode())
         return network_vars
 
     def _packages_vars(self) -> dict[str, Any]:
@@ -833,7 +870,7 @@ class Plan:
     # network and security helpers
     # ----------------------
 
-    def _wifi_ssid(self) -> str | None:
+    def _read_wifi_ssid(self) -> str | None:
         """
         Read the SSID of the Wi-Fi network to configure.
 
@@ -851,26 +888,6 @@ class Plan:
         if wifi.ssid is None:
             raise ValueError("WiFi is enabled but no SSID is set; contract validation should have rejected it")
         return wifi.ssid
-
-    def _build_wifi_profile_path(self) -> Path | None:
-        """
-        Name the NetworkManager profile of the configured Wi-Fi network after its SSID, escaped for a file name.
-
-        `%` is escaped first, so the name maps back to one SSID only (`a/b` gives `a%2Fb`, `a%2Fb` gives `a%252Fb`); `/`
-        so that the profile stays in its directory; a leading dot because NetworkManager ignores hidden files. The
-        name is the same on every run, as the state's managed files need (ADR-0011).
-
-        Returns:
-            Path | None: The profile's path on the installed system; None when Wi-Fi is disabled.
-        """
-        ssid = self._wifi_ssid()
-        if ssid is None:
-            return None
-
-        profile_path_name = ssid.replace("%", "%25").replace("/", "%2F")
-        if profile_path_name.startswith("."):
-            profile_path_name = profile_path_name.replace(".", "%2E", 1)
-        return _WIFI_PROFILE_DIR / f"{profile_path_name}.nmconnection"
 
     def _build_root_authorized_key(self) -> str | None:
         """
@@ -921,9 +938,9 @@ class Plan:
         if user.root_password is not None:
             secrets["root_password"] = user.root_password
 
-        wifi = self._system_spec.network.wifi
-        if ssid := self._wifi_ssid():
-            secrets["wifi_psk"] = _derive_wifi_psk(ssid, _required_env_var(wifi.passphrase_env_var, "WiFi"))
+        if self._wifi_ssid is not None:
+            passphrase = _required_env_var(self._system_spec.network.wifi.passphrase_env_var, "WiFi")
+            secrets["wifi_psk"] = _derive_wifi_psk(self._wifi_ssid, passphrase)
 
         if self._is_encrypt:
             passphrase_env_var = self._install_spec.disks.encryption.passphrase_env_var
@@ -1045,13 +1062,13 @@ class Plan:
     def _build_managed_files(self) -> list[Path]:
         """
         List the files this run writes whose name comes from the config, which only the state can find again once the
-        config changes: the Wi-Fi profile, named after its SSID. Each comes from the attribute the role's variables are
-        built from, so the state records the path the playbook writes.
+        config changes: the Wi-Fi profile, named after its SSID. Each comes from the helper the role's variables are
+        built with, so the state records the path the playbook writes.
 
         Returns:
             list[Path]: The files' paths on the installed system.
         """
         files: list[Path] = []
-        if self._wifi_profile_path is not None:
-            files.append(self._wifi_profile_path)
+        if self._wifi_ssid is not None:
+            files.append(_wifi_profile_path(self._wifi_ssid))
         return files

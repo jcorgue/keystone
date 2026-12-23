@@ -411,17 +411,53 @@ def test_wifi_interface_variable(secrets_env, full_plan):
         ("../../x", "%2E.%2F..%2Fx"),
     ],
 )
-def test_wifi_profile_path(plan_for, install_data, system_data, ssid, file_name):
+def test_wifi_profile_path(ssid, file_name):
     """
     Test that the Wi-Fi profile is named after the SSID in NetworkManager's connection profiles, escaped so that it
     stays in that directory, isn't hidden and doesn't share its name with another SSID's.
     """
-    system_data["network"] = {"wifi": {"enabled": True, "ssid": ssid}}
-
-    assert (
-        plan_for(install_data, system_data).ansible_vars["wifi_profile_path"]
-        == f"/etc/NetworkManager/system-connections/{file_name}.nmconnection"
+    assert plan_module._wifi_profile_path(ssid) == Path(
+        f"/etc/NetworkManager/system-connections/{file_name}.nmconnection"
     )
+
+
+@pytest.mark.parametrize(
+    "value, escaped",
+    [
+        ("home", "home"),
+        ("back\\slash", "back\\\\slash"),
+        (" lead space", "\\slead space"),
+        ("  two spaces", "\\s two spaces"),  # Only the first one: GLib keeps the spaces after it
+        ("\\ x", "\\\\ x"),  # The space isn't leading once the backslash comes first
+        ("trailing space ", "trailing space "),
+        ("a;b#c=d", "a;b#c=d"),
+        ("Café ☕", "Café ☕"),
+    ],
+)
+def test_escape_key_file_value(value, escaped):
+    """
+    Test that a value is escaped as GLib, and so NetworkManager, reads it back: a backslash and a leading space only.
+    """
+    assert plan_module._escape_key_file_value(value) == escaped
+
+
+@pytest.mark.parametrize(
+    "ssid, ssid_bytes",
+    [
+        ("home", [104, 111, 109, 101]),
+        ("Café ☕", [67, 97, 102, 195, 169, 32, 226, 152, 149]),  # As `nmcli` writes it
+    ],
+)
+def test_wifi_profile_variables(plan_for, install_data, system_data, ssid, ssid_bytes):
+    """
+    Test that the network role gets the profile's path, its escaped id and the SSID as UTF-8 bytes.
+    """
+    system_data["network"] = {"wifi": {"enabled": True, "ssid": ssid}}
+    ansible_vars = plan_for(install_data, system_data).ansible_vars
+
+    assert ansible_vars["wifi_profile_path"] == str(plan_module._wifi_profile_path(ssid))
+    assert ansible_vars["wifi_profile_id"] == plan_module._escape_key_file_value(ssid)
+    assert ansible_vars["wifi_ssid_bytes"] == ssid_bytes
 
 
 @pytest.mark.parametrize("ssid", [None, WIFI_SSID])
@@ -432,8 +468,9 @@ def test_wifi_disabled_skips_profile(secrets_env, plan_for, install_data, system
     system_data["network"] = {"wifi": {"enabled": False, "ssid": ssid}}
     plan = plan_for(install_data, system_data)
 
-    assert "wifi_profile_path" not in plan.ansible_vars
+    assert not {"wifi_profile_path", "wifi_profile_id", "wifi_ssid_bytes"} & plan.ansible_vars.keys()
     assert "wifi_psk" not in plan.secrets
+    assert plan.managed.files == []
 
 
 def test_wifi_disabled_skips_interface(secrets_env, plan_for, install_data, system_data):
