@@ -34,10 +34,11 @@ _VIDEO_DRIVER = "vulkan-swrast"
 _EXTRA_PACKAGE = "htop"
 _WIFI_TIMEOUT = 30
 
-_WIFI_SSID = " Café\\☕/x;y'"
+_WIFI_SSID = " Café\\☕/x;y'{{7*6}}"
 """An SSID with every character that needs care: a leading space and `\\` (escaped in the profile's id), non-ASCII
-(written as bytes), `/` (escaped in the file name) and `;` and `'` (a list separator and a quote)."""
-_WIFI_PROFILE_PATH = "/etc/NetworkManager/system-connections/ Café\\☕%2Fx;y'.nmconnection"
+(written as bytes), `/` (escaped in the file name), `;` and `'` (a list separator and a quote), and Jinja, which must
+reach the system as written rather than as `42` (https://github.com/jcorgue/keystone/issues/136)."""
+_WIFI_PROFILE_PATH = "/etc/NetworkManager/system-connections/ Café\\☕%2Fx;y'{{7*6}}.nmconnection"
 """Written out rather than computed with keystone's own helper, so that a wrong escape fails here."""
 
 # ----------------------
