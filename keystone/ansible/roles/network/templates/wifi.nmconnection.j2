@@ -1,9 +1,9 @@
 [connection]
-id={{ keystone.network.wifi.ssid }}
+id={{ keystone.wifi_profile_id }}
 type=wifi
 
 [wifi]
-ssid={{ keystone.network.wifi.ssid }}
+ssid={{ keystone.wifi_ssid_bytes | join(";") }};
 
 [wifi-security]
 key-mgmt=wpa-psk
