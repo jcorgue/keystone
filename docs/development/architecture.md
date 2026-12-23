@@ -375,6 +375,21 @@ So secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) never travel in
 4. The environment variables the secrets came from (`Plan.secret_env_vars`) are blanked in the child's
    environment, so `artifacts/*/command` doesn't record them.
 
+## Config values are data, not templates
+
+Ansible templates the strings of the variables a task reads: Jinja written in a config value (an SSID with
+`{{ … }}`) would run during the install, as root. Extra vars and the inventory count as trusted sources, in
+ansible-core 2.18 and 2.19 alike (2.19's Data Tagging doesn't change it), so only a value marked unsafe stays data.
+JSON, which ansible-runner uses for `extravars`, can't carry that mark
+([#136](https://github.com/jcorgue/keystone/issues/136)):
+
+- `runner.py` writes `Plan.ansible_vars` to a temporary YAML file with `_UnsafeDumper`, which tags every string
+  `!unsafe` (numbers, booleans and null keep their type), and passes it as `-e @<file>`. The command line, and so
+  `artifacts/*/command`, records the path, not the config.
+- The inventory holds only keystone's own values. The roles read the config, the target disk included, from
+  `keystone` alone.
+- Secrets need nothing more: Ansible marks a lookup's result unsafe.
+
 ---
 
 ## ansible-runner gotchas
@@ -392,8 +407,8 @@ Each of these already caused a bug once:
   the subdirectories itself.
 - Without `suppress_env_files=True`, the first run writes `env/extravars` and every later run passes that **stale
   file** (`-e @env/extravars`) before the fresh values.
-- The config reaches Ansible namespaced under a single extravar (`keystone`) so it can't collide with Ansible's
-  reserved variable names.
+- The config reaches Ansible namespaced under a single variable (`keystone`), from the extra vars file above, so it
+  can't collide with Ansible's reserved variable names.
 - `ansible_runner.run()` is used instead of `subprocess` + `ansible-playbook` for structured per-task events.
 - ansible-runner passes the parent's environment to the child. Without `ANSIBLE_COLLECTIONS_PATH` in `envvars=`,
   Ansible searches `~/.ansible/collections` first: on the ISO that held whatever version `ansible-galaxy` had
