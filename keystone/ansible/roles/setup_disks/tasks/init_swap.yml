@@ -19,6 +19,6 @@
 
 - name: Ensure swap is active
   ansible.builtin.command:
-    cmd: swapon "{{ keystone.swap_device }}"
+    argv: [swapon, '{{ keystone.swap_device }}']
   changed_when: true
   when: _swap_device_st.stat.lnk_source | default(_swap_device_st.stat.path) not in _active_swaps.stdout_lines

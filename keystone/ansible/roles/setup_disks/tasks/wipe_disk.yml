@@ -6,7 +6,8 @@
   loop: '{{ keystone.mount_plan | reverse | list }}'
 
 - name: Disable the target swap partition
-  ansible.builtin.command: 'swapoff {{ keystone.swap_device }}'
+  ansible.builtin.command:
+    argv: [swapoff, '{{ keystone.swap_device }}']
   when: keystone.swap_device is not none
   register: _swapoff
   changed_when: _swapoff.rc == 0
@@ -26,7 +27,8 @@
   loop: '{{ keystone.crypts_to_close }}'
 
 - name: Wipe filesystem and LUKS signatures from all partitions
-  ansible.builtin.command: 'wipefs --all --force {{ item.device }}'
+  ansible.builtin.command:
+    argv: [wipefs, --all, --force, '{{ item.device }}']
   loop: '{{ keystone.partition_plan }}'
   register: _wipefs_part
   changed_when: _wipefs_part.stdout | length > 0
@@ -34,18 +36,21 @@
   failed_when: _wipefs_part.rc != 0 and 'No such file or directory' not in _wipefs_part.stderr
 
 - name: Wipe all filesystem and LUKS signatures from the disk
-  ansible.builtin.command: 'wipefs --all --force {{ keystone.disks.disk }}'
+  ansible.builtin.command:
+    argv: [wipefs, --all, --force, '{{ keystone.disks.disk }}']
   register: _wipefs
   changed_when: _wipefs.stdout | length > 0
 
 - name: Discard all blocks from the disk (if supported)
-  ansible.builtin.command: 'blkdiscard {{ keystone.disks.disk }}'
+  ansible.builtin.command:
+    argv: [blkdiscard, '{{ keystone.disks.disk }}']
   register: _blkdiscard
   changed_when: _blkdiscard.rc == 0
   failed_when: false
 
 - name: Remove GPT and MBR partition tables
-  ansible.builtin.command: 'sgdisk --zap-all {{ keystone.disks.disk }}'
+  ansible.builtin.command:
+    argv: [sgdisk, --zap-all, '{{ keystone.disks.disk }}']
   register: _sgdisk
   changed_when: _sgdisk.rc == 0
 
@@ -54,7 +59,8 @@
   changed_when: false
 
 - name: Force the kernel to reread the partition table
-  ansible.builtin.command: 'partprobe {{ keystone.disks.disk }}'
+  ansible.builtin.command:
+    argv: [partprobe, '{{ keystone.disks.disk }}']
   changed_when: false
 
 - name: Synchronise pending udev events
