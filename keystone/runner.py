@@ -30,6 +30,9 @@ _PRIVATE_DATA_DIR = Path("/tmp/keystone-private-data-dir")
 # run the one installed next to keystone instead, whatever else PATH holds.
 _ANSIBLE_PLAYBOOK = str(Path(sys.prefix) / "bin" / "ansible-playbook")
 
+_FAILURE_EVENTS = frozenset({"runner_on_failed", "runner_on_unreachable"})
+"""ansible-runner events of a task that failed. One stops the run unless its `ignore_errors` is set."""
+
 # The package installs the pinned collections (`requirements.yml`) next to its virtualenv, on the target and where
 # bootstrap.sh extracts it on the ISO. Ansible searches only there, so collections installed elsewhere (root's
 # ~/.ansible, the system) can't change what keystone runs.
@@ -85,6 +88,11 @@ class PlaybookResult:
 
     rc: int | None
     """The playbook's exit code; None if it never ran."""
+    failed_role: str | None = None
+    """The role of the task that stopped the run; None if nothing failed or that task is outside a role."""
+
+    failed_task: str | None = None
+    """The name of the task that stopped the run; None if nothing failed."""
 
     @property
     def succeeded(self) -> bool:
@@ -167,12 +175,13 @@ def _run_playbook(
         event_handler: Callback invoked for every Ansible event, if any.
 
     Returns:
-        PlaybookResult: How the run ended.
+        PlaybookResult: How the run ended, and where it stopped if it failed.
 
     Raises:
         TypeError: If ansible-runner returns something other than a `Runner`.
     """
     _PRIVATE_DATA_DIR.mkdir(mode=0o700, exist_ok=True)
+    failure: dict[str, Any] = {}
 
     with (
         as_file(files("keystone.ansible")) as ansible_root,
@@ -191,6 +200,23 @@ def _run_playbook(
             **lifecycle_extravars,
         }
 
+        def _record_failure(event: dict[str, Any]) -> bool:
+            """
+            Record the first failure that isn't ignored, where the run stopped, then pass the event on to the caller's
+            handler.
+
+            Returns:
+                bool: What the caller's `event_handler` returned for the event, or True if the caller passed none.
+                    ansible-runner writes the event to the artifacts only when it is True.
+            """
+            nonlocal failure
+            data = event.get("event_data", {})
+
+            if not failure and event.get("event") in _FAILURE_EVENTS and not data.get("ignore_errors"):
+                failure = data
+
+            return event_handler(event) if event_handler else True
+
         result = ansible_runner.run(
             binary=_ANSIBLE_PLAYBOOK,
             # With `binary`, ansible-runner builds a raw command that leaves out `playbook=`: pass it as an argument,
@@ -205,7 +231,7 @@ def _run_playbook(
             # Otherwise extravars/envvars are written once to `env/` and that stale file is reused on every run
             suppress_env_files=True,
             rotate_artifacts=_MAX_ARTIFACTS,
-            event_handler=event_handler,
+            event_handler=_record_failure,
             quiet=quiet,
             # ansible-runner adds it to the command line as it is: `--skip-tags` takes a comma-separated list
             skip_tags=",".join(skip_tags) if skip_tags else None,
@@ -216,8 +242,13 @@ def _run_playbook(
         raise TypeError(f"ansible_runner.run() returned {type(result).__name__}, expected Runner")
 
     # ansible-runner is untyped. Its source sets `Runner.status` to a str and `rc` to the playbook's exit code, None
-    # until it runs
-    return PlaybookResult(status=cast(str, result.status), rc=cast(int | None, result.rc))
+    # until it runs. An event's data holds `task` as a str, and `role` only for a task inside a role
+    return PlaybookResult(
+        status=cast(str, result.status),
+        rc=cast(int | None, result.rc),
+        failed_role=cast(str | None, failure.get("role")),
+        failed_task=cast(str | None, failure.get("task")),
+    )
 
 
 def run_install(
@@ -240,7 +271,7 @@ def run_install(
         event_handler: Optional callback invoked for every Ansible event.
 
     Returns:
-        PlaybookResult: How the run ended.
+        PlaybookResult: How the run ended, and where it stopped if it failed.
 
     Raises:
         TypeError: If ansible-runner returns something other than a `Runner`.
