@@ -833,17 +833,44 @@ class Plan:
     # network and security helpers
     # ----------------------
 
-    def _build_wifi_profile_path(self) -> Path | None:
+    def _wifi_ssid(self) -> str | None:
         """
-        Name the NetworkManager profile of the configured Wi-Fi network after its SSID.
+        Read the SSID of the Wi-Fi network to configure.
+
+        An SSID left in a disabled Wi-Fi config is ignored.
 
         Returns:
-            Path | None: The profile's path on the installed system; None when Wi-Fi is disabled.
+            str | None: The SSID; None when Wi-Fi is disabled.
+
+        Raises:
+            ValueError: If Wi-Fi is enabled without SSID, which `WifiConfig` rejects: a keystone bug.
         """
         wifi = self._system_spec.network.wifi
         if not wifi.enabled:
             return None
-        return _WIFI_PROFILE_DIR / f"{wifi.ssid}.nmconnection"
+        if wifi.ssid is None:
+            raise ValueError("WiFi is enabled but no SSID is set; contract validation should have rejected it")
+        return wifi.ssid
+
+    def _build_wifi_profile_path(self) -> Path | None:
+        """
+        Name the NetworkManager profile of the configured Wi-Fi network after its SSID, escaped for a file name.
+
+        `%` is escaped first, so the name maps back to one SSID only (`a/b` gives `a%2Fb`, `a%2Fb` gives `a%252Fb`); `/`
+        so that the profile stays in its directory; a leading dot because NetworkManager ignores hidden files. The
+        name is the same on every run, as the state's managed files need (ADR-0011).
+
+        Returns:
+            Path | None: The profile's path on the installed system; None when Wi-Fi is disabled.
+        """
+        ssid = self._wifi_ssid()
+        if ssid is None:
+            return None
+
+        profile_path_name = ssid.replace("%", "%25").replace("/", "%2F")
+        if profile_path_name.startswith("."):
+            profile_path_name = profile_path_name.replace(".", "%2E", 1)
+        return _WIFI_PROFILE_DIR / f"{profile_path_name}.nmconnection"
 
     def _build_root_authorized_key(self) -> str | None:
         """
@@ -895,11 +922,8 @@ class Plan:
             secrets["root_password"] = user.root_password
 
         wifi = self._system_spec.network.wifi
-        if wifi.enabled:
-            # `WifiConfig` rejects an enabled config without SSID; reaching this is a keystone bug.
-            if wifi.ssid is None:
-                raise ValueError("WiFi is enabled but no SSID is set; contract validation should have rejected it")
-            secrets["wifi_psk"] = _derive_wifi_psk(wifi.ssid, _required_env_var(wifi.passphrase_env_var, "WiFi"))
+        if ssid := self._wifi_ssid():
+            secrets["wifi_psk"] = _derive_wifi_psk(ssid, _required_env_var(wifi.passphrase_env_var, "WiFi"))
 
         if self._is_encrypt:
             passphrase_env_var = self._install_spec.disks.encryption.passphrase_env_var

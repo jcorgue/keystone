@@ -399,21 +399,41 @@ def test_wifi_interface_variable(secrets_env, full_plan):
     assert full_plan.ansible_vars["wifi_iface"] == WIFI_IFACE
 
 
-def test_wifi_profile_path(secrets_env, full_plan):
+@pytest.mark.parametrize(
+    "ssid, file_name",
+    [
+        ("home", "home"),
+        ("Café ☕", "Café ☕"),
+        ("a.b", "a.b"),  # Only a leading dot is escaped
+        ("Casa/5G", "Casa%2F5G"),
+        ("a%2Fb", "a%252Fb"),  # Escaping `%` first keeps it apart from "a/b"
+        (".hidden", "%2Ehidden"),
+        ("../../x", "%2E.%2F..%2Fx"),
+    ],
+)
+def test_wifi_profile_path(plan_for, install_data, system_data, ssid, file_name):
     """
-    Test that the Wi-Fi profile is named after the SSID, in NetworkManager's connection profiles.
+    Test that the Wi-Fi profile is named after the SSID in NetworkManager's connection profiles, escaped so that it
+    stays in that directory, isn't hidden and doesn't share its name with another SSID's.
     """
+    system_data["network"] = {"wifi": {"enabled": True, "ssid": ssid}}
+
     assert (
-        full_plan.ansible_vars["wifi_profile_path"]
-        == f"/etc/NetworkManager/system-connections/{WIFI_SSID}.nmconnection"
+        plan_for(install_data, system_data).ansible_vars["wifi_profile_path"]
+        == f"/etc/NetworkManager/system-connections/{file_name}.nmconnection"
     )
 
 
-def test_wifi_disabled_skips_profile(secrets_env, plan_for, install_data, system_data):
+@pytest.mark.parametrize("ssid", [None, WIFI_SSID])
+def test_wifi_disabled_skips_profile(secrets_env, plan_for, install_data, system_data, ssid):
     """
-    Test that without Wi-Fi there is no profile to write.
+    Test that without Wi-Fi there is no profile to write nor PSK to derive, even with an SSID set.
     """
-    assert "wifi_profile_path" not in plan_for(install_data, system_data).ansible_vars
+    system_data["network"] = {"wifi": {"enabled": False, "ssid": ssid}}
+    plan = plan_for(install_data, system_data)
+
+    assert "wifi_profile_path" not in plan.ansible_vars
+    assert "wifi_psk" not in plan.secrets
 
 
 def test_wifi_disabled_skips_interface(secrets_env, plan_for, install_data, system_data):
@@ -529,7 +549,7 @@ def test_secrets_missing_env_var_is_a_bug(
         Plan(install, system, MACHINE_CONFIG)
 
 
-def test_secrets_missing_ssid_is_a_bug(secrets_env, make_install, make_system, install_data, system_data):
+def test_missing_ssid_is_a_bug(secrets_env, make_install, make_system, install_data, system_data):
     """
     Test that an enabled Wi-Fi without SSID, which the contract rejects, fails loudly if it ever reaches the plan.
     """
