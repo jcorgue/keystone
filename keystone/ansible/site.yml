@@ -42,7 +42,7 @@
             content: |
               [Security]
               PreSharedKey={{ keystone_secrets.wifi_psk }}
-            dest: '/var/lib/iwd/{{ keystone.network.wifi.ssid }}.psk'
+            dest: '{{ keystone.wifi_iwd_profile_path }}'
             mode: '0600'
           no_log: true
 

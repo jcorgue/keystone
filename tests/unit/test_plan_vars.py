@@ -422,6 +422,31 @@ def test_wifi_profile_path(ssid, file_name):
 
 
 @pytest.mark.parametrize(
+    "ssid, file_name",
+    [
+        ("home", "home"),
+        ("My Net_5-G", "My Net_5-G"),  # Spaces, `_` and `-` stay as they are
+        ("Casa/5G", "=436173612f3547"),
+        ("a.b", "=612e62"),
+        ("Café", "=436166c3a9"),  # Only ASCII letters stay: UTF-8 bytes, lowercase hex
+        ("it's", "=69742773"),
+    ],
+)
+def test_iwd_profile_path(ssid, file_name):
+    """
+    Test that the live ISO's iwd profile is named after the SSID as iwd expects: as it is when plain, hex otherwise.
+    """
+    assert plan_module._iwd_profile_path(ssid) == Path(f"/var/lib/iwd/{file_name}.psk")
+
+
+def test_iwd_profile_variable(secrets_env, full_plan):
+    """
+    Test that the live ISO play gets the iwd profile's path when Wi-Fi is enabled.
+    """
+    assert full_plan.ansible_vars["wifi_iwd_profile_path"] == str(plan_module._iwd_profile_path(WIFI_SSID))
+
+
+@pytest.mark.parametrize(
     "value, escaped",
     [
         ("home", "home"),
@@ -468,7 +493,8 @@ def test_wifi_disabled_skips_profile(secrets_env, plan_for, install_data, system
     system_data["network"] = {"wifi": {"enabled": False, "ssid": ssid}}
     plan = plan_for(install_data, system_data)
 
-    assert not {"wifi_profile_path", "wifi_profile_id", "wifi_ssid_bytes"} & plan.ansible_vars.keys()
+    wifi_vars = {"wifi_iface", "wifi_iwd_profile_path", "wifi_profile_path", "wifi_profile_id", "wifi_ssid_bytes"}
+    assert not wifi_vars & plan.ansible_vars.keys()
     assert "wifi_psk" not in plan.secrets
     assert plan.managed.files == []
 
