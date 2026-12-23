@@ -85,8 +85,9 @@ def _inventory(plan: Plan, lifecycle: _Lifecycle) -> dict[str, Any]:
     is_install = lifecycle == _Lifecycle.INSTALL
 
     # Shared by every host. ansible-runner writes the inventory into the private data dir, so it must hold no secret.
+    # Only keystone's own values: Ansible templates inventory values, so the config reaches the roles through
+    # `keystone` alone (https://github.com/jcorgue/keystone/issues/136)
     common_vars = {
-        "disk": plan.ansible_vars["disks"]["disk"],
         "system_root": plan.ansible_vars["system_root"],
         "ansible_python_interpreter": "/usr/bin/python",
         # Secrets stay out of extravars and of this inventory: keystone writes them to a temporary 0600 file, which

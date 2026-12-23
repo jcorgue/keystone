@@ -34,18 +34,18 @@
   failed_when: _wipefs_part.rc != 0 and 'No such file or directory' not in _wipefs_part.stderr
 
 - name: Wipe all filesystem and LUKS signatures from the disk
-  ansible.builtin.command: 'wipefs --all --force {{ disk }}'
+  ansible.builtin.command: 'wipefs --all --force {{ keystone.disks.disk }}'
   register: _wipefs
   changed_when: _wipefs.stdout | length > 0
 
 - name: Discard all blocks from the disk (if supported)
-  ansible.builtin.command: 'blkdiscard {{ disk }}'
+  ansible.builtin.command: 'blkdiscard {{ keystone.disks.disk }}'
   register: _blkdiscard
   changed_when: _blkdiscard.rc == 0
   failed_when: false
 
 - name: Remove GPT and MBR partition tables
-  ansible.builtin.command: 'sgdisk --zap-all {{ disk }}'
+  ansible.builtin.command: 'sgdisk --zap-all {{ keystone.disks.disk }}'
   register: _sgdisk
   changed_when: _sgdisk.rc == 0
 
@@ -54,7 +54,7 @@
   changed_when: false
 
 - name: Force the kernel to reread the partition table
-  ansible.builtin.command: 'partprobe {{ disk }}'
+  ansible.builtin.command: 'partprobe {{ keystone.disks.disk }}'
   changed_when: false
 
 - name: Synchronise pending udev events
