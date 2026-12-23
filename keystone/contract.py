@@ -93,6 +93,9 @@ _SUPPORTED_SCHEMA_VERSIONS = frozenset({CONFIG_SCHEMA_VERSION})
 _UNIT_MULTIPLIERS_MAP = {"MIB": 1024**2, "GIB": 1024**3}
 """Map with the number of bytes of different bytes units such as MiB or GiB."""
 
+REST_OF_DISK_KEYWORD = "100%FREE"
+"""Special value used by the user to choose all the remaining space in a partition."""
+
 # Partition minimum sizes
 _MIN_BOOT_SIZE_BYTES = 512 * _UNIT_MULTIPLIERS_MAP["MIB"]  # Min. /boot partition size - 512 MiB
 _MIN_ROOT_SIZE_BYTES = 10 * _UNIT_MULTIPLIERS_MAP["GIB"]  # Min. / partition size - 10 GiB
@@ -138,9 +141,6 @@ _DEFAULT_HOSTNAME = "keystone"
 _DEFAULT_IF_NAMES = False
 _DEFAULT_WIFI_ENABLED = False
 _SSID_MAX_BYTES = 32  # IEEE 802.11: an SSID is 1 to 32 bytes, of any value
-
-REST_OF_DISK_KEYWORD = "100%FREE"
-"""Special value used by the user to choose all the remaining space in a partition."""
 
 # ----------------------
 # Patterns
