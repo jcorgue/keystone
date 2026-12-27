@@ -132,8 +132,8 @@ SANDBOX_DIR=.test_environment/integration/install-uefi SANDBOX_SSH_USER=alice ./
 ```
 
 In CI, the `integration-tests` workflow runs them on demand (Actions → integration-tests → Run workflow), on PRs to
-`main` that change what an install runs (`keystone/`, `bootstrap.sh`, `sandbox.sh`, the dependencies or the tests
-themselves), and every Monday, to catch breakage from Arch itself. Each scenario runs as its own job, and a failed
+`main` that change what an install runs (`keystone/`, `bootstrap.sh`, `PKGBUILD`, `sandbox.sh`, the dependencies or the
+tests themselves), and every Monday, to catch breakage from Arch itself. Each scenario runs as its own job, and a failed
 one uploads its diagnostics as an artifact.
 
 The workflow's last job, `Integration results`, is a required check of the `main` ruleset: a PR can't merge until
