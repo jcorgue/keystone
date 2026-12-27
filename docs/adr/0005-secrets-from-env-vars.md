@@ -18,7 +18,7 @@ plaintext at runtime.
 passphrase, and NetworkManager already keeps the Wi-Fi one on the system, in a profile per network that only root reads.
 `sudo` also resets the environment by default, so an exported variable doesn't reach `sudo keystone apply`.
 
-Whether a variable is set isn't part of the config: the same `system.yml` would be valid or not depending on the
+Whether a variable is set isn't part of the config: the same config would be valid or not depending on the
 terminal it is checked from.
 
 Alternatives discarded:
@@ -51,9 +51,9 @@ each command gets the secrets it needs and fails if one is missing:
 4. Without a terminal to ask in, the command fails.
 
 **The Wi-Fi passphrase is changed from keystone too**: `apply --ask-wifi-passphrase` skips the existing profile, so it
-asks for the passphrase and writes the profile with it. The variable does the same for scripts. The passphrase isn't in the
-config, so keystone can't tell that it changed: someone has to say so. For the same reason, `apply` keeps one changed in
-NetworkManager instead of overwriting it with nothing to compare it to.
+asks for the passphrase and writes the profile with it. The variable does the same for scripts. The passphrase isn't in
+the config, so keystone can't tell that it changed: someone has to say so. For the same reason, `apply` keeps one
+changed in NetworkManager instead of overwriting it with nothing to compare it to.
 
 ## Consequences
 
