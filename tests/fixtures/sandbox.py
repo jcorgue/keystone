@@ -31,7 +31,7 @@ from tests.fixtures.constants import LIVE_REPO, REPO_ROOT
 # Constants
 # ----------------------
 
-_SANDBOX_SCRIPT = REPO_ROOT / "sandbox.sh"
+_SANDBOX_SCRIPT = "sandbox.sh"
 
 _ISO_DIR = Path(os.environ.get("SANDBOX_ISO_DIR", REPO_ROOT / ".test_environment"))
 """Where `sandbox.sh` caches the ISO: shared by every VM, so it is only downloaded once."""
@@ -204,6 +204,8 @@ class Sandbox:
     _env: dict[str, str] = field(init=False, repr=False)
     directory: Path
     """The directory where all vm files (disk, cidata, logs) will live."""
+    checkout: Path
+    """The checkout the VM installs keystone from: its sandbox.sh drives the VM and shares it."""
     ssh_port: int
     user: str = "root"
     """Who `self.run()` logs in as: root on the live ISO, the installed system's user once it boots from disk."""
@@ -285,7 +287,7 @@ class Sandbox:
         """
         env = {**self._env, "SANDBOX_SSH_USER": user or self.user}
         result = subprocess.run(
-            [str(_SANDBOX_SCRIPT), *args],
+            [str(self.checkout / _SANDBOX_SCRIPT), *args],
             env=env,
             input=stdin or "",
             capture_output=True,
