@@ -4,6 +4,7 @@ Fixtures for the integration tests: virtual machines that are always stopped, wi
 
 import os
 import shutil
+import subprocess
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,6 +13,51 @@ import pytest
 
 from tests.fixtures import REPO_ROOT
 from tests.fixtures.sandbox import KeystoneSandbox, Scenario, VmFactory, free_port
+
+# ----------------------
+# Checkout
+# ----------------------
+
+
+def _copy_checkout(source: Path, dest: Path) -> None:
+    """
+    Copy the files of a git checkout as they are now: uncommitted changes and untracked files are included, and the
+    ones git ignores are left out.
+
+    Args:
+        source: Root of the checkout.
+        dest: Directory to copy it to, created if missing.
+
+    Raises:
+        subprocess.CalledProcessError: If git can't list the files, e.g. `source` isn't a git repository.
+    """
+    # Split by null character to avoid git using quotes on special chars
+    cmd = ["git", "-C", str(source), "ls-files", "--cached", "--others", "--exclude-standard", "-z"]
+    result = subprocess.run(cmd, capture_output=True, check=True, text=True)
+
+    # The output ends in a null byte, so the last element is empty
+    for f in result.stdout.split("\x00")[:-1]:
+        f = Path(f)
+
+        # Ignore deleted files
+        if not (source / f).is_file():
+            continue
+
+        # Create dir in dest and copy the file to it
+        (dest / f.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / f, dest / f)
+
+
+@pytest.fixture(scope="session")
+def checkout(tmp_path_factory) -> Path:
+    """
+    The copy of the working tree every VM of this session installs, so changes to the
+    tree during the run don't reach them.
+    """
+    tmp_checkout = tmp_path_factory.mktemp("keystone") / "checkout"
+    _copy_checkout(REPO_ROOT, tmp_checkout)
+    return tmp_checkout
+
 
 # ----------------------
 # Requirements
@@ -71,7 +117,7 @@ def artifacts_dir(vms_dir) -> Path:
 
 
 @pytest.fixture(scope="session")
-def make_vm(kvm_host, vms_dir, artifacts_dir, request) -> VmFactory:
+def make_vm(kvm_host, vms_dir, artifacts_dir, request, checkout) -> VmFactory:
     """
     Factory of a context manager that yields a stopped VM in `vms_dir/<name>`, and stops it on exit.
 
@@ -84,7 +130,7 @@ def make_vm(kvm_host, vms_dir, artifacts_dir, request) -> VmFactory:
     def _make(name: str) -> Generator[KeystoneSandbox]:
         directory = vms_dir / name
         directory.mkdir()
-        vm = KeystoneSandbox(directory=directory, ssh_port=free_port())
+        vm = KeystoneSandbox(directory=directory, checkout=checkout, ssh_port=free_port())
         failed_before = request.session.testsfailed
         failed = True
         try:
