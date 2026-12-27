@@ -31,3 +31,4 @@ consequences. They explain *why* the project is the way it is, which the code al
 | [0011](0011-install-state.md) | The state file records what keystone did | Accepted |
 | [0012](0012-installed-disk-identity.md) | The installed disk is identified by its partition table identifier | Accepted |
 | [0013](0013-system-and-user-scopes.md) | Two scopes: `apply` runs as root, the user's part runs as the user | Accepted |
+| [0014](0014-apply-never-upgrades.md) | `apply` installs packages without upgrading the system | Accepted |

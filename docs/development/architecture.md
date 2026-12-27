@@ -448,7 +448,7 @@ What keystone cannot provide, and the planned mitigation where one exists:
 |----------------|----------|------------|
 | Atomic upgrades | No — pacman mutates `/usr` in place | None |
 | Boot-menu rollback to generations | No | Btrfs snapshots, undecided (ADR-0007) |
-| Bit-for-bit reproducibility | No — Arch is rolling | Pin mirrors to an Arch Linux Archive date (later); AUR can't be pinned |
+| Bit-for-bit reproducibility | No — Arch is rolling | `apply` never upgrades, so versions only change when the user runs `pacman -Syu` (ADR-0014, target). Pin the whole system to an Arch Linux Archive date (later); AUR can't be pinned |
 | Removing undeclared things | Only what keystone itself installed (ADR-0004) | Opt-in strict mode (later) |
 | Purity (nothing outside the config) | No — manual changes can't be prevented | Drift detection: `pacman -Qe`, `pacman -Qkk` (later) |
 | Reliable dry run | Ansible `--check` is unreliable with `command:` | Compute the diff in Python before running |

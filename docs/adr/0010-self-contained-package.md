@@ -11,9 +11,8 @@ Accepted
 ## Context
 
 keystone is distributed as an AUR package and installed on the target during `install` (ADR-0006). It must keep
-working on a rolling system it upgrades itself: `apply` may run `pacman -Syu`
-([#101](https://github.com/jcorgue/keystone/issues/101)), and a keystone that an upgrade breaks can't repair the
-machine it manages.
+working on a rolling system, whatever the user upgrades with `pacman -Syu`: a keystone that an upgrade breaks can't
+repair the machine it manages.
 
 An Arch package normally depends on the Python packages in the official repos, one version of each, shared by the
 whole system. Those versions follow upstream, not keystone's tests. On 2026-12-19 the repos already shipped
