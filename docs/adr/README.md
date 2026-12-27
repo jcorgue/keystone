@@ -23,7 +23,7 @@ consequences. They explain *why* the project is the way it is, which the code al
 | [0003](0003-immutable-install-config.md) | Install-time config is immutable after install | Accepted |
 | [0004](0004-managed-only-removal.md) | Removal semantics: managed resources only | Accepted |
 | [0005](0005-secrets-from-env-vars.md) | Secrets come from environment variables or a prompt | Accepted |
-| [0006](0006-aur-distribution-and-version-pinning.md) | Distribution: AUR package; the repo pins the keystone version | Accepted |
+| [0006](0006-aur-distribution-and-version-pinning.md) | Distribution: AUR package; the repo declares the keystone it needs | Accepted |
 | [0007](0007-ext4-first-rollback-deferred.md) | ext4 for the first release; rollback deferred | Accepted |
 | [0008](0008-machine-local-config-and-read-only-mirror.md) | Machine-local config in `/etc/keystone`; read-only mirror | Accepted |
 | [0009](0009-first-install-with-keystone-init.md) | First install without a repo: `keystone init` | Accepted |
@@ -33,3 +33,4 @@ consequences. They explain *why* the project is the way it is, which the code al
 | [0013](0013-system-and-user-scopes.md) | Two scopes: `apply` runs as root, the user's part runs as the user | Accepted |
 | [0014](0014-apply-never-upgrades.md) | `apply` installs packages without upgrading the system | Accepted |
 | [0015](0015-converging-a-running-system.md) | What `apply` does on a running system | Accepted |
+| [0016](0016-configs-keep-working.md) | A new keystone release keeps existing configs working | Accepted |
