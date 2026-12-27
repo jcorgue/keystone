@@ -37,7 +37,7 @@ _ISO_DIR = Path(os.environ.get("SANDBOX_ISO_DIR", REPO_ROOT / ".test_environment
 """Where `sandbox.sh` caches the ISO: shared by every VM, so it is only downloaded once."""
 
 _LIVE_SOURCE = "/media/keystone"
-"""Where cloud-init mounts this checkout in the live system."""
+"""Where cloud-init mounts the VM's `checkout` in the live system."""
 
 TARGET_DISK = "/dev/vda"
 """The VM's main disk, where every install goes. QEMU names virtio disks in the order of its command line, and
@@ -584,7 +584,7 @@ class KeystoneSandbox(Sandbox):
 
     def bootstrap(self) -> None:
         """
-        Install keystone in the live system from this checkout.
+        Install keystone in the live system from `checkout`.
         """
         self.run(f"{_LIVE_SOURCE}/bootstrap.sh")
 
