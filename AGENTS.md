@@ -28,6 +28,7 @@ milestone) before assuming a feature exists or building on legacy code.
   found. Read it before changing `sandbox.sh`, `tests/fixtures/sandbox.py` or `tests/integration/`.
 - `docs/adr/`: Architecture Decision Records (ADR-0001…). Don't contradict one silently: propose the
   change, and edit the ADR in place once it is agreed. After the first release, a new ADR supersedes it instead.
+  Read the rules in `docs/adr/README.md` before writing or editing one.
 - [GitHub Project #7](https://github.com/users/jcorgue/projects/7): the roadmap. One parent issue per phase, sub-issues per task, milestones per release
   goal. Reference the issue in commits (`Closes #N`) and move it to Done when it lands.
 - `.claude/rules/`: Python (`python.md`), Ansible (`ansible.md`) and shell (`shell.md`) rules. Claude Code loads

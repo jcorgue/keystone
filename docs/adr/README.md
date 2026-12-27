@@ -9,6 +9,10 @@ consequences. They explain *why* the project is the way it is, which the code al
 - One decision per file: `NNNN-short-slug.md`, numbered sequentially. Refer to them as `ADR-NNNN`.
 - To add one, copy [0000-template.md](0000-template.md), take the next number, and add it to the index below.
   Discussion happens in a GitHub issue (label `design`); the ADR records the outcome.
+- An ADR records only what is decided. What is still open stays in its issue, not in a "Deferred" or "Open questions"
+  section.
+- Discarded alternatives go in **Context**, with the reason. **Consequences** only covers what follows from the
+  decision.
 - **Until the first release, ADRs are edited in place** when a decision changes, so each one reads as what is decided
   now. The `Date` stays the original one: the history is in the commits.
 - **After it, accepted ADRs are not rewritten.** To change a decision, write a new ADR and set the old one's status to
