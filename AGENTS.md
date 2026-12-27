@@ -38,6 +38,12 @@ milestone) before assuming a feature exists or building on legacy code.
   or `tests/`; errors are reported back the same way. Other agents run `pyright` themselves.
 - `.claude/hooks/pytest.sh`: Claude Code runs the unit tests (without coverage) after every `.py` edit under
   `keystone/` or `tests/`; failures are reported back the same way. Other agents run `pytest` themselves.
+- `.claude/agents/`: Claude Code subagents, both read-only. Claude Code runs them at these points without being asked,
+  and checks what they report before acting on it. Other agents can follow the same files as instructions.
+  - `integration-triage.md` finds out why an integration run failed, from its logs. Run it when one fails, in CI or
+    locally; save a local run's pytest output to a file, to pass it on.
+  - `rules-reviewer.md` checks a finished change against these rules, for stale references and for missing or outdated
+    tests. Run it once per branch, before marking its PR ready, not on every commit.
 
 ## Commands
 
