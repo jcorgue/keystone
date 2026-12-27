@@ -1,6 +1,6 @@
 # ADR-0008: Machine-local config in `/etc/keystone`; the local clone is a read-only mirror
 
-Date: 2026-12-06 (clarified 2026-12-20: the state file, ADR-0011)
+Date: 2026-12-06
 
 ## Status
 

@@ -9,9 +9,10 @@ consequences. They explain *why* the project is the way it is, which the code al
 - One decision per file: `NNNN-short-slug.md`, numbered sequentially. Refer to them as `ADR-NNNN`.
 - To add one, copy [0000-template.md](0000-template.md), take the next number, and add it to the index below.
   Discussion happens in a GitHub issue (label `design`); the ADR records the outcome.
-- **Accepted ADRs are not rewritten.** To change a decision, write a new ADR and set the old one's status to
+- **Until the first release, ADRs are edited in place** when a decision changes, so each one reads as what is decided
+  now. The `Date` stays the original one: the history is in the commits.
+- **After it, accepted ADRs are not rewritten.** To change a decision, write a new ADR and set the old one's status to
   `Superseded by ADR-NNNN`. The old file stays, so the history of the decision is kept.
-- Small clarifications that don't change the decision may be edited in place; note them in the `Date` line.
 
 ## Index
 
