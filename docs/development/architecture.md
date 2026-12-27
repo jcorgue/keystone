@@ -243,6 +243,8 @@ Consequences for system roles:
 - Handlers run at the end of the play, and the system roles share one play. A role whose handlers the next roles
   rely on flushes them at its end (`meta: flush_handlers`). None does today: the locale, NetworkManager, the display
   manager and the initramfs are all ready once the play ends.
+- **(target)** On a running system, `apply` starts and restarts what doesn't interrupt the user and says what needs a
+  reboot; each role decides for its service (ADR-0015).
 
 `site.yml` runs five plays in order:
 

@@ -19,6 +19,9 @@ Code must pass `ansible-lint` (config: `.ansible-lint`).
   doesn't fit.
 - Never swallow failures with a `rescue:` that only prints. A declared resource that can't be applied fails
   the run.
+- A handler is lost if the run stops before it or if it fails itself: the next run doesn't notify it again. Use one only
+  for what a later run recovers or the system can do without. Enabling a service is a task, and what matters on the
+  next boot is a task that checks its result (ADR-0015).
 
 ## Execution contexts
 
