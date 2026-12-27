@@ -279,6 +279,10 @@ other tags: a tag no CLI flag reads is a contract nobody checks. A partial `appl
 since the plan would show changes the run doesn't make. If one is ever needed, its unit is a section of
 `system.yml`, which the role tags already cover.
 
+**(target)** `apply` requires root and applies two scopes: the system, then the user's own configuration, which runs as
+that user. A second command applies the user scope alone, without root; it isn't a partial `apply`, because its plan
+shows exactly what it runs (ADR-0013). Every role today belongs to the system scope.
+
 When an install fails, `runner.py` records the first failed task that isn't ignored from ansible-runner's events
 (`PlaybookResult.failed_role`, `failed_task`), and `install` prints the `--from` command that resumes from that role.
 
