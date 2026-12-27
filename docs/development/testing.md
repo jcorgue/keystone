@@ -112,6 +112,9 @@ poetry run pytest -m integration --no-cov tests/integration/test_lvm_layout.py -
 
 `--no-cov` is needed: the code under test runs in the VMs, so pytest's coverage would only measure the tests.
 
+A run tests your working tree as it was when its first VM was created, uncommitted changes and untracked files
+included. From then on you can edit, commit or switch branches: it doesn't change what the VMs install.
+
 | Module | Scenario |
 |--------|----------|
 | `test_lvm_layout.py` | The default install (LVM, no encryption), in UEFI and in BIOS, then checks on the installed system (boot, user, locale, the defaults `keystone init` generates, the disk named by its by-id link, disks, detected video drivers, `machine.yml`, working copy, the state file and its disk identifier). The UEFI run also checks that a second install changes nothing. The VM has an extra disk with an open LUKS container and a volume group, which the install must leave alone, and the target disk holds a previous volume group inside an open LUKS container, which it must remove and close. |
@@ -175,6 +178,10 @@ A VM can't reproduce everything a real machine has:
   `Sandbox`, which `KeystoneSandbox` extends with the scenario steps and checks. Each VM gets its own `SANDBOX_DIR`
   and SSH port under `.test_environment/integration/` (`$KEYSTONE_IT_DIR`). Not under pytest's temporary
   directory: it is often a tmpfs, and an installed disk takes several GB there.
+- **Every VM installs the same copy of the working tree.** `sandbox.sh` shares the directory it lives in with the VM,
+  which reads it live, so a change made during a run would reach some VMs and not others. The session-scoped
+  `checkout` fixture copies the files git doesn't ignore to pytest's temporary directory, and each VM is driven by the
+  `sandbox.sh` of that copy. By hand, `./sandbox.sh start` shares your checkout itself.
 - **The live system is driven over SSH** (cloud-init sets it up). `keystone init` gets its answers on stdin. The
   installed system enables `security.ssh` with the VM's key, and checks needing root go through `sudo -S` with
   the user's password, which also proves the hash `init` generated. The encrypted standard scenario also lets root
