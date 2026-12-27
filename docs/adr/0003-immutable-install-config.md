@@ -8,15 +8,15 @@ Accepted
 
 ## Context
 
-`install.yml` describes disk, layout, partitions, encryption, filesystem and boot. Repartitioning a live system
+The install config describes disk, layout, partitions, encryption, filesystem and boot. Repartitioning a live system
 is not something keystone can do safely. NixOS has the same limit: disko is install-time only. Yet a user can
-edit `install.yml` in the repo at any time, and `apply` must not silently ignore or act on that.
+edit it in the repo at any time, and `apply` must not silently ignore or act on that.
 
 ## Decision
 
-`install.yml` cannot change after installation. At install time keystone stores a **normalized snapshot** of the
-validated `InstallSpec` in the state file (ADR-0011). `apply` re-validates `install.yml`, compares it to the
-snapshot, and refuses to run if it differs, showing a field-level diff.
+The install config (`disks`) cannot change after installation, whichever file of the host it is in (ADR-0002). At
+install time keystone stores a **normalized snapshot** of the validated `InstallSpec` in the state file (ADR-0011).
+`apply` re-validates it, compares it to the snapshot, and refuses to run if it differs, showing a field-level diff.
 
 - The comparison uses the canonical `model_dump(mode="json")`, never raw file bytes: comments, key order or
   `512 MiB` vs `512 mib` must not count as changes.

@@ -77,6 +77,10 @@ instead of being ignored, which catches typos and keys placed in the wrong file.
 reads any of the three files. `Plan` takes an `InstallSpec` and a `SystemSpec`; both keep the top-level sections
 of the former single `config.yml`, so the roles read the same variables.
 
+**(target)** Each host will be one config in `hosts/<host>/config.yml`, split with `imports:` as the user likes, on top of
+an optional `hosts/common`; lists add up and the host wins (ADR-0002). The two specs stay as models: they are taken from
+the combined config.
+
 ### Repo loading
 
 `load_host_config(repo, host)` is the only entry point the commands use. It loads and checks the manifest first, so a

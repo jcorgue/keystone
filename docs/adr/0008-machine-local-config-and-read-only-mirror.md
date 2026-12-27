@@ -12,7 +12,7 @@ Accepted
 
 After install, `apply` needs to know which repo, ref and host the machine follows. Passing them on every
 command is error-prone. The information can't live in the config repo itself (chicken and egg), and the hostname
-can't select the host because it is itself managed by `system.yml`.
+can't select the host because it is itself managed by the config.
 
 The repo a machine follows is not always remote: after a first install with `keystone init` (ADR-0009) it is a
 local working copy in the user's home, until the user publishes it.
@@ -85,7 +85,7 @@ commands that only read the config (e.g. a `plan` preview) run without `sudo`.
 ## Consequences
 
 - Machine configuration lives in `/etc` and machine state in `/var/lib`, independent of any user's home: renaming
-  or removing a user through `system.yml` can't break the mirror.
+  or removing a user through the config can't break the mirror.
 - Every generation is traceable to a commit of `repo`.
 - Going back to an earlier config is `apply --ref <tag or commit>`. It brings back the config, not the package versions
   that were installed then.

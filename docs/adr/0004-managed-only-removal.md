@@ -13,7 +13,7 @@ has packages, services and files keystone never declared, and users still run `p
 
 ## Decision
 
-When something disappears from `system.yml`, keystone removes it **only if keystone installed it** in a previous
+When something disappears from the config, keystone removes it **only if keystone installed it** in a previous
 generation. The state file (ADR-0011) records managed packages, services and files per generation; removal is
 `previous_managed - current_declared`.
 

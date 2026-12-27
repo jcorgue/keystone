@@ -52,12 +52,13 @@ says one thing:
 usually null (`browser`, when keystone installed none), but it is the value keystone already applied when there was one
 (`filesystem: ext4`). What keystone recommends for new machines goes in the templates, written out, never in a default.
 
-**New fields are optional.** A required one would break every config that doesn't have it. If some value leaves the system
-as it was, that value is the default and the field needn't be required; if none does, only the user can give it, and no
-converter can help. A field may be required inside a new optional block (`vpn.server`): only who declares the block has
-to give it.
+**New fields are optional.** A required one would break every config that doesn't have it. If some value leaves the
+system as it was, that value is the default and the field needn't be required; if none does, only the user can give it,
+and no converter can help. A field may be required inside a new optional block (`vpn.server`): only who declares the
+block has to give it.
 
-**An unknown field is an error**, which says that it may be a typo or a field of a keystone newer than the installed one.
+**An unknown field is an error**, which says that it may be a typo or a field of a keystone newer than the installed
+one.
 
 **Old schemas are read for as long as the major version lasts.** keystone converts an old config in memory, one schema
 at a time, and applies it as usual:
