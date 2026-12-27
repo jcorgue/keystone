@@ -28,7 +28,8 @@ if [[ -n "${branch}" && "${branch}" != main ]]; then
   echo "PR of this branch: ${pr:-none yet}"
 fi
 
-# One directory per VM: .test_environment for sandbox.sh by hand, and one below it for each VM of an integration run
+# One directory per VM: .test_environment for sandbox.sh by hand, and one below it for each VM of an integration run.
+# VMs whose SANDBOX_DIR or KEYSTONE_IT_DIR is somewhere else aren't found.
 mapfile -t pid_files < <(find .test_environment -name qemu.pid 2>/dev/null)
 for pid_file in "${pid_files[@]}"; do
   # A stale pid file (e.g. after kill -9) points to no process

@@ -39,7 +39,8 @@ milestone) before assuming a feature exists or building on legacy code.
 - `.claude/hooks/pytest.sh`: Claude Code runs the unit tests (without coverage) after every `.py` edit under
   `keystone/` or `tests/`; failures are reported back the same way. Other agents run `pytest` themselves.
 - `.claude/hooks/session-start.sh`: Claude Code starts each session knowing the branch's issue and PR, and which
-  sandbox VMs are running. Other agents run the script with `CLAUDE_PROJECT_DIR` set to the repo's root.
+  sandbox VMs are running under `.test_environment/`. Other agents run the script with `CLAUDE_PROJECT_DIR` set to the
+  repo's root.
 - `.claude/agents/`: Claude Code subagents, both read-only. Claude Code runs them at these points without being asked,
   and checks what they report before acting on it. Other agents can follow the same files as instructions.
   - `integration-triage.md` finds out why an integration run failed, from its logs. Run it when one fails, in CI or
