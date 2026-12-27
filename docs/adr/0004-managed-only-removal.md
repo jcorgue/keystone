@@ -1,6 +1,6 @@
 # ADR-0004: Removal semantics: managed resources only
 
-Date: 2026-12-05 (clarified 2026-12-20: the state file, ADR-0011)
+Date: 2026-12-05
 
 ## Status
 

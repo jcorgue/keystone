@@ -1,6 +1,6 @@
 # ADR-0003: Install-time config is immutable after install
 
-Date: 2026-12-05 (clarified 2026-12-20: the state file, ADR-0011, and the disk identity, ADR-0012)
+Date: 2026-12-05
 
 ## Status
 
