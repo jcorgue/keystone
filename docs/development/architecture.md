@@ -389,6 +389,10 @@ So secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) never travel in
 4. The environment variables the secrets came from (`Plan.secret_env_vars`) are blanked in the child's
    environment, so `artifacts/*/command` doesn't record them.
 
+**(target)** The contract won't check the environment: after validating, a step of its own gets the secrets each command
+needs, from its variable or a prompt. `apply` needs at most the Wi-Fi passphrase, for a network NetworkManager has no
+profile for or to change it (ADR-0005).
+
 ## Config values are data, not templates
 
 Ansible templates the strings of the variables a task reads: Jinja written in a config value (an SSID with
