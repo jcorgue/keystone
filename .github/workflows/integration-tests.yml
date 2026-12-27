@@ -53,7 +53,7 @@ jobs:
           run=false
           while IFS= read -r file; do
             case "$file" in
-              keystone/*|bootstrap.sh|sandbox.sh|pyproject.toml|poetry.lock|tests/integration/*|.github/workflows/integration-tests.yml)
+              keystone/*|bootstrap.sh|PKGBUILD|sandbox.sh|pyproject.toml|poetry.lock|tests/integration/*|tests/fixtures/*|.github/workflows/integration-tests.yml)
                 run=true ;;
             esac
           done <<< "$files"
