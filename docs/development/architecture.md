@@ -294,7 +294,7 @@ When an install fails, `runner.py` records the first failed task that isn't igno
 `/etc/keystone/machine.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/`: a fixed path,
 written by root, readable by everyone (ADR-0008). Configuration is always applied from the mirror. The repo it
 clones may be a URL or a local working copy: after an install from a local repo it is `/home/<user>/keystone-config`
-(ADR-0009). `install` doesn't seed the mirror: the first `sync` clones it.
+(ADR-0009). `install` doesn't seed the mirror: the first `apply` clones it.
 
 `machine.yml` is written today (`MachineConfig` in `contract.py`). Python renders it and passes it to Ansible
 as `keystone.machine_file`; the `pacstrap` role only copies it into place (root, `0644`). The fields record
@@ -358,9 +358,12 @@ how it is versioned) and ADR-0012 (how the disk is identified). keystone manages
   refused before validating; an older one is migrated on the raw data (`_MIGRATIONS`), then validated. Reading never
   rewrites the file. A sample of every released version stays in `tests/fixtures/data/`.
 
-`apply` flow: sync the mirror (`fetch` + `reset --hard`) → check `keystone.yml` requirements → validate →
-compare the install snapshot and the disk's identity → compute diff against the last generation's `managed` set →
-show plan → confirm → run → append a generation, unless nothing changed.
+`apply` flow: update the mirror (fetch, resolve the ref to a commit, leave the mirror at it) → check `keystone.yml`
+requirements → validate → compare the install snapshot and the disk's identity → compute diff against the last
+generation's `managed` set → show plan → confirm → run → append a generation, unless nothing changed.
+
+`apply` follows the `ref` of `machine.yml` (a branch, a tag or a commit), or `--ref` for that run only, and each
+generation will record the ref next to the commit, so the plan can say that a tag moved (ADR-0008).
 
 Any destructive step (partitioning, removals) goes through an explicit plan-and-confirm gate.
 

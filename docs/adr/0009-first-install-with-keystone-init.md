@@ -40,7 +40,7 @@ keystone install --host laptop ./keystone-config     # a local path, or an https
 - When `install` is given a local path, it clones the repo, with its full history and all its branches, to the
   target as the user's working copy: `/home/<user>/keystone-config` by default, or the absolute path given with
   `install --clone-to <path>`, owned by the user. `/etc/keystone/machine.yml` points to the working copy; the
-  first `sync` clones the mirror in `/var/lib/keystone/repo` from it (ADR-0008). Configuration is always applied
+  first `apply` clones the mirror in `/var/lib/keystone/repo` from it (ADR-0008). Configuration is always applied
   from the mirror, never from the working copy.
 - The working copy keeps its `origin` remote, pointing to the repo's path on the ISO, which doesn't exist after
   reboot. Removing it would drop the branches never checked out (`origin/*`), and keystone never uses the working
