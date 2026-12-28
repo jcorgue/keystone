@@ -223,8 +223,8 @@ def test_print_invalid_config_groups_per_file(console):
     """
     err = InvalidConfig(
         {
-            "hosts/a/install.yml": _validation_error({"name": "a b", "port": 22}),
-            "hosts/a/system.yml": _validation_error({"name": "ok", "port": "x"}),
+            "hosts/a/install.yml": _validation_error({"name": "a b", "port": 22}).errors(),
+            "hosts/a/system.yml": _validation_error({"name": "ok", "port": "x"}).errors(),
         }
     )
     print_invalid_config(err, console=console)
@@ -324,7 +324,7 @@ def test_handle_exceptions_invalid_config(runner, raising_app):
     """
     Test that invalid config files print their problems grouped per file, not the one-line summary, and exit with 30.
     """
-    err = InvalidConfig({"hosts/a/system.yml": _validation_error({"name": "a b", "port": 1})})
+    err = InvalidConfig({"hosts/a/system.yml": _validation_error({"name": "a b", "port": 1}).errors()})
     result = runner.invoke(raising_app(err), [])
 
     assert result.exit_code == 30

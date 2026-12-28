@@ -10,6 +10,7 @@ from typing import Annotated, Literal, TextIO
 import click
 import typer
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 from rich.console import Console, RenderableType
 from rich.panel import Panel
 
@@ -100,12 +101,12 @@ def print_warning(msg: str, console: Console) -> None:
     _print_panel(msg, panel_type="warning", console=console)
 
 
-def _format_validation_errors(err: ValidationError) -> str:
+def _format_validation_errors(errors: list[ErrorDetails]) -> str:
     """
-    Return the field-level problems of a Pydantic ValidationError, one location and message per problem.
+    Return the field-level problems Pydantic found (`ValidationError.errors()`), one location and message per problem.
     """
     lines = ""
-    for error in err.errors():
+    for error in errors:
         location = ".".join(str(part) for part in error["loc"]) or "<root>"
         lines += f"\n  [bold]{location}[/]\n    {error['msg']}"
     return lines
@@ -126,7 +127,7 @@ def print_validation_errors(err: ValidationError, console: Console) -> None:
         err (ValidationError): The exception raised by a contract model's `model_validate`.
         console (Console): Rich Console used to print the errors.
     """
-    print_error(_validation_errors_title(err.error_count()) + _format_validation_errors(err), console=console)
+    print_error(_validation_errors_title(err.error_count()) + _format_validation_errors(err.errors()), console=console)
 
 
 def print_invalid_config(err: InvalidConfig, console: Console, panel_type: _PanelType = "error") -> None:
@@ -139,10 +140,10 @@ def print_invalid_config(err: InvalidConfig, console: Console, panel_type: _Pane
         panel_type (_PanelType): Style of the panel: an error by default, a warning when the errors don't stop the
             command.
     """
-    count = sum(error.error_count() for error in err.errors.values())
+    count = sum(len(errors) for errors in err.errors.values())
     msg = _validation_errors_title(count)
-    for file, error in err.errors.items():
-        msg += f"\n{bold_underline(file)}" + _format_validation_errors(error)
+    for file, errors in err.errors.items():
+        msg += f"\n{bold_underline(file)}" + _format_validation_errors(errors)
 
     _print_panel(msg, panel_type=panel_type, console=console)
 
