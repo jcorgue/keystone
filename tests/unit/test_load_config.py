@@ -20,6 +20,7 @@ from keystone.exceptions import (
     ConfigFileNotMapping,
     ConfigOutsideHosts,
     ConflictingValues,
+    DuplicateKey,
     EmptyConfigFile,
     HostNotFound,
     ImportCycle,
@@ -163,6 +164,39 @@ def test_load_malformed_yaml(write_config, content):
         load_spec_file(path, RepoManifest)
     assert exc_info.value.path == path
     assert exc_info.value.error
+
+
+@pytest.mark.parametrize(
+    ("content", "key", "lines"),
+    [
+        pytest.param("a: 1\nb: 2\na: 3\n", "a", (1, 3), id="root"),
+        pytest.param("a:\n  b: 1\n  'b': 2\n", "b", (2, 3), id="nested-and-quoted"),
+        pytest.param("a: [{b: 1, b: 1}]\n", "b", (1, 1), id="same-line-and-value"),
+    ],
+)
+def test_load_duplicate_key(write_config, content, key, lines):
+    """
+    Test that a key set twice in a section raises `DuplicateKey` with both lines, instead of losing the first value.
+    """
+    path = write_config(content)
+
+    with pytest.raises(DuplicateKey) as exc_info:
+        load_spec_file(path, RepoManifest)
+    assert (exc_info.value.path, exc_info.value.key, exc_info.value.lines) == (path, key, lines)
+
+
+def test_read_imports_repeated_keys_allowed(hosts_dir):
+    """
+    The same key in different sections isn't a duplicate, nor is overriding one that comes from a YAML merge (`<<`). A
+    key that isn't a scalar is left to PyYAML, which rejects it.
+    """
+    config = _write(hosts_dir / "config.yml", "a: &a {x: 1}\nb: &b {<<: *a, x: 2}\nc: {<<: *b, x: 3}")
+
+    assert _read_imports(config, hosts_dir)[config] == {"a": {"x": 1}, "b": {"x": 2}, "c": {"x": 3}}
+
+    config.write_text("? [a]\n: 1\n")
+    with pytest.raises(MalformedYAMLConfigFile):
+        _read_imports(config, hosts_dir)
 
 
 @pytest.mark.parametrize("content", ["", "\n", "# only a comment\n", "---\n"])

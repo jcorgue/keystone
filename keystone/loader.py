@@ -16,6 +16,7 @@ from keystone.exceptions import (
     ConfigFileNotMapping,
     ConfigOutsideHosts,
     ConflictingValues,
+    DuplicateKey,
     EmptyConfigFile,
     HostNotFound,
     ImportCycle,
@@ -44,6 +45,39 @@ class _MergeConflict(Exception):
         super().__init__(".".join(key_path))
 
 
+class _RepeatedKey(Exception):
+    """Raised by `_Loader`, which doesn't know the file, for its caller to name it. Carries the key and its lines."""
+
+    def __init__(self, key: str, lines: tuple[int, int]) -> None:
+        self.key = key
+        self.lines = lines
+        super().__init__(key)
+
+
+class _Loader(yaml.SafeLoader):
+    """
+    PyYAML's safe loader, that also rejects a key repeated in a mapping: PyYAML would keep the last one in silence, and
+    a section pasted twice would lose the first.
+    """
+
+    # `anchor` is a name or None, but PyYAML's type stubs declare it as a dict
+    def compose_mapping_node(self, anchor: Any) -> yaml.MappingNode:
+        """
+        Compose a mapping as written, before PyYAML merges in what it takes from others (`<<`), which it may override.
+        """
+        node = super().compose_mapping_node(anchor)
+        lines: dict[tuple[str, str], int] = {}
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode):
+                continue
+            line = key.start_mark.line + 1
+            name = (key.tag, key.value)
+            if name in lines:
+                raise _RepeatedKey(key.value, (lines[name], line))
+            lines[name] = line
+        return node
+
+
 def _read_file(config_file: Path) -> dict[str, Any]:
     """
     Read a YAML config file, without validating what it holds.
@@ -58,12 +92,13 @@ def _read_file(config_file: Path) -> dict[str, Any]:
         ConfigFileNotFound: If the file does not exist.
         UnreadableConfigFile: If the file exists but cannot be read, e.g. a permissions problem or an I/O error.
         MalformedYAMLConfigFile: If the file is not parseable as YAML.
+        DuplicateKey: If a section of the file has the same key twice.
         EmptyConfigFile: If the file holds nothing.
         ConfigFileNotMapping: If the file parses to something other than a mapping.
     """
     try:
         raw = config_file.read_text()
-        data = yaml.safe_load(raw)
+        data = yaml.load(raw, Loader=_Loader)
 
     except FileNotFoundError as e:
         raise ConfigFileNotFound(config_file) from e
@@ -73,6 +108,9 @@ def _read_file(config_file: Path) -> dict[str, Any]:
 
     except yaml.YAMLError as e:
         raise MalformedYAMLConfigFile(config_file, str(e)) from e
+
+    except _RepeatedKey as e:
+        raise DuplicateKey(config_file, e.key, e.lines) from e
 
     if data is None:
         raise EmptyConfigFile(config_file)

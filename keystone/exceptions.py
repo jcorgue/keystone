@@ -141,6 +141,17 @@ class ConfigFileNotMapping(InvalidYAMLConfigFile):
         super().__init__(path, f"File '{path}' must contain a YAML mapping, found {found}")
 
 
+class DuplicateKey(InvalidYAMLConfigFile):
+    """Raised when a config file sets a key twice in the same section. Carries the key and the line of each."""
+
+    exit_code = 29
+
+    def __init__(self, path: Path, key: str, lines: tuple[int, int]) -> None:
+        self.key = key
+        self.lines = lines
+        super().__init__(path, f"File '{path}' sets `{key}` twice, in lines {lines[0]} and {lines[1]}")
+
+
 class InvalidImports(KeystoneException):
     """Raised when the `imports` of a config file aren't file paths. Carries the file and the type found instead."""
 
