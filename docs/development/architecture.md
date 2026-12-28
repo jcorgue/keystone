@@ -61,39 +61,49 @@ state is never validated against today's config rules.
 Defined entirely by the Pydantic models in `contract.py`. Anything that writes a config (a future `keystone init`)
 and anything that reads it use the same models, so they can't drift.
 
-One root model per repo file (ADR-0002, ADR-0003):
+The manifest has one root model, and the config of a host two (ADR-0002, ADR-0003):
 
-| Model | File | Holds |
+| Model | Validates | Holds |
 |-------|------|-------|
 | `RepoManifest` | `keystone.yml` | Schema version and keystone requirement (see [Versioning](#versioning)) |
-| `InstallSpec` | `hosts/<host>/install.yml` | `disks`: disk, layout, partitions, LVM names, encryption |
-| `SystemSpec` | `hosts/<host>/system.yml` | `network`, `system` (user, locale, time region, keymap), `security`, `packages`, `desktop` |
+| `InstallSpec` | The host's config, its `disks` section | `disks`: disk, layout, partitions, LVM names, encryption |
+| `SystemSpec` | The host's config, everything else | `network`, `system` (user, locale, time region, keymap), `security`, `packages`, `desktop` |
 
-A setting belongs in `install.yml` when keystone can't converge it on a running system, not because it is
-destructive: `apply` refuses to run when `install.yml` differs from the snapshot taken at install time (ADR-0003),
-so the only way to change it is a reinstall. Destructive steps in `system.yml` (removals) go through `apply`'s
+A setting belongs in `InstallSpec` when keystone can't converge it on a running system, not because it is
+destructive: `apply` refuses to run when that part of the config differs from the snapshot taken at install time
+(ADR-0003), so the only way to change it is a reinstall. Destructive steps in the rest (removals) go through `apply`'s
 plan-and-confirm gate instead.
 
 Every model inherits from `_StrictModel` (`extra="forbid"`): an unknown key fails validation at its location instead
-of being ignored, which catches typos and keys placed in the wrong file. `load_spec_file(path, model)` (in
-`loader.py`) reads any of the three files. `Plan` takes an `InstallSpec` and a `SystemSpec`; both keep the top-level
-sections of the former single `config.yml`, so the roles read the same variables.
-
-**(target)** Each host will be one config in `hosts/<host>/config.yml`, split with `imports:` as the user likes, on top of
-an optional `hosts/common`; lists add up and the host wins (ADR-0002). The two specs stay as models: they are taken from
-the combined config.
+of being ignored, which catches typos and keys placed in the wrong section. `Plan` takes an `InstallSpec` and a
+`SystemSpec`.
 
 ### Repo loading
 
 `loader.load_host_config(repo, host)` is the only entry point the commands use. It loads and checks the manifest
-first, so a repo written for another keystone fails on its requirements, not on a confusing schema error. Then it
-loads the host's two specs. The host must be one of the directories listed under `hosts/`, never a path joined
-blindly, so `--host ../x` can't escape the repo.
+first, so a repo written for another keystone fails on its requirements, not on a confusing schema error. The host must
+be one of the directories listed under `hosts/` (but `common`), never a path joined blindly, so `--host ../x` can't
+escape the repo.
+
+Then it reads the host's config, which is one, in as many files as the user likes (ADR-0002):
+
+1. **Read** `hosts/<host>/config.yml` and every file under its `imports:`, and the same for `hosts/common` if it exists.
+   The data of each file is kept apart, by its resolved path.
+2. **Combine** the files of each into one config, and then the host's over `common`'s. Sections are combined key by key
+   and lists add up. A single value in two files of the same host is an error; between the host and `common`, the host
+   wins.
+3. **Split** the result: the fields of `InstallSpec` go to it, and anything else to `SystemSpec`, so a misspelled section
+   is rejected instead of lost.
+4. **Validate** both, and report every error under the file it comes from. That file is looked up afterwards, in the data
+   kept in the first step, so combining doesn't have to track where each value comes from. A missing key is reported in
+   the file that has its section, or in the host's `config.yml`.
+
+`load_spec_file(path, model)` reads the files that stand on their own, without imports, such as the manifest.
 
 ### Templates and `keystone init`
 
 The documented repo format lives only in [keystone/templates/](../../keystone/templates): the manifest and a host's
-`install.yml` and `system.yml`, every field with its comment. `keystone init [path] [--host <h>]` fills them in
+`config.yml`, every field with its comment. `keystone init [path] [--host <h>]` fills them in
 (`scaffold.py`, `string.Template`; every value is written as a YAML scalar, so `no` or `1234` stay strings):
 
 - **Asks** user, password (twice, hidden), hostname (default `--host`; without it, the host is named after the answer), disk, timezone and keymap; each answer is
@@ -146,7 +156,7 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
   decimal and 1024-based, and `lsblk`/`parted` report binary.
 - **Partition sizes have no schema defaults**: `boot` and `root` are required, and without a size `swap`, `var` and
   `home` get no partition. Partitioning is the most destructive choice in the config, so the contract never makes
-  up a size. `init` doesn't ask for them yet: it writes the fixed sizes above into `install.yml`, where the user
+  up a size. `init` doesn't ask for them yet: it writes the fixed sizes above into `config.yml`, where the user
   sees them before installing.
 - **`"100%FREE"`** means "all remaining space". At most one partition may use it; validation checks the
   remainder still clears that partition's minimum.
@@ -271,13 +281,13 @@ Consequences for system roles:
 
 Roles follow the config, except where there is no config to follow:
 
-- **Each section of `system.yml` has one role**, named after it: `system`, `network`, `packages`, `desktop`,
+- **Each section of the config but `disks` has one role**, named after it: `system`, `network`, `packages`, `desktop`,
   `security`. These are the system roles, the ones `apply` runs. A new setting goes in the role of its section, and
-  someone reading `system.yml` knows which role to look at. A section that grows a lot may split its role into more
+  someone reading the config knows which role to look at. A section that grows a lot may split its role into more
   task files, or into a role of its own.
 - **Installing and booting have roles named for what they do**: `setup_disks` and `pacstrap` on the ISO, `boot` on
   the target (GRUB, kernel parameters, the `mkinitcpio` hooks). They aren't user configuration: they derive from
-  `install.yml`, the firmware or the command line, and need no declaration of their own.
+  `disks`, the firmware or the command line, and need no declaration of their own.
 
 The system play runs `system` → `network` → `packages` → `desktop` → `security` → `boot`. `system` comes first
 because `packages` (paru is built as the user) and `security` (`authorized_keys` is theirs) need the user; `packages`
@@ -287,7 +297,7 @@ Each role has one tag, its name, set in `site.yml` and inherited by all its task
 `--skip-role` take the roles in this order. The guard play is tagged `always`, so no filter skips it. There are no
 other tags: a tag no CLI flag reads is a contract nobody checks. A partial `apply` would also contradict the model,
 since the plan would show changes the run doesn't make. If one is ever needed, its unit is a section of
-`system.yml`, which the role tags already cover.
+the config, which the role tags already cover.
 
 **(target)** `apply` requires root and applies two scopes: the system, then the user's own configuration, which runs as
 that user (the `home` section, ADR-0017). `keystone apply-user` applies the user scope alone, without root; it isn't a
@@ -474,7 +484,7 @@ What keystone cannot provide, and the planned mitigation where one exists:
 ## CLI
 
 - Commands are wrapped in `@handle_exceptions`, which renders `KeystoneException` and Pydantic `ValidationError`
-  as Rich panels and exits with the matching code. `load_host_config` validates every file of the host in one pass and
+  as Rich panels and exits with the matching code. `load_host_config` validates the whole config of the host in one pass and
   raises `InvalidConfig` with each file's errors; the panel groups them under the file's repo-relative path. Exceptions never decide how the program ends, so a future UI
   can consume the same exceptions.
 - Exceptions are built from data: each takes what went wrong (a path, a host, a command and its stderr), keeps it as
