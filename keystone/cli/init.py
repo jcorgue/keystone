@@ -15,7 +15,7 @@ from rich.table import Table
 
 from keystone.contract import DriversModeEnum, Hostname, SystemConfig, Username, VideoDrivers
 from keystone.exceptions import InvalidConfig, NoDiskFound, RepoPathNotEmpty
-from keystone.loader import CONFIG_FILE, HOSTS_DIR, load_host_config
+from keystone.loader import COMMON_DIR, CONFIG_FILE, HOSTS_DIR, load_host_config
 from keystone.probe import (
     Disk,
     current_keymap,
@@ -51,6 +51,19 @@ def _check_with[T](adapter: TypeAdapter[T]) -> Callable[[T], T]:
     return _check
 
 
+def _check_host(value: str | None) -> str | None:
+    """
+    Check the name of the host to create: a hostname, since it is the default one, but not the directory hosts share.
+    None, for an option that isn't given, is valid.
+    """
+    host = _check_with(TypeAdapter[str | None](Hostname | None))(value)
+    if host == COMMON_DIR:
+        raise click.BadParameter(
+            f"'{host}' can't be the name of a host: {HOSTS_DIR}/{COMMON_DIR} holds what every host shares"
+        )
+    return host
+
+
 def _check_exists(exists: Callable[[str], bool], what: str) -> Callable[[str], str]:
     """
     Return a prompt check that accepts only values this machine knows, e.g. an existing timezone.
@@ -72,7 +85,7 @@ NewHostOption = Annotated[
     typer.Option(
         "--host",
         help="Host to create: its directory under hosts/, and the default hostname. Defaults to the hostname answer.",
-        callback=_check_with(TypeAdapter(Hostname | None)),
+        callback=_check_host,
     ),
 ]
 """Annotated alias used for the `--host` option of `init`: a name for a new host, checked like a hostname."""
@@ -143,7 +156,11 @@ def _ask(host: str | None, console: Console) -> RepoAnswers:
     user = typer.prompt("Main username (your login on this machine)", value_proc=_check_with(TypeAdapter(Username)))
     # The plaintext only lives here: it is hashed at once and never stored, logged or passed to another process
     password_hash = hash_password(typer.prompt("Password", hide_input=True, confirmation_prompt=True))
-    hostname = typer.prompt("Hostname", default=host, value_proc=_check_with(TypeAdapter(Hostname)))
+    # Without `--host` the answer names the host too
+    check_hostname: Callable[[str], str | None] = (
+        _check_host if host is None else _check_with(TypeAdapter[str](Hostname))
+    )
+    hostname = typer.prompt("Hostname", default=host, value_proc=check_hostname)
     disk = _ask_disk(console)
     time_region = typer.prompt(
         "Timezone",
