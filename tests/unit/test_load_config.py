@@ -1,5 +1,6 @@
 """
-Suite of tests for loading config: single files (`load_spec_file`) and hosts of a config repo (`load_host_config`).
+Suite of tests for loading config: single files (`load_spec_file`), files with their imports (`_read_imports`) and hosts
+of a config repo (`load_host_config`).
 """
 
 import os
@@ -16,8 +17,11 @@ from keystone.exceptions import (
     ConfigFileNotMapping,
     EmptyConfigFile,
     HostNotFound,
+    ImportCycle,
+    ImportOutsideHosts,
     IncompatibleKeystoneVersion,
     InvalidConfig,
+    InvalidImports,
     InvalidYAMLConfigFile,
     MalformedYAMLConfigFile,
     ProbeFailed,
@@ -26,7 +30,7 @@ from keystone.exceptions import (
     RepoWithoutManifest,
     UnreadableConfigFile,
 )
-from keystone.loader import load_host_config, load_spec_file
+from keystone.loader import _read_imports, load_host_config, load_spec_file
 from tests.fixtures import VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE, validation_errors
 
 # ----------------------
@@ -222,6 +226,149 @@ def test_load_invalid_config(live_system, write_config):
 
     with pytest.raises(ValidationError):
         load_spec_file(path, InstallSpec, schema_only=True)
+
+
+# ----------------------
+# Tests - Files with imports
+# ----------------------
+
+
+@pytest.fixture
+def hosts_dir(tmp_path) -> Path:
+    """
+    Empty `hosts/` directory, resolved as `_read_imports` expects it.
+    """
+    path = tmp_path.resolve() / "hosts"
+    path.mkdir()
+    return path
+
+
+def _write(path: Path, content: str) -> Path:
+    """
+    Write a config file, creating its directory, and return its path.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+    return path
+
+
+def test_read_imports_without_imports(hosts_dir):
+    """
+    A file without imports is returned alone.
+    """
+    config = _write(hosts_dir / "vm/config.yml", "a: 1")
+
+    assert _read_imports(config, hosts_dir) == {config: {"a": 1}}
+
+
+def test_read_imports_nested(hosts_dir):
+    """
+    Imports are followed through other files, each path relative to the file that declares it, and the `imports` key is
+    left out of the data.
+    """
+    config = _write(hosts_dir / "vm/config.yml", "imports: [parts/disks.yml]\na: 1")
+    disks = _write(hosts_dir / "vm/parts/disks.yml", "imports: [extra.yml, ../../shared.yml]\nb: 2")
+    extra = _write(hosts_dir / "vm/parts/extra.yml", "c: 3")
+    shared = _write(hosts_dir / "shared.yml", "d: 4")
+
+    assert _read_imports(config, hosts_dir) == {config: {"a": 1}, disks: {"b": 2}, extra: {"c": 3}, shared: {"d": 4}}
+
+
+def test_read_imports_same_file_twice(hosts_dir):
+    """
+    A file imported by two others, with its path written in different ways, is returned once and isn't a cycle.
+    """
+    config = _write(hosts_dir / "config.yml", "imports: [b.yml, c.yml]\na: 1")
+    b = _write(hosts_dir / "b.yml", "imports: [d.yml]\nb: 2")
+    c = _write(hosts_dir / "c.yml", "imports: [../hosts/d.yml]\nc: 3")
+    d = _write(hosts_dir / "d.yml", "d: 4")
+
+    assert _read_imports(config, hosts_dir) == {config: {"a": 1}, b: {"b": 2}, c: {"c": 3}, d: {"d": 4}}
+
+
+@pytest.mark.parametrize(
+    ("imports", "found"),
+    [("disks.yml", "str"), ("", "NoneType"), ("{a: b}", "dict"), ("[5]", "int"), ("[[disks.yml]]", "list")],
+)
+def test_read_imports_not_a_list_of_paths(hosts_dir, imports, found):
+    """
+    `imports` has to be a list of strings. The error names the file and the type found.
+    """
+    config = _write(hosts_dir / "config.yml", f"imports: {imports}")
+
+    with pytest.raises(InvalidImports) as exc_info:
+        _read_imports(config, hosts_dir)
+
+    assert (exc_info.value.path, exc_info.value.found) == (config, found)
+
+
+@pytest.mark.parametrize("content", ["", "# a: 1\n"], ids=["empty", "only-comments"])
+def test_read_imports_empty_file(hosts_dir, content):
+    """
+    An imported file may be empty, e.g. with everything commented out, but the first one may not.
+    """
+    empty = _write(hosts_dir / "empty.yml", content)
+    config = _write(hosts_dir / "config.yml", "imports: [empty.yml]\na: 1")
+
+    assert _read_imports(config, hosts_dir) == {config: {"a": 1}, empty: {}}
+    with pytest.raises(EmptyConfigFile) as exc_info:
+        _read_imports(empty, hosts_dir)
+
+    assert exc_info.value.path == empty
+
+
+def test_read_imports_missing_file(hosts_dir):
+    """
+    An import that doesn't exist raises the same error as any other missing config file.
+    """
+    config = _write(hosts_dir / "config.yml", "imports: [missing.yml]")
+
+    with pytest.raises(ConfigFileNotFound) as exc_info:
+        _read_imports(config, hosts_dir)
+
+    assert exc_info.value.path == hosts_dir / "missing.yml"
+
+
+@pytest.mark.parametrize(
+    ("files", "cycle"),
+    [
+        ({"config.yml": "config.yml"}, ["config.yml", "config.yml"]),
+        ({"config.yml": "sub/b.yml", "sub/b.yml": "../config.yml"}, ["config.yml", "sub/b.yml", "config.yml"]),
+        ({"config.yml": "b.yml", "b.yml": "c.yml", "c.yml": "b.yml"}, ["b.yml", "c.yml", "b.yml"]),
+    ],
+    ids=["itself", "through-a-subdirectory", "not-from-the-first-file"],
+)
+def test_read_imports_cycle(hosts_dir, files, cycle):
+    """
+    A cycle is an error that carries only the files in it, not the ones that led to it.
+    """
+    for name, imported in files.items():
+        _write(hosts_dir / name, f"imports: [{imported}]")
+
+    with pytest.raises(ImportCycle) as exc_info:
+        _read_imports(hosts_dir / "config.yml", hosts_dir)
+
+    assert exc_info.value.chain == tuple(hosts_dir / name for name in cycle)
+
+
+@pytest.mark.parametrize(
+    "make_import", [lambda _: "../../out.yml", str, lambda _: "link.yml"], ids=["up", "abs", "link"]
+)
+def test_read_imports_outside_hosts(hosts_dir, make_import):
+    """
+    An import that resolves outside `hosts/` is refused, even if the name of its directory starts the same. The error
+    carries the path as the user wrote it.
+    """
+    outside = _write(hosts_dir.parent / "hosts-old/out.yml", "a: 1")
+    _write(hosts_dir.parent / "out.yml", "a: 1")
+    imported = make_import(outside)
+    config = _write(hosts_dir / "vm/config.yml", f"imports: [{imported}]")
+    (hosts_dir / "vm/link.yml").symlink_to(outside)
+
+    with pytest.raises(ImportOutsideHosts) as exc_info:
+        _read_imports(config, hosts_dir)
+
+    assert (exc_info.value.path, exc_info.value.imported) == (config, imported)
 
 
 # ----------------------

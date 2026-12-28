@@ -14,7 +14,10 @@ from keystone.exceptions import (
     ConfigFileNotMapping,
     EmptyConfigFile,
     HostNotFound,
+    ImportCycle,
+    ImportOutsideHosts,
     InvalidConfig,
+    InvalidImports,
     MalformedYAMLConfigFile,
     RepoFileMissing,
     RepoNotADirectory,
@@ -66,6 +69,59 @@ def _read_file(config_file: Path) -> dict[str, Any]:
         raise ConfigFileNotMapping(config_file, type(data).__name__)
 
     return cast(dict[str, Any], data)  # yaml is untyped. A key that isn't a string fails later, in the validation
+
+
+def _read_imports(config_file: Path, hosts_dir: Path, chain: tuple[Path, ...] = ()) -> dict[Path, dict[str, Any]]:
+    """
+    Read a config file and every file it imports, directly or through another one (ADR-0002).
+
+    The files aren't combined nor validated. Import paths are relative to the file that declares them.
+
+    Args:
+        config_file (Path): Path of the config file.
+        hosts_dir (Path): Resolved path of the repo's `hosts/`, which every import has to be in.
+        chain (tuple[Path, ...]): Files that led to this one, each imported by the previous. Empty for the first.
+
+    Returns:
+        dict[Path, dict[str, Any]]: The contents of each file by its resolved path, without the `imports` key. A file
+            imported more than once is there only once.
+
+    Raises:
+        InvalidImports: If `imports` isn't a list, or one of its elements isn't a path.
+        ImportOutsideHosts: If an import resolves outside `hosts_dir`, e.g. through a symlink.
+        ImportCycle: If a file imports itself, directly or through others.
+        EmptyConfigFile: If the first file is empty. An imported one may be.
+        ConfigFileNotFound, UnreadableConfigFile, InvalidYAMLConfigFile: See `_read_file`.
+    """
+    config_file = config_file.resolve()  # one path per file: `sub/../a.yml` is `a.yml`
+    if config_file in chain:
+        raise ImportCycle((*chain[chain.index(config_file) :], config_file))
+
+    try:
+        config_data = _read_file(config_file)
+    except EmptyConfigFile:
+        if not chain:
+            raise
+        # An imported file may have everything commented out
+        config_data = {}
+
+    imports = config_data.pop("imports", [])
+    out: dict[Path, dict[str, Any]] = {config_file: config_data}
+
+    if not isinstance(imports, list):
+        raise InvalidImports(config_file, type(imports).__name__)
+
+    for imp in cast(list[Any], imports):  # yaml is untyped, so an element can be anything
+        if not isinstance(imp, str):
+            raise InvalidImports(config_file, type(imp).__name__)
+
+        imported_file = (config_file.parent / imp).resolve()
+        # What keystone applies has to be in the commit, so nothing outside hosts/ can be imported
+        if not imported_file.is_relative_to(hosts_dir):
+            raise ImportOutsideHosts(config_file, imp)
+        out.update(_read_imports(imported_file, hosts_dir, (*chain, config_file)))
+
+    return out
 
 
 def _validate_model[M: BaseModel](data: dict[str, Any], model: type[M], schema_only: bool, warn_unchecked: bool) -> M:
