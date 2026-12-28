@@ -3,6 +3,7 @@ Load the config of a host from a config repo: read its files and validate them a
 """
 
 from pathlib import Path
+from typing import Any, cast
 
 import yaml
 from pydantic import BaseModel, ValidationError
@@ -28,21 +29,15 @@ INSTALL_FILE = "install.yml"
 SYSTEM_FILE = "system.yml"
 
 
-def load_spec_file[M: BaseModel](
-    config_file: Path, model: type[M], schema_only: bool = False, warn_unchecked: bool = False
-) -> M:
+def _read_file(config_file: Path) -> dict[str, Any]:
     """
-    Read a YAML config file and validate it against its root model.
+    Read a YAML config file, without validating what it holds.
 
     Args:
         config_file (Path): Path of the config file.
-        model (type[M]): Root model of the file, e.g. `InstallSpec` for `install.yml`.
-        schema_only (bool): Skip semantic validation.
-        warn_unchecked (bool): Warn about and skip the checks this machine can't run (e.g. listing volume groups without
-            root), instead of failing.
 
     Returns:
-        M: The validated file contents.
+        dict[str, Any]: The file contents.
 
     Raises:
         ConfigFileNotFound: If the file does not exist.
@@ -50,7 +45,6 @@ def load_spec_file[M: BaseModel](
         MalformedYAMLConfigFile: If the file is not parseable as YAML.
         EmptyConfigFile: If the file holds nothing.
         ConfigFileNotMapping: If the file parses to something other than a mapping.
-        ValidationError: If the contents don't validate against `model`.
     """
     try:
         raw = config_file.read_text()
@@ -71,7 +65,50 @@ def load_spec_file[M: BaseModel](
     if not isinstance(data, dict):
         raise ConfigFileNotMapping(config_file, type(data).__name__)
 
+    return cast(dict[str, Any], data)  # yaml is untyped. A key that isn't a string fails later, in the validation
+
+
+def _validate_model[M: BaseModel](data: dict[str, Any], model: type[M], schema_only: bool, warn_unchecked: bool) -> M:
+    """
+    Validate config data against its root model.
+
+    Args:
+        data (dict[str, Any]): The config, as read from its files.
+        model (type[M]): Root model of the data, e.g. `InstallSpec`.
+        schema_only (bool): Skip semantic validation.
+        warn_unchecked (bool): Warn about and skip the checks this machine can't run (e.g. listing volume groups without
+            root), instead of failing.
+
+    Returns:
+        M: The validated config.
+
+    Raises:
+        ValidationError: If the data doesn't validate against `model`.
+    """
     return model.model_validate(data, context={"schema_only": schema_only, "warn_unchecked": warn_unchecked})
+
+
+def load_spec_file[M: BaseModel](
+    config_file: Path, model: type[M], schema_only: bool = False, warn_unchecked: bool = False
+) -> M:
+    """
+    Read a YAML config file and validate it against its root model.
+
+    Args:
+        config_file (Path): Path of the config file.
+        model (type[M]): Root model of the file, e.g. `InstallSpec` for `install.yml`.
+        schema_only (bool): Skip semantic validation.
+        warn_unchecked (bool): Warn about and skip the checks this machine can't run (e.g. listing volume groups without
+            root), instead of failing.
+
+    Returns:
+        M: The validated file contents.
+
+    Raises:
+        ConfigFileNotFound, UnreadableConfigFile, InvalidYAMLConfigFile: See `_read_file`.
+        ValidationError: If the contents don't validate against `model`.
+    """
+    return _validate_model(_read_file(config_file), model, schema_only, warn_unchecked)
 
 
 def _list_hosts(repo: Path) -> list[str]:
