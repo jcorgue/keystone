@@ -53,7 +53,8 @@ may import more:
 
 - A path is relative to the file that imports it and has to resolve inside `hosts/`. Anything else is refused: what
   keystone applies has to be in the commit.
-- An import cycle is an error.
+- An import cycle is an error. A file imported from several places is read once.
+- An imported file may be empty, so that everything in it can be commented out. `config.yml` may not.
 - Several hosts may import the same file, to share it only among them.
 
 **`hosts/common` is the starting point of every host.** It is loaded without importing it, may be split with `imports:`
