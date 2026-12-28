@@ -30,11 +30,20 @@ from keystone.exceptions import (
     UnreadableConfigFile,
 )
 
+# ----------------------
+# Constants
+# ----------------------
+
 # Repo layout (ADR-0002): <repo>/keystone.yml, <repo>/hosts/<host>/config.yml and, optionally, the same in hosts/common
 MANIFEST_FILE = "keystone.yml"
 HOSTS_DIR = "hosts"
 COMMON_DIR = "common"
 CONFIG_FILE = "config.yml"
+
+
+# ----------------------
+# Internal exceptions
+# ----------------------
 
 
 class _MergeConflict(Exception):
@@ -52,6 +61,11 @@ class _RepeatedKey(Exception):
         self.key = key
         self.lines = lines
         super().__init__(key)
+
+
+# ----------------------
+# Reading files
+# ----------------------
 
 
 class _Loader(yaml.SafeLoader):
@@ -174,6 +188,11 @@ def _read_imports(config_file: Path, hosts_dir: Path, chain: tuple[Path, ...] = 
     return files
 
 
+# ----------------------
+# Combining files
+# ----------------------
+
+
 def _merge(
     base: dict[str, Any], other: dict[str, Any], key_path: tuple[str, ...] = (), override: bool = False
 ) -> dict[str, Any]:
@@ -256,64 +275,6 @@ def _files_with(key_path: tuple[str | int, ...], files: dict[Path, dict[str, Any
     return matches
 
 
-def _locate_element(
-    location: tuple[str | int, ...], config: dict[str, Any], files: dict[Path, dict[str, Any]]
-) -> tuple[Path, tuple[str | int, ...]] | None:
-    """
-    Do the work of `_locate_error` for an error in an element of a list, or return None if it isn't in one.
-
-    The list may add up the ones of several files, so its index says nothing to the user. The element itself does: it is
-    the same in the file it comes from.
-    """
-    depth = next((i for i, part in enumerate(location) if isinstance(part, int)), None)
-    if depth is None:
-        return None
-
-    list_path, index = location[:depth], cast(int, location[depth])
-    try:
-        element = _lookup(list_path, config)[index]
-    except (KeyError, IndexError, TypeError):  # the number isn't an index, e.g. it's a key written as `5:`
-        return None
-
-    for file in _files_with(list_path, files):
-        elements = _lookup(list_path, files[file])
-        if isinstance(elements, list) and element in elements:
-            return file, (*list_path, cast(list[Any], elements).index(element), *location[depth + 1 :])
-    return None
-
-
-def _locate_error(
-    location: tuple[str | int, ...], config: dict[str, Any], files: dict[Path, dict[str, Any]]
-) -> tuple[Path, tuple[str | int, ...]]:
-    """
-    Find the config file to blame for a validation error, and where the error is in it.
-
-    It is the file that sets the key. If none does, because it's a required one that is missing, it is the one with the
-    section it belongs to or, without a section either, the host's `config.yml`.
-
-    Args:
-        location (tuple[str | int, ...]): Location of the error in `config`, as Pydantic reports it.
-        config (dict[str, Any]): The combined config, as `_read_host_files` returns it.
-        files (dict[Path, dict[str, Any]]): The contents of each file, as `_read_host_files` returns them. At least one.
-
-    Returns:
-        tuple[Path, tuple[str | int, ...]]: The file and the location in it, which only differs from the one in `config`
-            in the index of a list element. If several files match, the first one: the host's go before those of
-            `common`, which they override.
-    """
-    located = _locate_element(location, config, files)
-    if located is not None:
-        return located
-
-    key_path = location
-    matches = _files_with(key_path, files)
-    # Up one level at a time. It always ends: every file matches the empty path, the root of the config
-    while not matches:
-        key_path = key_path[:-1]
-        matches = _files_with(key_path, files)
-    return matches[0], location
-
-
 def _combine_files(files: dict[Path, dict[str, Any]]) -> dict[str, Any]:
     """
     Combine the config files of a host, or of `common`, into a single config (ADR-0002).
@@ -337,6 +298,22 @@ def _combine_files(files: dict[Path, dict[str, Any]]) -> dict[str, Any]:
             raise ConflictingValues(e.key_path, _files_with(e.key_path, files)) from e
 
     return config
+
+
+# ----------------------
+# Reading a host
+# ----------------------
+
+
+def _list_hosts(repo: Path) -> list[str]:
+    """
+    Return the hosts of a config repo: the directories under `hosts/`, sorted, except `common`, which holds what they
+    share. Empty if `hosts/` doesn't exist.
+    """
+    hosts_dir = repo / HOSTS_DIR
+    if not hosts_dir.is_dir():
+        return []
+    return sorted(path.name for path in hosts_dir.iterdir() if path.is_dir() and path.name != COMMON_DIR)
 
 
 def _read_host_dir(hosts_dir: Path, name: str) -> dict[Path, dict[str, Any]]:
@@ -414,6 +391,32 @@ def _read_host_files(hosts_dir: Path, host: str) -> tuple[dict[str, Any], dict[P
     return config, host_files | common_files
 
 
+# ----------------------
+# Validating
+# ----------------------
+
+
+def _split_config(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """
+    Split a config between its two root models.
+
+    Args:
+        config (dict[str, Any]): The combined config of a host. It isn't modified.
+
+    Returns:
+        tuple[dict[str, Any], dict[str, Any]]: The data for `InstallSpec`, which only gets its own fields, and the data
+            for `SystemSpec`, which gets the rest. A misspelled key ends up in the second, that rejects it.
+    """
+    install_config: dict[str, Any] = {}
+    system_config: dict[str, Any] = deepcopy(config)
+
+    for install_field in InstallSpec.model_fields:
+        if install_field in system_config:
+            install_config[install_field] = system_config.pop(install_field)
+
+    return (install_config, system_config)
+
+
 def _validate_model[M: BaseModel](
     data: dict[str, Any], model: type[M], schema_only: bool = False, warn_unchecked: bool = False
 ) -> M:
@@ -436,6 +439,69 @@ def _validate_model[M: BaseModel](
     return model.model_validate(data, context={"schema_only": schema_only, "warn_unchecked": warn_unchecked})
 
 
+def _locate_element(
+    location: tuple[str | int, ...], config: dict[str, Any], files: dict[Path, dict[str, Any]]
+) -> tuple[Path, tuple[str | int, ...]] | None:
+    """
+    Do the work of `_locate_error` for an error in an element of a list, or return None if it isn't in one.
+
+    The list may add up the ones of several files, so its index says nothing to the user. The element itself does: it is
+    the same in the file it comes from.
+    """
+    depth = next((i for i, part in enumerate(location) if isinstance(part, int)), None)
+    if depth is None:
+        return None
+
+    list_path, index = location[:depth], cast(int, location[depth])
+    try:
+        element = _lookup(list_path, config)[index]
+    except (KeyError, IndexError, TypeError):  # the number isn't an index, e.g. it's a key written as `5:`
+        return None
+
+    for file in _files_with(list_path, files):
+        elements = _lookup(list_path, files[file])
+        if isinstance(elements, list) and element in elements:
+            return file, (*list_path, cast(list[Any], elements).index(element), *location[depth + 1 :])
+    return None
+
+
+def _locate_error(
+    location: tuple[str | int, ...], config: dict[str, Any], files: dict[Path, dict[str, Any]]
+) -> tuple[Path, tuple[str | int, ...]]:
+    """
+    Find the config file to blame for a validation error, and where the error is in it.
+
+    It is the file that sets the key. If none does, because it's a required one that is missing, it is the one with the
+    section it belongs to or, without a section either, the host's `config.yml`.
+
+    Args:
+        location (tuple[str | int, ...]): Location of the error in `config`, as Pydantic reports it.
+        config (dict[str, Any]): The combined config, as `_read_host_files` returns it.
+        files (dict[Path, dict[str, Any]]): The contents of each file, as `_read_host_files` returns them. At least one.
+
+    Returns:
+        tuple[Path, tuple[str | int, ...]]: The file and the location in it, which only differs from the one in `config`
+            in the index of a list element. If several files match, the first one: the host's go before those of
+            `common`, which they override.
+    """
+    located = _locate_element(location, config, files)
+    if located is not None:
+        return located
+
+    key_path = location
+    matches = _files_with(key_path, files)
+    # Up one level at a time. It always ends: every file matches the empty path, the root of the config
+    while not matches:
+        key_path = key_path[:-1]
+        matches = _files_with(key_path, files)
+    return matches[0], location
+
+
+# ----------------------
+# Loading
+# ----------------------
+
+
 def load_spec_file[M: BaseModel](config_file: Path, model: type[M]) -> M:
     """
     Read a YAML config file that stands on its own, without imports, and validate it against its root model.
@@ -452,38 +518,6 @@ def load_spec_file[M: BaseModel](config_file: Path, model: type[M]) -> M:
         ValidationError: If the contents don't validate against `model`.
     """
     return _validate_model(_read_file(config_file), model)
-
-
-def _list_hosts(repo: Path) -> list[str]:
-    """
-    Return the hosts of a config repo: the directories under `hosts/`, sorted, except `common`, which holds what they
-    share. Empty if `hosts/` doesn't exist.
-    """
-    hosts_dir = repo / HOSTS_DIR
-    if not hosts_dir.is_dir():
-        return []
-    return sorted(path.name for path in hosts_dir.iterdir() if path.is_dir() and path.name != COMMON_DIR)
-
-
-def _split_config(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """
-    Split a config between its two root models.
-
-    Args:
-        config (dict[str, Any]): The combined config of a host. It isn't modified.
-
-    Returns:
-        tuple[dict[str, Any], dict[str, Any]]: The data for `InstallSpec`, which only gets its own fields, and the data
-            for `SystemSpec`, which gets the rest. A misspelled key ends up in the second, that rejects it.
-    """
-    install_config: dict[str, Any] = {}
-    system_config: dict[str, Any] = deepcopy(config)
-
-    for install_field in InstallSpec.model_fields:
-        if install_field in system_config:
-            install_config[install_field] = system_config.pop(install_field)
-
-    return (install_config, system_config)
 
 
 def load_host_config(
