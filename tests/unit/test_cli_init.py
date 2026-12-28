@@ -289,6 +289,40 @@ def test_init_invalid_host(init_env, init):
     assert "'bad.name'" in result.output
 
 
+def test_init_common_host(init_env, init):
+    """
+    Test that `common`, the directory every host shares, is rejected as a host while parsing the command line.
+    """
+    result = CliRunner().invoke(app, ["init", "--host", "common"])
+
+    assert result.exit_code == 2
+    assert "--host" in result.output
+    assert "hosts/common" in result.output
+
+
+def test_init_common_hostname_without_host(init_env, tmp_path):
+    """
+    Test that without `--host` the hostname `common` is asked again, as it would name the host too.
+    """
+    path = tmp_path / "config"
+    answers = "alice\ns3cret\ns3cret\ncommon\nworkstation\n1\n\n\n"
+    result = CliRunner().invoke(app, ["init", str(path)], input=answers)
+
+    assert result.exit_code == 0, result.output
+    assert "hosts/common" in result.output
+    assert [host.name for host in (path / "hosts").iterdir()] == ["workstation"]
+
+
+def test_init_common_hostname_with_host(init_env, init, tmp_path):
+    """
+    Test that a machine can be called `common` if its host has another name: only the directory is reserved.
+    """
+    result = init("alice\ns3cret\ns3cret\ncommon\n1\n\n\n")
+
+    assert result.exit_code == 0, result.output
+    assert _specs(tmp_path / "config")[1].network.hostname == "common"
+
+
 def test_init_no_disk(init_env, init, tmp_path):
     """
     Test that a machine without disks stops init, without creating anything.
