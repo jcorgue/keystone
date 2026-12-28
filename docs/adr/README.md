@@ -38,3 +38,4 @@ consequences. They explain *why* the project is the way it is, which the code al
 | [0014](0014-apply-never-upgrades.md) | `apply` installs packages without upgrading the system | Accepted |
 | [0015](0015-converging-a-running-system.md) | What `apply` does on a running system | Accepted |
 | [0016](0016-configs-keep-working.md) | A new keystone release keeps existing configs working | Accepted |
+| [0017](0017-user-configuration.md) | The user's configuration: files and dconf keys under `home` | Accepted |
