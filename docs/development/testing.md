@@ -66,7 +66,7 @@ git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -
 ./sandbox.sh start --from disk --uefi --wait  # same firmware as the install
 ```
 
-To log in over SSH, enable it in `hosts/vm/system.yml` before installing, with the VM's public key:
+To log in over SSH, enable it in `hosts/vm/config.yml` before installing, with the VM's public key:
 
 ```yaml
 security:
