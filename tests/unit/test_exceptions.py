@@ -14,6 +14,7 @@ from keystone.exceptions import (
     ConfigFileNotMapping,
     ConfigOutsideHosts,
     ConflictingValues,
+    DuplicateKey,
     EmptyConfigFile,
     GitFailed,
     GitMissing,
@@ -79,6 +80,7 @@ _EXIT_CODES = {
     InstalledDiskUnidentified: 26,
     ConflictingValues: 27,
     ConfigOutsideHosts: 28,
+    DuplicateKey: 29,
     InvalidConfig: 30,
     UnsupportedSchemaVersion: 40,
     IncompatibleKeystoneVersion: 41,
@@ -302,12 +304,14 @@ def test_config_file_errors_carry_the_path():
         MalformedYAMLConfigFile(path, "found character '\\t'"),
         EmptyConfigFile(path),
         ConfigFileNotMapping(path, "list"),
+        DuplicateKey(path, "packages", (12, 118)),
     ]
 
     assert all(error.path == path and f"'{path}'" in error.msg for error in errors)
     assert errors[1].msg.endswith("Permission denied")
     assert errors[2].msg.endswith("found character '\\t'")
     assert errors[4].msg.endswith("found list")
+    assert errors[5].msg.endswith("sets `packages` twice, in lines 12 and 118")
 
 
 @pytest.mark.parametrize("available, listed", [(["alpha", "test"], "alpha, test"), ([], "none")])
