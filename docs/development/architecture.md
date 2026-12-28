@@ -30,15 +30,16 @@ them equal to `requirements.yml`, which ansible-lint installs for itself.
 Python decides **what** to do (validation, planning, diffing); Ansible does it.
 
 ```
-config repo ──► contract (validate) ──► plan (compute) ──► runner ──► ansible-runner ──► roles
-                     │                       │
-                     └───────► probe ◄───────┘
-                      (read-only live-system queries)
+config repo ──► loader (read) ──► contract (validate) ──► plan (compute) ──► runner ──► ansible-runner ──► roles
+                                       │                       │
+                                       └───────► probe ◄───────┘
+                                        (read-only live-system queries)
 ```
 
 | Module | Responsibility |
 |--------|----------------|
 | `contract.py` | Pydantic models for the config, `Annotated` field types, schema + semantic validation |
+| `loader.py` | From the files of a config repo to validated models: the repo layout, reading the YAML, and which file each error belongs to |
 | `probe.py` | Read-only live-system queries (disks, locale, timezone, keymap, GPUs, pacman, environment variables). The only module that reads the environment. Never imports the models |
 | `repo.py` | Where the config repo comes from: local working tree or a temporary clone at a ref, and the committed-config check. The only module that runs git (it passes the environment through to git, but reads nothing from it) |
 | `scaffold.py` | Renders the templates in `templates/` into a new config repo and commits it (`keystone init`); hashes the password |
@@ -48,9 +49,10 @@ config repo ──► contract (validate) ──► plan (compute) ──► run
 | `exceptions.py` | Exceptions carrying structured data and an `exit_code`; they never terminate the process |
 | `cli/` | Typer app, one module per subcommand; renders exceptions; owns process exit |
 
-Dependencies run one way: `cli → plan → contract → probe`, plus `cli → repo`, `cli → scaffold → contract, repo`, and
-`cli → state` and `plan → state`. `probe` and `repo` import nothing from keystone except `exceptions`; `state` imports
-only `exceptions` and the version, so a state is never validated against today's config rules.
+Dependencies run one way: `cli → plan → contract → probe`, plus `cli → loader → contract`, `cli → repo`, `cli →
+scaffold → loader, contract, repo`, and `cli → state` and `plan → state`. `contract` never imports `loader`. `probe`
+and `repo` import nothing from keystone except `exceptions`; `state` imports only `exceptions` and the version, so a
+state is never validated against today's config rules.
 
 ---
 
@@ -72,10 +74,10 @@ destructive: `apply` refuses to run when `install.yml` differs from the snapshot
 so the only way to change it is a reinstall. Destructive steps in `system.yml` (removals) go through `apply`'s
 plan-and-confirm gate instead.
 
-Every model inherits from `_StrictModel` (`extra="forbid"`): an unknown key fails validation at its location
-instead of being ignored, which catches typos and keys placed in the wrong file. `load_spec_file(path, model)`
-reads any of the three files. `Plan` takes an `InstallSpec` and a `SystemSpec`; both keep the top-level sections
-of the former single `config.yml`, so the roles read the same variables.
+Every model inherits from `_StrictModel` (`extra="forbid"`): an unknown key fails validation at its location instead
+of being ignored, which catches typos and keys placed in the wrong file. `load_spec_file(path, model)` (in
+`loader.py`) reads any of the three files. `Plan` takes an `InstallSpec` and a `SystemSpec`; both keep the top-level
+sections of the former single `config.yml`, so the roles read the same variables.
 
 **(target)** Each host will be one config in `hosts/<host>/config.yml`, split with `imports:` as the user likes, on top of
 an optional `hosts/common`; lists add up and the host wins (ADR-0002). The two specs stay as models: they are taken from
@@ -83,10 +85,10 @@ the combined config.
 
 ### Repo loading
 
-`load_host_config(repo, host)` is the only entry point the commands use. It loads and checks the manifest first, so a
-repo written for another keystone fails on its requirements, not on a confusing schema error. Then it loads the
-host's two specs. The host must be one of the directories listed under `hosts/`, never a path joined blindly, so
-`--host ../x` can't escape the repo.
+`loader.load_host_config(repo, host)` is the only entry point the commands use. It loads and checks the manifest
+first, so a repo written for another keystone fails on its requirements, not on a confusing schema error. Then it
+loads the host's two specs. The host must be one of the directories listed under `hosts/`, never a path joined
+blindly, so `--host ../x` can't escape the repo.
 
 ### Templates and `keystone init`
 
