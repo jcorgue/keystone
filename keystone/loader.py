@@ -182,13 +182,27 @@ def _merge(
     return merged
 
 
+def _lookup(key_path: tuple[str | int, ...], data: dict[str, Any]) -> Any:
+    """
+    Return the value of a key, given the keys that lead to it, itself included. An index into a list is not followed.
+
+    Raises:
+        KeyError: If the key isn't there. One set to `null` is.
+    """
+    current: Any = data
+    for key in key_path:
+        if not isinstance(current, dict) or key not in current:
+            raise KeyError(key)
+        current = cast(Any, current[key])  # yaml is untyped, so a value can be anything
+    return current
+
+
 def _files_with(key_path: tuple[str | int, ...], files: dict[Path, dict[str, Any]]) -> list[Path]:
     """
     Find which config files set a key, whatever its value: `null` counts.
 
     Args:
-        key_path (tuple[str | int, ...]): Keys that lead to it from the root of the config, itself included. The index
-            of a list element, as in Pydantic's locations, is never found.
+        key_path (tuple[str | int, ...]): Keys that lead to it from the root of the config, itself included.
         files (dict[Path, dict[str, Any]]): The contents of each file, as `_read_imports` returns them.
 
     Returns:
@@ -196,38 +210,70 @@ def _files_with(key_path: tuple[str | int, ...], files: dict[Path, dict[str, Any
     """
     matches: list[Path] = []
     for file, data in files.items():
-        current: Any = data
-        for key in key_path:
-            if not isinstance(current, dict):
-                break
-            if key not in current:
-                break
-            current = cast(Any, current[key])  # yaml is untyped, so a value can be anything
-        else:
-            matches.append(file)
+        try:
+            _lookup(key_path, data)
+        except KeyError:
+            continue
+        matches.append(file)
     return matches
 
 
-def _file_of(key_path: tuple[str | int, ...], files: dict[Path, dict[str, Any]]) -> Path:
+def _locate_element(
+    location: tuple[str | int, ...], config: dict[str, Any], files: dict[Path, dict[str, Any]]
+) -> tuple[Path, tuple[str | int, ...]] | None:
     """
-    Find the config file to blame for a validation error.
+    Do the work of `_locate_error` for an error in an element of a list, or return None if it isn't in one.
 
-    It is the one that sets the key. If none does, because it's a required one that is missing, it is the one with the
+    The list may add up the ones of several files, so its index says nothing to the user. The element itself does: it is
+    the same in the file it comes from.
+    """
+    depth = next((i for i, part in enumerate(location) if isinstance(part, int)), None)
+    if depth is None:
+        return None
+
+    list_path, index = location[:depth], cast(int, location[depth])
+    try:
+        element = _lookup(list_path, config)[index]
+    except (KeyError, IndexError, TypeError):  # the number isn't an index, e.g. it's a key written as `5:`
+        return None
+
+    for file in _files_with(list_path, files):
+        elements = _lookup(list_path, files[file])
+        if isinstance(elements, list) and element in elements:
+            return file, (*list_path, cast(list[Any], elements).index(element), *location[depth + 1 :])
+    return None
+
+
+def _locate_error(
+    location: tuple[str | int, ...], config: dict[str, Any], files: dict[Path, dict[str, Any]]
+) -> tuple[Path, tuple[str | int, ...]]:
+    """
+    Find the config file to blame for a validation error, and where the error is in it.
+
+    It is the file that sets the key. If none does, because it's a required one that is missing, it is the one with the
     section it belongs to or, without a section either, the host's `config.yml`.
 
     Args:
-        key_path (tuple[str | int, ...]): Location of the error, as Pydantic reports it.
+        location (tuple[str | int, ...]): Location of the error in `config`, as Pydantic reports it.
+        config (dict[str, Any]): The combined config, as `_read_host_files` returns it.
         files (dict[Path, dict[str, Any]]): The contents of each file, as `_read_host_files` returns them. At least one.
 
     Returns:
-        Path: The file. If several match, the first one: the host's go before those of `common`, which they override.
+        tuple[Path, tuple[str | int, ...]]: The file and the location in it, which only differs from the one in `config`
+            in the index of a list element. If several files match, the first one: the host's go before those of
+            `common`, which they override.
     """
+    located = _locate_element(location, config, files)
+    if located is not None:
+        return located
+
+    key_path = location
     matches = _files_with(key_path, files)
     # Up one level at a time. It always ends: every file matches the empty path, the root of the config
     while not matches:
         key_path = key_path[:-1]
         matches = _files_with(key_path, files)
-    return matches[0]
+    return matches[0], location
 
 
 def _combine_files(files: dict[Path, dict[str, Any]]) -> dict[str, Any]:
@@ -466,8 +512,8 @@ def load_host_config(
             return _validate_model(data, model, schema_only, warn_unchecked)
         except ValidationError as e:
             for error in e.errors():
-                file = _file_of(error["loc"], files).relative_to(hosts_dir)
-                errors.setdefault(f"{HOSTS_DIR}/{file}", []).append(error)
+                file, error["loc"] = _locate_error(error["loc"], config, files)
+                errors.setdefault(f"{HOSTS_DIR}/{file.relative_to(hosts_dir)}", []).append(error)
             return None
 
     install_spec = _validate(install_config, InstallSpec)
