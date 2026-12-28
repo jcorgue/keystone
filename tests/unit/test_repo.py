@@ -122,6 +122,20 @@ def test_checkout_removes_clone(config_origin: ConfigOrigin):
     assert not path.exists()
 
 
+def test_checkout_errors_name_source_through_symlink(config_origin: ConfigOrigin, monkeypatch, tmp_path):
+    """
+    Test the same when the temporary directory is reached through a symlink, which the loader resolves.
+    """
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    monkeypatch.setattr(repo.tempfile, "tempdir", str(tmp_path / "link"))
+
+    with pytest.raises(InvalidYAMLConfigFile) as exc_info, repo.checkout(str(config_origin.path), "main") as path:
+        load_host_config(path, VALID_HOST)
+
+    assert f"'{config_origin.path}@main/hosts/{VALID_HOST}/config.yml'" in exc_info.value.msg
+
+
 def test_checkout_errors_name_source(config_origin: ConfigOrigin):
     """
     Test that a keystone error raised while reading a clone names `<source>@<ref>`, not the temporary path.
@@ -131,7 +145,7 @@ def test_checkout_errors_name_source(config_origin: ConfigOrigin):
     with pytest.raises(InvalidYAMLConfigFile) as exc_info, repo.checkout(source + "/", "main") as path:
         load_host_config(path, VALID_HOST)
 
-    assert f"'{source}@main/hosts/{VALID_HOST}/install.yml'" in exc_info.value.msg
+    assert f"'{source}@main/hosts/{VALID_HOST}/config.yml'" in exc_info.value.msg
     assert str(path) not in str(exc_info.value)
 
 
@@ -313,16 +327,16 @@ def test_uncommitted_paths(config_origin: ConfigOrigin, real_git):
     host_dir = origin / "hosts" / "test"
     (origin / ".gitignore").write_text("*.secret\n")
     (origin / "README").write_text("outside the pathspecs\n")
-    (host_dir / "system.yml").write_text("# modified\n")
+    (host_dir / "config.yml").write_text("# modified\n")
     (host_dir / "notes.txt").write_text("untracked\n")
     (host_dir / "pass.secret").write_text("ignored\n")
     (origin / "keystone.yml").write_text("# staged\n")
     real_git(origin, "add", "keystone.yml")
 
     assert sorted(repo.uncommitted_paths(origin, ["keystone.yml", "hosts"])) == [
+        "hosts/test/config.yml",
         "hosts/test/notes.txt",
         "hosts/test/pass.secret",
-        "hosts/test/system.yml",
         "keystone.yml",
     ]
 

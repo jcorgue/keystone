@@ -10,7 +10,7 @@ import pytest
 from passlib.handlers.sha2_crypt import sha512_crypt
 
 from keystone import scaffold
-from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum, InstallSpec, RepoManifest, SystemSpec
+from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum, RepoManifest
 from keystone.exceptions import GitFailed, InvalidConfig
 from keystone.loader import load_host_config, load_spec_file
 from keystone.scaffold import RepoAnswers
@@ -97,12 +97,11 @@ def test_hash_matches_openssl():
 
 def test_render_repo_layout():
     """
-    Test that the repo holds the manifest and the host's two specs.
+    Test that the repo holds the manifest and the host's config.
     """
     assert set(scaffold.render_repo(ANSWERS)) == {
         Path("keystone.yml"),
-        Path("hosts/laptop/install.yml"),
-        Path("hosts/laptop/system.yml"),
+        Path("hosts/laptop/config.yml"),
     }
 
 
@@ -122,8 +121,7 @@ def test_render_repo_values(rendered):
     Test that every answer lands where it belongs, and the defaults of the disk template.
     """
     manifest = load_spec_file(rendered / "keystone.yml", RepoManifest)
-    install = load_spec_file(rendered / "hosts/laptop/install.yml", InstallSpec, schema_only=True)
-    system = load_spec_file(rendered / "hosts/laptop/system.yml", SystemSpec, schema_only=True)
+    install, system = load_host_config(rendered, "laptop", schema_only=True)
 
     assert manifest.schema_version == CONFIG_SCHEMA_VERSION
     assert manifest.keystone == scaffold.keystone_range()
@@ -151,16 +149,15 @@ def test_render_repo_quotes_yaml_lookalikes(tmp_path):
     """
     _render_into(tmp_path, replace(ANSWERS, keymap="no", hostname="1234"))
 
-    system = load_spec_file(tmp_path / "hosts/laptop/system.yml", SystemSpec, schema_only=True)
+    _, system = load_host_config(tmp_path, "laptop", schema_only=True)
     assert (system.system.keymap, system.network.hostname) == ("no", "1234")
 
 
 def test_render_repo_names_the_host(rendered):
     """
-    Test that the header of each spec names the host's own path.
+    Test that the header of the config names the host's own path.
     """
-    assert (rendered / "hosts/laptop/install.yml").read_text().startswith("# keystone - hosts/laptop/install.yml\n")
-    assert (rendered / "hosts/laptop/system.yml").read_text().startswith("# keystone - hosts/laptop/system.yml\n")
+    assert (rendered / "hosts/laptop/config.yml").read_text().startswith("# keystone - hosts/laptop/config.yml\n")
 
 
 # ----------------------
@@ -199,7 +196,7 @@ def test_create_repo_invalid_template(real_git, monkeypatch, tmp_path):
     Test that a template out of sync with the contract fails before anything is committed or left behind.
     """
     rendered = scaffold.render_repo(ANSWERS)
-    rendered[Path("hosts/laptop/system.yml")] += "unknown_section: true\n"
+    rendered[Path("hosts/laptop/config.yml")] += "unknown_section: true\n"
     monkeypatch.setattr(scaffold, "render_repo", lambda answers: rendered)
 
     with pytest.raises(InvalidConfig):

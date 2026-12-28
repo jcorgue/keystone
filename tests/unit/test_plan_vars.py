@@ -40,7 +40,7 @@ pytestmark = pytest.mark.filterwarnings("ignore::keystone.exceptions.UnableToHib
 @pytest.fixture
 def plan_for(secrets_env, make_install, make_system):
     """
-    Build a `Plan` from raw `install.yml` and `system.yml` data, validated against the mocked live system with
+    Build a `Plan` from raw `InstallSpec` and `SystemSpec` data, validated against the mocked live system with
     every secret set.
     """
 

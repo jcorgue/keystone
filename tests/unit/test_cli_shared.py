@@ -223,17 +223,17 @@ def test_print_invalid_config_groups_per_file(console):
     """
     err = InvalidConfig(
         {
-            "hosts/a/install.yml": _validation_error({"name": "a b", "port": 22}).errors(),
-            "hosts/a/system.yml": _validation_error({"name": "ok", "port": "x"}).errors(),
+            "hosts/a/disks.yml": _validation_error({"name": "a b", "port": 22}).errors(),
+            "hosts/a/config.yml": _validation_error({"name": "ok", "port": "x"}).errors(),
         }
     )
     print_invalid_config(err, console=console)
     lines = [line.strip("│ ") for line in console.export_text().splitlines()]
 
     assert "2 validation errors" in lines
-    install, system = lines.index("hosts/a/install.yml"), lines.index("hosts/a/system.yml")
-    assert lines[install + 1 : system] == ["name", "must not contain spaces"]
-    assert lines[system + 1] == "port"
+    disks, config = lines.index("hosts/a/disks.yml"), lines.index("hosts/a/config.yml")
+    assert lines[disks + 1 : config] == ["name", "must not contain spaces"]
+    assert lines[config + 1] == "port"
 
 
 # ----------------------
@@ -324,11 +324,11 @@ def test_handle_exceptions_invalid_config(runner, raising_app):
     """
     Test that invalid config files print their problems grouped per file, not the one-line summary, and exit with 30.
     """
-    err = InvalidConfig({"hosts/a/system.yml": _validation_error({"name": "a b", "port": 1}).errors()})
+    err = InvalidConfig({"hosts/a/config.yml": _validation_error({"name": "a b", "port": 1}).errors()})
     result = runner.invoke(raising_app(err), [])
 
     assert result.exit_code == 30
-    assert "hosts/a/system.yml" in result.stderr
+    assert "hosts/a/config.yml" in result.stderr
     assert "must not contain spaces" in result.stderr
     assert "InvalidConfig:" not in result.stderr
 

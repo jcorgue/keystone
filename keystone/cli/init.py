@@ -15,7 +15,7 @@ from rich.table import Table
 
 from keystone.contract import DriversModeEnum, Hostname, SystemConfig, Username, VideoDrivers
 from keystone.exceptions import InvalidConfig, NoDiskFound, RepoPathNotEmpty
-from keystone.loader import HOSTS_DIR, INSTALL_FILE, SYSTEM_FILE, load_host_config
+from keystone.loader import CONFIG_FILE, HOSTS_DIR, load_host_config
 from keystone.probe import (
     Disk,
     current_keymap,
@@ -184,7 +184,6 @@ def init(ctx: typer.Context, host: NewHostOption = None, path: PathArgument = _D
     create_repo(path, answers)
 
     host = answers.host
-    host_dir = Path(HOSTS_DIR, host)
     print_success(f"Config repo for host {bold_underline(host)} created in {bold_underline(str(path))}", console)
 
     # On the live ISO the repo describes this machine, so check it against it: a warning, since it can be edited
@@ -198,8 +197,8 @@ def init(ctx: typer.Context, host: NewHostOption = None, path: PathArgument = _D
     shown_path = escape(str(path))
     print_info(
         f"[b]Next steps[/], in {shown_path}:\n"
-        f"  1. Configure the partition plan in {host_dir / INSTALL_FILE},\n"
-        f"     and the rest of the system in {host_dir / SYSTEM_FILE}.\n"
+        f"  1. Configure the partition plan and the rest of the system in\n"
+        f"     {Path(HOSTS_DIR, host, CONFIG_FILE)}.\n"
         "     Encryption and Wi-Fi are off. To turn them on, set `enabled: true`\n"
         "     and export `KEYSTONE_LUKS_PASSPHRASE` or `KEYSTONE_WIFI_PSK`.\n"
         "  2. Commit every change: `install` only uses committed config.\n"

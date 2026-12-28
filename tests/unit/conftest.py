@@ -96,7 +96,7 @@ def config_origin(real_git, tmp_path) -> ConfigOrigin:
     A copy of the valid test repo under git, whose `marker` file names the ref it was read from.
 
     History: the first commit is valid and tagged `v1`; branch `dev` adds a commit on top of it; `main`, the default
-    branch, then breaks `install.yml`, so only `v1` and `dev` validate.
+    branch, then breaks the host's config, so only `v1` and `dev` validate.
     """
     path = tmp_path / "origin"
     shutil.copytree(VALID_REPO, path)
@@ -115,7 +115,7 @@ def config_origin(real_git, tmp_path) -> ConfigOrigin:
     _commit("dev")
 
     real_git(path, "switch", "--quiet", "main")
-    (path / "hosts" / VALID_HOST / "install.yml").write_text("disks: [unclosed\n")
+    (path / "hosts" / VALID_HOST / "config.yml").write_text("disks: [unclosed\n")
     _commit("main")
     return ConfigOrigin(path, v1)
 
@@ -223,7 +223,7 @@ def secrets_env(live_system) -> LiveSystem:
 @pytest.fixture
 def install_data() -> dict[str, Any]:
     """
-    Raw data of the smallest valid `install.yml`.
+    Raw data of the smallest valid `InstallSpec`.
     """
     return minimal_install_data()
 
@@ -231,7 +231,7 @@ def install_data() -> dict[str, Any]:
 @pytest.fixture
 def system_data() -> dict[str, Any]:
     """
-    Raw data of the smallest valid `system.yml`.
+    Raw data of the smallest valid `SystemSpec`.
     """
     return minimal_system_data()
 
@@ -239,7 +239,7 @@ def system_data() -> dict[str, Any]:
 @pytest.fixture
 def full_install() -> dict[str, Any]:
     """
-    Raw data of an `install.yml` that enables every optional feature.
+    Raw data of an `InstallSpec` that enables every optional feature.
     """
     return full_install_data()
 
@@ -247,7 +247,7 @@ def full_install() -> dict[str, Any]:
 @pytest.fixture
 def full_system() -> dict[str, Any]:
     """
-    Raw data of a `system.yml` that enables every optional feature.
+    Raw data of a `SystemSpec` that enables every optional feature.
     """
     return full_system_data()
 
@@ -255,7 +255,7 @@ def full_system() -> dict[str, Any]:
 @pytest.fixture
 def make_install(live_system) -> Callable[..., InstallSpec]:
     """
-    Factory that validates raw `install.yml` data against the mocked live system.
+    Factory that validates raw `InstallSpec` data against the mocked live system.
 
     Full validation by default; pass `schema_only=True` to skip the live-system checks, or `warn_unchecked=True` to
     skip those a probe can't run with a warning, as `validate` does.
@@ -270,7 +270,7 @@ def make_install(live_system) -> Callable[..., InstallSpec]:
 @pytest.fixture
 def make_system(live_system) -> Callable[..., SystemSpec]:
     """
-    Factory that validates raw `system.yml` data against the mocked live system.
+    Factory that validates raw `SystemSpec` data against the mocked live system.
 
     Full validation by default; pass `schema_only=True` to skip the live-system checks, or `warn_unchecked=True` to
     skip those a probe can't run with a warning, as `validate` does.

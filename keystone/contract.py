@@ -1,8 +1,8 @@
 """
 Pydantic models defining the config contract of a keystone repo.
 
-Each file of the repo has its root model: `RepoManifest` (`keystone.yml`), `InstallSpec` (`hosts/<host>/install.yml`)
-and `SystemSpec` (`hosts/<host>/system.yml`).
+The manifest (`keystone.yml`) has its root model, `RepoManifest`. The config of a host (`hosts/<host>/config.yml`) has
+two: `InstallSpec`, for what only an install can apply, and `SystemSpec`, for the rest.
 """
 
 from __future__ import annotations
@@ -616,7 +616,7 @@ class _StrictModel(BaseModel):
     """
     Base of every contract model: unknown keys fail validation at their location instead of being ignored.
 
-    Catches typos (`dekstop_env`) and keys placed in the wrong file (`install.yml` vs `system.yml`).
+    Catches typos (`dekstop_env`) and keys placed in the wrong section.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1275,7 +1275,7 @@ class RepoManifest(_StrictModel):
 
 class InstallSpec(_StrictModel):
     """
-    Root model of `hosts/<host>/install.yml`: what can only be applied by installing the system (ADR-0003).
+    Root model of the part of a host's config that can only be applied by installing the system (ADR-0003).
 
     A setting belongs here when keystone can't converge it on a running system, e.g. disk layout or encryption.
     `apply` refuses to run if this spec differs from the one recorded at install time.
@@ -1306,7 +1306,7 @@ class InstallSpec(_StrictModel):
 
 class SystemSpec(_StrictModel):
     """
-    Root model of `hosts/<host>/system.yml`: what `apply` converges on every run.
+    Root model of the rest of a host's config: what `apply` converges on every run.
     """
 
     network: NetworkConfig = Field(default_factory=NetworkConfig)
