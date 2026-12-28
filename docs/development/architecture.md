@@ -96,7 +96,8 @@ Then it reads the host's config, which is one, in as many files as the user like
    is rejected instead of lost.
 4. **Validate** both, and report every error under the file it comes from. That file is looked up afterwards, in the data
    kept in the first step, so combining doesn't have to track where each value comes from. A missing key is reported in
-   the file that has its section, or in the host's `config.yml`.
+   the file that has its section, or in the host's `config.yml`; an element of a list, in the file that has it and with
+   its index there, not the one in the combined list.
 
 `load_spec_file(path, model)` reads the files that stand on their own, without imports, such as the manifest.
 
