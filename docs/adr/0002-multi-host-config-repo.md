@@ -54,6 +54,7 @@ may import more:
 - A path is relative to the file that imports it and has to resolve inside `hosts/`. Anything else is refused: what
   keystone applies has to be in the commit.
 - An import cycle is an error. A file imported from several places is read once.
+- The same key twice in one file is an error: YAML parsers keep the last one, and a section would be lost in silence.
 - An imported file may be empty, so that everything in it can be commented out. A host's `config.yml` may not.
 - `config.yml` itself can't be a symlink to something outside `hosts/` either.
 - Several hosts may import the same file, to share it only among them.
