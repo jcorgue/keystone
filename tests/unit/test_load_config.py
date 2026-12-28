@@ -658,7 +658,7 @@ def test_load_host_config_invalid_file(live_system, repo, name):
 
     relative = f"hosts/{VALID_HOST}/{name}"
     assert list(exc_info.value.errors) == [relative]
-    assert exc_info.value.errors[relative].errors()[0]["loc"] == ("bogus",)
+    assert [error["loc"] for error in exc_info.value.errors[relative]] == [("bogus",)]
     assert exc_info.value.exit_code == 30
 
 
@@ -675,7 +675,7 @@ def test_load_host_config_reports_both_files(live_system, repo):
 
     errors = exc_info.value.errors
     assert list(errors) == [f"hosts/{VALID_HOST}/install.yml", f"hosts/{VALID_HOST}/system.yml"]
-    assert [error.error_count() for error in errors.values()] == [1, 2]
+    assert [len(file_errors) for file_errors in errors.values()] == [1, 2]
 
 
 def test_load_host_config_unparseable_file_stops(live_system, repo):

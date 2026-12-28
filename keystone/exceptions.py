@@ -18,7 +18,7 @@ import shlex
 import signal
 from pathlib import Path
 
-from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
 ERROR_UNEXPECTED = 70  # EX_SOFTWARE (sysexits.h): internal software error
 ERROR_VALIDATION_ERROR = 30
@@ -192,15 +192,15 @@ class InvalidConfig(KeystoneException):
     """
     Raised when config files don't validate against their models.
 
-    Carries the `ValidationError` of every file that failed, keyed by its path relative to the repo, so the CLI can
-    group the problems per file.
+    Carries Pydantic's errors (`ValidationError.errors()`) of every file that failed, keyed by its path relative to the
+    repo, so the CLI can group the problems per file.
     """
 
     exit_code = ERROR_VALIDATION_ERROR
 
-    def __init__(self, errors: dict[str, ValidationError]) -> None:
+    def __init__(self, errors: dict[str, list[ErrorDetails]]) -> None:
         self.errors = errors
-        count = sum(error.error_count() for error in errors.values())
+        count = sum(len(file_errors) for file_errors in errors.values())
         plural = "error" if count == 1 else "errors"
         super().__init__(f"{count} validation {plural} in {', '.join(errors)}")
 

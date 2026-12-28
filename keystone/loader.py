@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import yaml
 from pydantic import BaseModel, ValidationError
+from pydantic_core import ErrorDetails
 
 from keystone.contract import InstallSpec, RepoManifest, SystemSpec, check_manifest
 from keystone.exceptions import (
@@ -359,7 +360,7 @@ def load_host_config(
     if not manifest_file.is_file():
         raise RepoWithoutManifest(repo)
 
-    errors: dict[str, ValidationError] = {}
+    errors: dict[str, list[ErrorDetails]] = {}
 
     def _load[M: BaseModel](file: str, model: type[M]) -> M | None:
         """Validate one file of the repo, recording its errors instead of raising them."""
@@ -369,7 +370,7 @@ def load_host_config(
             # Within a repo a missing file is a layout problem, not a wrong path given by the user
             raise RepoFileMissing(repo, file) from e
         except ValidationError as e:
-            errors[file] = e
+            errors[file] = e.errors()
             return None
 
     # Unlike the host files below, a bad manifest stops at once: without a known schema, nothing else can be validated
