@@ -23,7 +23,7 @@ from keystone.contract import CONFIG_SCHEMA_VERSION, MachineConfig
 from keystone.exceptions import ConfigFileNotFound, RefNotFound, RepoNotGitRoot, VolumeGroupsUnreadable
 from keystone.runner import PlaybookResult
 from keystone.state import STATE_PATH, AuthorizedKey, InstalledDisk, Managed, State
-from tests.fixtures import DISK, DISK_BY_ID, VALID_HOST, VALID_REPO
+from tests.fixtures import DISK, DISK_BY_ID, VALID_CONFIG_FILE, VALID_HOST, VALID_REPO
 
 WORKING_COPY = "/home/tester/keystone-config"
 """Where install clones a local repo by default: the home of the test repo's user."""
@@ -226,27 +226,28 @@ def test_validate_unparseable_file(live_system, runner, tmp_path):
     """
     repo = tmp_path / "repo"
     shutil.copytree(VALID_REPO, repo)
-    (repo / "hosts" / VALID_HOST / "install.yml").write_text("disks: [unclosed\n")
+    (repo / "hosts" / VALID_HOST / "config.yml").write_text("disks: [unclosed\n")
     result = _validate(runner, repo=repo)
 
     assert result.exit_code == 12
-    assert "install.yml" in result.stderr
+    assert "config.yml" in result.stderr
 
 
 def test_validate_reports_every_file(live_system, runner, tmp_path):
     """
-    Test that errors in both host files are reported in one run, each under its file.
+    Test that errors in several files of a host are reported in one run, each under its file.
     """
     repo = tmp_path / "repo"
     shutil.copytree(VALID_REPO, repo)
-    for name in ("install.yml", "system.yml"):
-        path = repo / "hosts" / VALID_HOST / name
-        path.write_text(path.read_text() + f"bogus_{name.removesuffix('.yml')}: 1\n")
+    host_dir = repo / "hosts" / VALID_HOST
+    config = host_dir / "config.yml"
+    config.write_text(config.read_text() + "imports: [other.yml]\nbogus_config: 1\n")
+    (host_dir / "other.yml").write_text("bogus_other: 1\n")
     result = _validate(runner, repo=repo)
 
     assert result.exit_code == 30
-    assert result.stderr.index(f"hosts/{VALID_HOST}/install.yml") < result.stderr.index("bogus_install")
-    assert result.stderr.index(f"hosts/{VALID_HOST}/system.yml") < result.stderr.index("bogus_system")
+    assert result.stderr.index(f"hosts/{VALID_HOST}/config.yml") < result.stderr.index("bogus_config")
+    assert result.stderr.index(f"hosts/{VALID_HOST}/other.yml") < result.stderr.index("bogus_other")
 
 
 def test_validate_not_a_repo(live_system, runner, tmp_path):
@@ -273,9 +274,7 @@ def test_validate_working_tree(live_system, runner, config_origin):
     """
     Test that a local repo without `--ref` is validated as it is: its working tree, uncommitted changes included.
     """
-    (config_origin.path / "hosts" / VALID_HOST / "install.yml").write_text(
-        (VALID_REPO / "hosts" / VALID_HOST / "install.yml").read_text()
-    )
+    (config_origin.path / "hosts" / VALID_HOST / "config.yml").write_text(VALID_CONFIG_FILE.read_text())
     result = _validate(runner, repo=config_origin.path)
 
     assert result.exit_code == 0
@@ -414,7 +413,7 @@ def test_install_clone_skips_commit_check(install, install_env, repo, args, ref)
     Test that a ref or a URL is installed from a clone, which is one commit by construction: the uncommitted
     changes of a working tree don't matter.
     """
-    install_env.uncommitted_paths.return_value = ["hosts/test/system.yml"]
+    install_env.uncommitted_paths.return_value = ["hosts/test/config.yml"]
     result = install(*args, repo=repo)
 
     assert result.exit_code == 0
@@ -426,11 +425,11 @@ def test_install_uncommitted_changes(install, install_env):
     """
     Test that uncommitted config stops the install before the prompt, listing the paths to commit.
     """
-    install_env.uncommitted_paths.return_value = ["hosts/test/system.yml", "hosts/test/notes.txt"]
+    install_env.uncommitted_paths.return_value = ["hosts/test/config.yml", "hosts/test/notes.txt"]
     result = install(confirm=None)
 
     assert result.exit_code == 53
-    assert "hosts/test/system.yml, hosts/test/notes.txt" in result.stderr
+    assert "hosts/test/config.yml, hosts/test/notes.txt" in result.stderr
     install_env.run_install.assert_not_called()
 
 

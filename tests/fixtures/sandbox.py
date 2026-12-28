@@ -645,26 +645,26 @@ class KeystoneSandbox(Sandbox):
 
     def enable_ssh(self, host: str) -> None:
         """
-        Let the VM's key log in to the installed system as its user, in the system file of `host`.
+        Let the VM's key log in to the installed system as its user, in the config of `host`.
 
         Args:
-            host: Host of the config repo whose `system.yml` to change.
+            host: Host of the config repo whose config to change.
         """
-        system_file = f"{LIVE_REPO}/hosts/{host}/system.yml"
-        self.replace_in_file(system_file, "  ssh:\n    enabled: false", "  ssh:\n    enabled: true")
-        self.replace_in_file(system_file, "    ssh_key: null", f'    ssh_key: "{self._public_key}"')
+        config_file = f"{LIVE_REPO}/hosts/{host}/config.yml"
+        self.replace_in_file(config_file, "  ssh:\n    enabled: false", "  ssh:\n    enabled: true")
+        self.replace_in_file(config_file, "    ssh_key: null", f'    ssh_key: "{self._public_key}"')
 
     def enable_root_ssh(self, host: str) -> None:
         """
         Let the VM's key log in to the installed system as root too (`permit_root_login: prohibit-password`), in the
-        system file of `host`.
+        config of `host`.
 
         Args:
-            host: Host of the config repo whose `system.yml` to change.
+            host: Host of the config repo whose config to change.
         """
-        system_file = f"{LIVE_REPO}/hosts/{host}/system.yml"
-        self.replace_in_file(system_file, "permit_root_login: no", "permit_root_login: prohibit-password")
-        self.replace_in_file(system_file, "    ssh_root_key: null", f'    ssh_root_key: "{self._public_key}"')
+        config_file = f"{LIVE_REPO}/hosts/{host}/config.yml"
+        self.replace_in_file(config_file, "permit_root_login: no", "permit_root_login: prohibit-password")
+        self.replace_in_file(config_file, "    ssh_root_key: null", f'    ssh_root_key: "{self._public_key}"')
 
     def install(self, scenario: Scenario) -> subprocess.CompletedProcess[str]:
         """
@@ -730,20 +730,21 @@ class KeystoneSandbox(Sandbox):
         result = self.init_repo(scenario)
         assert result.returncode == 0, result.stdout + result.stderr
         self.enable_ssh(scenario.host)
-        install_file = f"{LIVE_REPO}/hosts/{scenario.host}/install.yml"
-        system_file = f"{LIVE_REPO}/hosts/{scenario.host}/system.yml"
+        config_file = f"{LIVE_REPO}/hosts/{scenario.host}/config.yml"
         if scenario.encrypted:
-            # The only `enabled` key in install.yml correspond with encryption
-            self.replace_in_file(install_file, "    enabled: false", "    enabled: true")
+            # Its comment tells it apart from the `enabled` of the other sections
+            self.replace_in_file(
+                config_file, "enabled: false # Optional - Default: false - Encrypts", "enabled: true # Encrypts"
+            )
         if scenario.wifi:
             # `install` refuses Wi-Fi without a wireless interface, as on a machine without one: simulate a radio
             self.run("modprobe mac80211_hwsim radios=1")
-            self.replace_in_file(system_file, "  wifi:\n    enabled: false", "  wifi:\n    enabled: true")
+            self.replace_in_file(config_file, "  wifi:\n    enabled: false", "  wifi:\n    enabled: true")
             # JSON is YAML: a quoted scalar for any SSID, quotes and backslashes included
             ssid = json.dumps(scenario.wifi_ssid, ensure_ascii=False)
-            self.replace_in_file(system_file, "    ssid: null", f"    ssid: {ssid}")
+            self.replace_in_file(config_file, "    ssid: null", f"    ssid: {ssid}")
         if scenario.install_paru:
-            self.replace_in_file(system_file, "install_paru: false", "install_paru: true")
+            self.replace_in_file(config_file, "install_paru: false", "install_paru: true")
 
     def _unlock(self, passphrase: str) -> None:
         """

@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 from keystone.__version__ import __version__
 from keystone.cli.main import app
 from keystone.contract import InstallSpec, SystemSpec
-from keystone.loader import load_host_config, load_spec_file
+from keystone.loader import load_host_config
 from keystone.probe import Disk
 from tests.fixtures import GIB
 
@@ -68,11 +68,7 @@ def _specs(path: Path) -> tuple[InstallSpec, SystemSpec]:
     """
     Load the generated host's specs, schema only.
     """
-    host_dir = path / "hosts" / "laptop"
-    return (
-        load_spec_file(host_dir / "install.yml", InstallSpec, schema_only=True),
-        load_spec_file(host_dir / "system.yml", SystemSpec, schema_only=True),
-    )
+    return load_host_config(path, "laptop", schema_only=True)
 
 
 # ----------------------
@@ -326,7 +322,7 @@ def test_init_next_steps(init_env, init, tmp_path):
     """
     result = init()
 
-    assert "hosts/laptop/install.yml" in result.output
+    assert "hosts/laptop/config.yml" in result.output
     assert "KEYSTONE_LUKS_PASSPHRASE" in result.output
     assert f"keystone install --host laptop {tmp_path / 'config'}" in result.output
 

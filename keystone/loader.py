@@ -14,6 +14,7 @@ from keystone.contract import InstallSpec, RepoManifest, SystemSpec, check_manif
 from keystone.exceptions import (
     ConfigFileNotFound,
     ConfigFileNotMapping,
+    ConfigOutsideHosts,
     ConflictingValues,
     EmptyConfigFile,
     HostNotFound,
@@ -28,13 +29,11 @@ from keystone.exceptions import (
     UnreadableConfigFile,
 )
 
-# Repo layout (ADR-0002): <repo>/keystone.yml and <repo>/hosts/<host>/{install,system}.yml
+# Repo layout (ADR-0002): <repo>/keystone.yml, <repo>/hosts/<host>/config.yml and, optionally, the same in hosts/common
 MANIFEST_FILE = "keystone.yml"
 HOSTS_DIR = "hosts"
 COMMON_DIR = "common"
 CONFIG_FILE = "config.yml"
-INSTALL_FILE = "install.yml"
-SYSTEM_FILE = "system.yml"
 
 
 class _MergeConflict(Exception):
@@ -183,12 +182,13 @@ def _merge(
     return merged
 
 
-def _files_with(key_path: tuple[str, ...], files: dict[Path, dict[str, Any]]) -> list[Path]:
+def _files_with(key_path: tuple[str | int, ...], files: dict[Path, dict[str, Any]]) -> list[Path]:
     """
     Find which config files set a key, whatever its value: `null` counts.
 
     Args:
-        key_path (tuple[str, ...]): Keys that lead to it from the root of the config, itself included.
+        key_path (tuple[str | int, ...]): Keys that lead to it from the root of the config, itself included. The index
+            of a list element, as in Pydantic's locations, is never found.
         files (dict[Path, dict[str, Any]]): The contents of each file, as `_read_imports` returns them.
 
     Returns:
@@ -206,6 +206,28 @@ def _files_with(key_path: tuple[str, ...], files: dict[Path, dict[str, Any]]) ->
         else:
             matches.append(file)
     return matches
+
+
+def _file_of(key_path: tuple[str | int, ...], files: dict[Path, dict[str, Any]]) -> Path:
+    """
+    Find the config file to blame for a validation error.
+
+    It is the one that sets the key. If none does, because it's a required one that is missing, it is the one with the
+    section it belongs to or, without a section either, the host's `config.yml`.
+
+    Args:
+        key_path (tuple[str | int, ...]): Location of the error, as Pydantic reports it.
+        files (dict[Path, dict[str, Any]]): The contents of each file, as `_read_host_files` returns them. At least one.
+
+    Returns:
+        Path: The file. If several match, the first one: the host's go before those of `common`, which they override.
+    """
+    matches = _files_with(key_path, files)
+    # Up one level at a time. It always ends: every file matches the empty path, the root of the config
+    while not matches:
+        key_path = key_path[:-1]
+        matches = _files_with(key_path, files)
+    return matches[0]
 
 
 def _combine_files(files: dict[Path, dict[str, Any]]) -> dict[str, Any]:
@@ -233,7 +255,48 @@ def _combine_files(files: dict[Path, dict[str, Any]]) -> dict[str, Any]:
     return config
 
 
-def read_host_files(hosts_dir: Path, host: str) -> tuple[dict[str, Any], dict[Path, dict[str, Any]]]:
+def _read_host_dir(hosts_dir: Path, name: str) -> dict[Path, dict[str, Any]]:
+    """
+    Read the `config.yml` of a directory of `hosts/`, with its imports.
+
+    Args:
+        hosts_dir (Path): Resolved path of the repo's `hosts/`.
+        name (str): Name of a directory in it: a host, or `common`.
+
+    Returns:
+        dict[Path, dict[str, Any]]: The contents of each file, as `_read_imports` returns them.
+
+    Raises:
+        RepoFileMissing: If the directory has no `config.yml`.
+        ConfigOutsideHosts: If its `config.yml` resolves outside `hosts_dir`.
+        EmptyConfigFile and the errors of the imports: See `_read_imports`.
+    """
+    entry = hosts_dir / name / CONFIG_FILE
+    if not entry.is_file():
+        raise RepoFileMissing(hosts_dir.parent, f"{HOSTS_DIR}/{name}/{CONFIG_FILE}")
+
+    # `_read_imports` only checks the imports, not the file it starts from
+    target = entry.resolve()
+    if not target.is_relative_to(hosts_dir):
+        raise ConfigOutsideHosts(entry, target)
+
+    return _read_imports(entry, hosts_dir)
+
+
+def _read_common(hosts_dir: Path) -> dict[Path, dict[str, Any]]:
+    """
+    Read the files of `hosts/common`, as `_read_host_dir` does. None if it doesn't exist or its `config.yml` is empty:
+    `common` is optional and needn't be a complete config.
+    """
+    if not (hosts_dir / COMMON_DIR).is_dir():
+        return {}
+    try:
+        return _read_host_dir(hosts_dir, COMMON_DIR)
+    except EmptyConfigFile:  # always its config.yml: an imported file may be empty
+        return {}
+
+
+def _read_host_files(hosts_dir: Path, host: str) -> tuple[dict[str, Any], dict[Path, dict[str, Any]]]:
     """
     Read the config of a host: its `config.yml` on top of the one in `common`, if there is one, each with its imports
     (ADR-0002).
@@ -251,15 +314,14 @@ def read_host_files(hosts_dir: Path, host: str) -> tuple[dict[str, Any], dict[Pa
 
     Raises:
         ConflictingValues: If two files of the host, or two of `common`, set the same key to values that don't add up.
-        ConfigFileNotFound: If the host has no `config.yml`, or a file imports one that doesn't exist.
-        EmptyConfigFile, InvalidImports, ImportOutsideHosts, ImportCycle, UnreadableConfigFile, InvalidYAMLConfigFile:
-            See `_read_imports`.
+        RepoFileMissing: If the host has no `config.yml`, or `common` exists without one.
+        ConfigOutsideHosts: If either `config.yml` is a symlink to something outside `hosts_dir`.
+        EmptyConfigFile: If the host's `config.yml` is empty.
+        ConfigFileNotFound, InvalidImports, ImportOutsideHosts, ImportCycle, UnreadableConfigFile,
+            InvalidYAMLConfigFile: See `_read_imports`.
     """
-    host_entry = hosts_dir / host / CONFIG_FILE
-    common_entry = hosts_dir / COMMON_DIR / CONFIG_FILE
-
-    host_files = _read_imports(host_entry, hosts_dir)
-    common_files = _read_imports(common_entry, hosts_dir) if common_entry.is_file() else {}
+    host_files = _read_host_dir(hosts_dir, host)
+    common_files = _read_common(hosts_dir)
 
     host_config = _combine_files(host_files)
     common_config = _combine_files(common_files)
@@ -268,7 +330,9 @@ def read_host_files(hosts_dir: Path, host: str) -> tuple[dict[str, Any], dict[Pa
     return config, host_files | common_files
 
 
-def _validate_model[M: BaseModel](data: dict[str, Any], model: type[M], schema_only: bool, warn_unchecked: bool) -> M:
+def _validate_model[M: BaseModel](
+    data: dict[str, Any], model: type[M], schema_only: bool = False, warn_unchecked: bool = False
+) -> M:
     """
     Validate config data against its root model.
 
@@ -288,18 +352,13 @@ def _validate_model[M: BaseModel](data: dict[str, Any], model: type[M], schema_o
     return model.model_validate(data, context={"schema_only": schema_only, "warn_unchecked": warn_unchecked})
 
 
-def load_spec_file[M: BaseModel](
-    config_file: Path, model: type[M], schema_only: bool = False, warn_unchecked: bool = False
-) -> M:
+def load_spec_file[M: BaseModel](config_file: Path, model: type[M]) -> M:
     """
-    Read a YAML config file and validate it against its root model.
+    Read a YAML config file that stands on its own, without imports, and validate it against its root model.
 
     Args:
         config_file (Path): Path of the config file.
-        model (type[M]): Root model of the file, e.g. `InstallSpec` for `install.yml`.
-        schema_only (bool): Skip semantic validation.
-        warn_unchecked (bool): Warn about and skip the checks this machine can't run (e.g. listing volume groups without
-            root), instead of failing.
+        model (type[M]): Root model of the file, e.g. `RepoManifest` for `keystone.yml`.
 
     Returns:
         M: The validated file contents.
@@ -308,17 +367,39 @@ def load_spec_file[M: BaseModel](
         ConfigFileNotFound, UnreadableConfigFile, InvalidYAMLConfigFile: See `_read_file`.
         ValidationError: If the contents don't validate against `model`.
     """
-    return _validate_model(_read_file(config_file), model, schema_only, warn_unchecked)
+    return _validate_model(_read_file(config_file), model)
 
 
 def _list_hosts(repo: Path) -> list[str]:
     """
-    Return the hosts of a config repo: the directories under `hosts/`, sorted. Empty if `hosts/` doesn't exist.
+    Return the hosts of a config repo: the directories under `hosts/`, sorted, except `common`, which holds what they
+    share. Empty if `hosts/` doesn't exist.
     """
     hosts_dir = repo / HOSTS_DIR
     if not hosts_dir.is_dir():
         return []
-    return sorted(path.name for path in hosts_dir.iterdir() if path.is_dir())
+    return sorted(path.name for path in hosts_dir.iterdir() if path.is_dir() and path.name != COMMON_DIR)
+
+
+def _split_config(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """
+    Split a config between its two root models.
+
+    Args:
+        config (dict[str, Any]): The combined config of a host. It isn't modified.
+
+    Returns:
+        tuple[dict[str, Any], dict[str, Any]]: The data for `InstallSpec`, which only gets its own fields, and the data
+            for `SystemSpec`, which gets the rest. A misspelled key ends up in the second, that rejects it.
+    """
+    install_config: dict[str, Any] = {}
+    system_config: dict[str, Any] = deepcopy(config)
+
+    for install_field in InstallSpec.model_fields:
+        if install_field in system_config:
+            install_config[install_field] = system_config.pop(install_field)
+
+    return (install_config, system_config)
 
 
 def load_host_config(
@@ -331,8 +412,8 @@ def load_host_config(
     meaningfully. The host must be one of the directories under `hosts/`, which also keeps `host` from pointing
     outside the repo (e.g. `../..`).
 
-    Both host files are validated even if the first one fails, so a single run reports every problem. A file that
-    can't be read or parsed still stops at once: there is nothing to validate in it.
+    Both specs are validated even if the first one fails, so a single run reports every problem, each under the file it
+    comes from. A file that can't be read, parsed or combined still stops at once: there is nothing to validate.
 
     Args:
         repo (Path): Root of the config repo.
@@ -342,16 +423,17 @@ def load_host_config(
             root), instead of failing.
 
     Returns:
-        tuple[InstallSpec, SystemSpec]: The validated `install.yml` and `system.yml` of the host.
+        tuple[InstallSpec, SystemSpec]: The validated config of the host, on top of the one in `common`: what only
+            `install` can apply, and the rest.
 
     Raises:
         RepoNotADirectory: If `repo` is not a directory.
         RepoWithoutManifest: If `repo` has no `keystone.yml` at its root.
         IncompatibleKeystoneVersion, UnsupportedSchemaVersion: If this keystone can't use the repo.
         HostNotFound: If `host` is not a directory under `hosts/`.
-        RepoFileMissing: If the host lacks one of its files: the repo doesn't have the expected layout.
-        UnreadableConfigFile, InvalidYAMLConfigFile: See `load_spec_file`.
-        InvalidConfig: If the manifest, or either host file, doesn't validate. Carries the errors of each file.
+        RepoFileMissing, ConfigOutsideHosts, ConflictingValues, ConfigFileNotFound, InvalidImports, ImportOutsideHosts,
+            ImportCycle, UnreadableConfigFile, InvalidYAMLConfigFile: See `_read_host_files`.
+        InvalidConfig: If the manifest, or the host's config, doesn't validate. Carries the errors of each file.
     """
     if not repo.is_dir():
         raise RepoNotADirectory(repo)
@@ -360,23 +442,11 @@ def load_host_config(
     if not manifest_file.is_file():
         raise RepoWithoutManifest(repo)
 
-    errors: dict[str, list[ErrorDetails]] = {}
-
-    def _load[M: BaseModel](file: str, model: type[M]) -> M | None:
-        """Validate one file of the repo, recording its errors instead of raising them."""
-        try:
-            return load_spec_file(repo / file, model, schema_only, warn_unchecked)
-        except ConfigFileNotFound as e:
-            # Within a repo a missing file is a layout problem, not a wrong path given by the user
-            raise RepoFileMissing(repo, file) from e
-        except ValidationError as e:
-            errors[file] = e.errors()
-            return None
-
-    # Unlike the host files below, a bad manifest stops at once: without a known schema, nothing else can be validated
-    manifest = _load(MANIFEST_FILE, RepoManifest)
-    if manifest is None:
-        raise InvalidConfig(errors)
+    # A bad manifest stops at once: without a known schema, nothing else can be validated
+    try:
+        manifest = load_spec_file(manifest_file, RepoManifest)
+    except ValidationError as e:
+        raise InvalidConfig({MANIFEST_FILE: e.errors()}) from e
     check_manifest(manifest)
 
     # Only directories under hosts/ are accepted, which also keeps `host` from escaping the repo (e.g. `../..`)
@@ -384,9 +454,24 @@ def load_host_config(
     if host not in hosts:
         raise HostNotFound(host, repo / HOSTS_DIR, hosts)
 
-    host_dir = f"{HOSTS_DIR}/{host}"
-    install = _load(f"{host_dir}/{INSTALL_FILE}", InstallSpec)
-    system = _load(f"{host_dir}/{SYSTEM_FILE}", SystemSpec)
-    if install is None or system is None:
+    hosts_dir = (repo / HOSTS_DIR).resolve()
+    config, files = _read_host_files(hosts_dir, host)
+    install_config, system_config = _split_config(config)
+
+    errors: dict[str, list[ErrorDetails]] = {}
+
+    def _validate[M: BaseModel](data: dict[str, Any], model: type[M]) -> M | None:
+        """Validate one part of the config, recording each error under its file instead of raising them."""
+        try:
+            return _validate_model(data, model, schema_only, warn_unchecked)
+        except ValidationError as e:
+            for error in e.errors():
+                file = _file_of(error["loc"], files).relative_to(hosts_dir)
+                errors.setdefault(f"{HOSTS_DIR}/{file}", []).append(error)
+            return None
+
+    install_spec = _validate(install_config, InstallSpec)
+    system_spec = _validate(system_config, SystemSpec)
+    if install_spec is None or system_spec is None:
         raise InvalidConfig(errors)
-    return install, system
+    return install_spec, system_spec

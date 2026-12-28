@@ -1,6 +1,6 @@
 """
-Builders for raw config data, as `yaml.safe_load` would return it: one pair per host file (`install.yml`,
-`system.yml`).
+Builders for raw config data, as `yaml.safe_load` would return it: one pair per root model of a host's config
+(`InstallSpec`, `SystemSpec`).
 
 Each call returns a fresh dict, so tests can mutate it freely. Also the shape of the git config repo the
 `config_origin` fixture builds.
@@ -15,7 +15,7 @@ from .constants import DISK, PASSWORD_HASH, ROOT_PASSWORD_HASH, ROOT_SSH_KEY, SS
 
 def minimal_install_data() -> dict[str, Any]:
     """
-    Smallest valid `install.yml`: only the required keys, everything else falls back to its default.
+    Smallest valid `InstallSpec` data: only the required keys, everything else falls back to its default.
     """
     return {
         "disks": {
@@ -27,14 +27,14 @@ def minimal_install_data() -> dict[str, Any]:
 
 def minimal_system_data() -> dict[str, Any]:
     """
-    Smallest valid `system.yml`: only the required keys, everything else falls back to its default.
+    Smallest valid `SystemSpec` data: only the required keys, everything else falls back to its default.
     """
     return {"system": {"user": {"name": "tester", "password": PASSWORD_HASH}}}
 
 
 def full_install_data() -> dict[str, Any]:
     """
-    `install.yml` that sets every key, enabling every optional feature.
+    `InstallSpec` data that sets every key, enabling every optional feature.
     """
     return {
         "disks": {
@@ -60,7 +60,7 @@ def full_install_data() -> dict[str, Any]:
 
 def full_system_data() -> dict[str, Any]:
     """
-    `system.yml` that sets every key, enabling every optional feature.
+    `SystemSpec` data that sets every key, enabling every optional feature.
     """
     return {
         "network": {

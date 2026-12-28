@@ -415,10 +415,10 @@ def test_init_names_the_disk_by_id(installed: Installed, scenario: Scenario):
     Test that `keystone init` wrote the disk's stable link in the config, not its kernel name, which can name another
     disk after a reboot.
     """
-    path = f"/home/{scenario.user}/keystone-config/hosts/{scenario.host}/install.yml"
-    install = yaml.safe_load(installed.vm.run(f"cat {path}").stdout)
+    path = f"/home/{scenario.user}/keystone-config/hosts/{scenario.host}/config.yml"
+    config = yaml.safe_load(installed.vm.run(f"cat {path}").stdout)
 
-    assert install["disks"]["disk"] == TARGET_DISK_BY_ID
+    assert config["disks"]["disk"] == TARGET_DISK_BY_ID
 
 
 def test_state_file(installed: Installed, scenario: Scenario):

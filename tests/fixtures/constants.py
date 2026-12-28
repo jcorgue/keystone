@@ -28,8 +28,7 @@ STATE_V1 = _ROOT / "state_v1.json"
 """A state file in `state_version` 1, as keystone 0.1 writes it: every version stays readable (ADR-0011)."""
 VALID_REPO = _ROOT / "repo"
 VALID_HOST = "test"
-VALID_INSTALL_FILE = VALID_REPO / "hosts" / VALID_HOST / "install.yml"
-VALID_SYSTEM_FILE = VALID_REPO / "hosts" / VALID_HOST / "system.yml"
+VALID_CONFIG_FILE = VALID_REPO / "hosts" / VALID_HOST / "config.yml"
 
 MACHINE_CONFIG = MachineConfig(repo="https://example.com/config.git", ref="main", host=VALID_HOST)
 """What an installed test machine follows: the `machine.yml` a `Plan` writes."""

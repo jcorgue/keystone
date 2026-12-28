@@ -1,9 +1,0 @@
-# Valid install.yml of the test repo, used by load_spec_file, load_host_config and CLI tests
-disks:
-  disk: /dev/vda
-  layout: standard
-  partitions:
-    boot: 512 MiB
-    swap: 4 GiB
-    root: 40 GiB
-    home: 100%FREE

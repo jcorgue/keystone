@@ -129,7 +129,7 @@ def checkout(source: str, ref: str | None = None) -> Generator[Path]:
     directory, removed on exit: a URL at its default branch or at `ref`, a local repo at `ref`.
 
     The temporary path means nothing to the user, so keystone errors raised while reading a clone name
-    `<source>@<ref>` instead (e.g. `https://github.com/me/config@v1.0.1/hosts/laptop/install.yml`).
+    `<source>@<ref>` instead (e.g. `https://github.com/me/config@v1.0.1/hosts/laptop/config.yml`).
 
     Args:
         source: Local path or `https://` URL of the repo.
@@ -152,7 +152,8 @@ def checkout(source: str, ref: str | None = None) -> Generator[Path]:
         _check_url(source)
 
     with tempfile.TemporaryDirectory(prefix="keystone-repo-") as tmp:
-        clone = Path(tmp) / "repo"
+        # Resolved, as the loader names the files: a symlink in the temporary path would keep it in the errors
+        clone = Path(tmp).resolve() / "repo"
         action = f"clone '{source}'"
         result = _git("clone", "--quiet", "--", source, str(clone), action=action)
         if result.returncode != 0:

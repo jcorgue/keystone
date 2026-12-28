@@ -1,7 +1,7 @@
 """
 Suite of tests for loading config: single files (`load_spec_file`), files with their imports (`_read_imports`), how
-their contents are combined (`_merge`, `_files_with`, `_combine_files`, `read_host_files`) and hosts of a config repo
-(`load_host_config`).
+their contents are combined and split between the models (`_merge`, `_combine_files`, `_read_host_files`,
+`_split_config`...) and hosts of a config repo (`load_host_config`).
 """
 
 import os
@@ -12,11 +12,12 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from keystone.contract import InstallSpec, SystemSpec
+from keystone.contract import RepoManifest
 from keystone.exceptions import (
     CheckSkipped,
     ConfigFileNotFound,
     ConfigFileNotMapping,
+    ConfigOutsideHosts,
     ConflictingValues,
     EmptyConfigFile,
     HostNotFound,
@@ -35,15 +36,17 @@ from keystone.exceptions import (
 )
 from keystone.loader import (
     _combine_files,
+    _file_of,
     _files_with,
     _merge,
     _MergeConflict,
+    _read_host_files,
     _read_imports,
+    _split_config,
     load_host_config,
     load_spec_file,
-    read_host_files,
 )
-from tests.fixtures import VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE, validation_errors
+from tests.fixtures import VALID_CONFIG_FILE, VALID_HOST, VALID_REPO, validation_errors
 
 # ----------------------
 # Fixtures
@@ -57,7 +60,7 @@ def write_config(tmp_path):
     """
 
     def _write(content: str) -> Path:
-        path = tmp_path / "install.yml"
+        path = tmp_path / "keystone.yml"
         path.write_text(content)
         return path
 
@@ -85,66 +88,24 @@ def _touch(path: Path) -> Path:
 # ----------------------
 
 
-def test_load_valid_files(live_system):
+def test_load_valid_file():
     """
-    Test that valid YAML files load into the model they are validated against.
+    Test that a valid YAML file loads into the model it is validated against.
     """
-    install = load_spec_file(VALID_INSTALL_FILE, InstallSpec)
-    system = load_spec_file(VALID_SYSTEM_FILE, SystemSpec)
+    manifest = load_spec_file(VALID_REPO / "keystone.yml", RepoManifest)
 
-    assert isinstance(install, InstallSpec)
-    assert install.disks.partitions.home == "100%FREE"
-    assert isinstance(system, SystemSpec)
-    assert system.system.user.name == "tester"
+    assert isinstance(manifest, RepoManifest)
+    assert manifest.schema_version == 1
 
 
-@pytest.mark.parametrize(
-    "path, model",
-    [(VALID_SYSTEM_FILE, InstallSpec), (VALID_INSTALL_FILE, SystemSpec)],
-)
-def test_load_rejects_file_of_the_other_model(path, model):
+def test_load_rejects_file_of_another_model():
     """
     Test that a file validated against the wrong model fails, instead of its keys being ignored.
     """
     with pytest.raises(ValidationError) as exc_info:
-        load_spec_file(path, model, schema_only=True)
+        load_spec_file(VALID_CONFIG_FILE, RepoManifest)
 
     assert "extra_forbidden" in {error_type for _, error_type, _ in validation_errors(exc_info.value)}
-
-
-@pytest.mark.parametrize("load", [load_spec_file, load_host_config])
-def test_load_passes_warn_unchecked(live_system, repo, load):
-    """
-    Test that `warn_unchecked` reaches validation through both loaders: a probe that fails skips its check with a
-    warning instead of stopping.
-    """
-    live_system.list_volume_groups.side_effect = ProbeFailed(["pvs"], 5, "Permission denied")
-    args = (repo / "hosts" / VALID_HOST / "install.yml", InstallSpec) if load is load_spec_file else (repo, VALID_HOST)
-
-    with pytest.warns(CheckSkipped):
-        load(*args, warn_unchecked=True)
-
-
-def test_load_runs_full_validation_by_default(live_system):
-    """
-    Test that the live-system checks run unless schema-only is requested.
-    """
-    live_system.disk_exists.return_value = False
-
-    with pytest.raises(ValidationError) as exc_info:
-        load_spec_file(VALID_INSTALL_FILE, InstallSpec)
-
-    assert [error_type for _, error_type, _ in validation_errors(exc_info.value)] == ["disk_not_found"]
-
-
-def test_load_schema_only(live_system):
-    """
-    Test that `schema_only=True` skips the live-system checks.
-    """
-    live_system.disk_exists.return_value = False
-
-    load_spec_file(VALID_INSTALL_FILE, InstallSpec, schema_only=True)
-    live_system.disk_exists.assert_not_called()
 
 
 def test_load_missing_file(tmp_path):
@@ -154,7 +115,7 @@ def test_load_missing_file(tmp_path):
     path = tmp_path / "missing.yml"
 
     with pytest.raises(ConfigFileNotFound) as exc_info:
-        load_spec_file(path, InstallSpec)
+        load_spec_file(path, RepoManifest)
     assert exc_info.value.path == path
 
 
@@ -163,7 +124,7 @@ def test_load_directory(tmp_path):
     Test that a path that can't be read as a file raises `UnreadableConfigFile`.
     """
     with pytest.raises(UnreadableConfigFile) as exc_info:
-        load_spec_file(tmp_path, InstallSpec)
+        load_spec_file(tmp_path, RepoManifest)
     assert exc_info.value.path == tmp_path
     assert exc_info.value.reason == "Is a directory"
 
@@ -177,7 +138,7 @@ def test_load_unreadable_file(write_config):
     path.chmod(0o000)
 
     with pytest.raises(UnreadableConfigFile) as exc_info:
-        load_spec_file(path, InstallSpec)
+        load_spec_file(path, RepoManifest)
     assert exc_info.value.reason == "Permission denied"
 
 
@@ -198,7 +159,7 @@ def test_load_malformed_yaml(write_config, content):
     path = write_config(content)
 
     with pytest.raises(MalformedYAMLConfigFile) as exc_info:
-        load_spec_file(path, InstallSpec)
+        load_spec_file(path, RepoManifest)
     assert exc_info.value.path == path
     assert exc_info.value.error
 
@@ -211,7 +172,7 @@ def test_load_empty_file(write_config, content):
     path = write_config(content)
 
     with pytest.raises(EmptyConfigFile) as exc_info:
-        load_spec_file(path, InstallSpec)
+        load_spec_file(path, RepoManifest)
     assert exc_info.value.path == path
 
 
@@ -226,18 +187,18 @@ def test_load_not_a_mapping(write_config, content, found):
     path = write_config(content)
 
     with pytest.raises(ConfigFileNotMapping) as exc_info:
-        load_spec_file(path, InstallSpec)
+        load_spec_file(path, RepoManifest)
     assert (exc_info.value.path, exc_info.value.found) == (path, found)
 
 
-def test_load_invalid_config(live_system, write_config):
+def test_load_invalid_config(write_config):
     """
     Test that a mapping that doesn't match the contract raises a ValidationError.
     """
-    path = write_config("disks: {}\n")
+    path = write_config("bogus: 1\n")
 
     with pytest.raises(ValidationError):
-        load_spec_file(path, InstallSpec, schema_only=True)
+        load_spec_file(path, RepoManifest)
 
 
 # ----------------------
@@ -463,6 +424,44 @@ def test_files_with(key_path, expected):
     assert _files_with(key_path, files) == [Path(name) for name in expected]
 
 
+@pytest.mark.parametrize(
+    ("key_path", "expected"),
+    [
+        pytest.param(("disks", "layout"), "vm/disks.yml", id="set-by-one"),
+        pytest.param(("system", "timezone"), "common/config.yml", id="set-by-common"),
+        pytest.param(("system", "locale"), "vm/config.yml", id="host-overrides-common"),
+        pytest.param(("disks", "partitions", "root"), "vm/disks.yml", id="missing-key"),
+        pytest.param(("disks", "packages", 0), "vm/disks.yml", id="list-element"),
+        pytest.param(("network",), "vm/config.yml", id="missing-section"),
+        pytest.param((), "vm/config.yml", id="root"),
+    ],
+)
+def test_file_of(key_path, expected):
+    """
+    An error is blamed on the file that sets the key or, if none does, on the one with the closest section above it.
+    """
+    files = {
+        Path("vm/config.yml"): {"system": {"locale": "en"}},
+        Path("vm/disks.yml"): {"disks": {"layout": "standard", "packages": [5]}},
+        Path("common/config.yml"): {"system": {"locale": "es", "timezone": "UTC"}},
+    }
+
+    assert _file_of(key_path, files) == Path(expected)
+
+
+def test_split_config():
+    """
+    `InstallSpec` only gets its own sections. Any other key, misspelled ones included, goes to `SystemSpec`, which
+    rejects the unknown ones. The config isn't modified.
+    """
+    config = {"disks": {"layout": "standard"}, "system": {"locale": "es"}, "disk": {}}
+    original = deepcopy(config)
+
+    assert _split_config(config) == ({"disks": {"layout": "standard"}}, {"system": {"locale": "es"}, "disk": {}})
+    assert _split_config({}) == ({}, {})
+    assert config == original
+
+
 def test_combine_files():
     """
     All the files end up in one config, empty ones included.
@@ -500,7 +499,7 @@ def test_read_host_files_without_common(hosts_dir):
     config = _write(hosts_dir / "vm/config.yml", "imports: [disks.yml]\na: 1")
     disks = _write(hosts_dir / "vm/disks.yml", "b: 2")
 
-    assert read_host_files(hosts_dir, "vm") == ({"a": 1, "b": 2}, {config: {"a": 1}, disks: {"b": 2}})
+    assert _read_host_files(hosts_dir, "vm") == ({"a": 1, "b": 2}, {config: {"a": 1}, disks: {"b": 2}})
 
 
 def test_read_host_files_over_common(hosts_dir):
@@ -512,10 +511,66 @@ def test_read_host_files_over_common(hosts_dir):
     common = _write(hosts_dir / "common/config.yml", "imports: [base.yml]\nsystem: {locale: es, timezone: UTC}")
     common_base = _write(hosts_dir / "common/base.yml", "packages: [git]")
 
-    config, files = read_host_files(hosts_dir, "vm")
+    config, files = _read_host_files(hosts_dir, "vm")
 
     assert config == {"system": {"locale": "en", "timezone": "UTC"}, "packages": ["git", "vim"]}
     assert list(files) == [host, host_system, common, common_base]
+
+
+@pytest.mark.parametrize("content", ["", "# a: 1\n"], ids=["empty", "only-comments"])
+def test_read_host_files_empty(hosts_dir, content):
+    """
+    The `config.yml` of `common` may be empty, as if there were none. A host's may not.
+    """
+    config = _write(hosts_dir / "vm/config.yml", "a: 1")
+    empty = _write(hosts_dir / "common/config.yml", content)
+
+    assert _read_host_files(hosts_dir, "vm") == ({"a": 1}, {config: {"a": 1}})
+
+    config.write_text(content)
+    empty.write_text("a: 1")
+    with pytest.raises(EmptyConfigFile) as exc_info:
+        _read_host_files(hosts_dir, "vm")
+
+    assert exc_info.value.path == config
+
+
+@pytest.mark.parametrize("name", ["vm", "common"])
+def test_read_host_files_missing_config(hosts_dir, name):
+    """
+    A host needs a `config.yml`, and so does `common` if it exists: its other files would be ignored in silence.
+    """
+    for directory in ("vm", "common"):
+        _write(hosts_dir / directory / "config.yml", "a: 1")
+    (hosts_dir / name / "config.yml").rename(hosts_dir / name / "other.yml")
+
+    with pytest.raises(RepoFileMissing) as exc_info:
+        _read_host_files(hosts_dir, "vm")
+
+    assert exc_info.value.file == f"hosts/{name}/config.yml"
+
+
+@pytest.mark.parametrize("name", ["vm", "common"])
+def test_read_host_files_config_outside_hosts(hosts_dir, name):
+    """
+    A `config.yml` can't be a symlink to a file outside `hosts/`, but it can be one to a file inside.
+    """
+    for directory in ("vm", "common"):
+        _write(hosts_dir / directory / "config.yml", "a: 1")
+    inside = _write(hosts_dir / "shared.yml", "a: 2")
+    outside = _write(hosts_dir.parent / "outside.yml", "a: 3")
+    link = hosts_dir / name / "config.yml"
+    link.unlink()
+
+    link.symlink_to(inside)
+    assert inside in _read_host_files(hosts_dir, "vm")[1]
+
+    link.unlink()
+    link.symlink_to(outside)
+    with pytest.raises(ConfigOutsideHosts) as exc_info:
+        _read_host_files(hosts_dir, "vm")
+
+    assert (exc_info.value.path, exc_info.value.target) == (link, outside)
 
 
 @pytest.mark.parametrize("name", ["vm", "common"])
@@ -529,7 +584,7 @@ def test_read_host_files_conflict(hosts_dir, name):
     other = _write(hosts_dir / name / "other.yml", "a: 2")
 
     with pytest.raises(ConflictingValues) as exc_info:
-        read_host_files(hosts_dir, "vm")
+        _read_host_files(hosts_dir, "vm")
 
     assert (exc_info.value.key_path, exc_info.value.files) == (("a",), [config, other])
 
@@ -550,14 +605,39 @@ def test_load_host_config_valid(live_system):
     live_system.disk_exists.assert_called_once()
 
 
+def test_load_host_config_runs_full_validation_by_default(live_system):
+    """
+    Test that the live-system checks run unless schema-only is requested.
+    """
+    live_system.disk_exists.return_value = False
+
+    with pytest.raises(InvalidConfig) as exc_info:
+        load_host_config(VALID_REPO, VALID_HOST)
+
+    errors = exc_info.value.errors[f"hosts/{VALID_HOST}/config.yml"]
+    assert [error["type"] for error in errors] == ["disk_not_found"]
+
+
 def test_load_host_config_schema_only(live_system):
     """
-    Test that `schema_only=True` reaches both files.
+    Test that `schema_only=True` skips the live-system checks of both specs.
     """
     live_system.disk_exists.return_value = False
     live_system.locale_exists.return_value = False
 
     load_host_config(VALID_REPO, VALID_HOST, schema_only=True)
+
+    live_system.disk_exists.assert_not_called()
+
+
+def test_load_host_config_warn_unchecked(live_system):
+    """
+    Test that with `warn_unchecked` a probe that fails skips its check with a warning instead of stopping.
+    """
+    live_system.list_volume_groups.side_effect = ProbeFailed(["pvs"], 5, "Permission denied")
+
+    with pytest.warns(CheckSkipped):
+        load_host_config(VALID_REPO, VALID_HOST, warn_unchecked=True)
 
 
 @pytest.mark.parametrize("make_path", [lambda tmp: tmp / "missing", lambda tmp: _touch(tmp / "file")])
@@ -607,6 +687,18 @@ def test_load_host_config_unknown_host(repo):
     assert exc_info.value.available == ["alpha", "test"]
 
 
+def test_load_host_config_common_is_not_a_host(repo):
+    """
+    Test that `common` can't be selected as a host, nor is it offered as one.
+    """
+    (repo / "hosts/common").mkdir()
+
+    with pytest.raises(HostNotFound) as exc_info:
+        load_host_config(repo, "common")
+
+    assert exc_info.value.available == [VALID_HOST]
+
+
 def test_load_host_config_without_hosts(repo):
     """
     Test that a repo without `hosts/` reports that it has no hosts.
@@ -627,16 +719,15 @@ def test_load_host_config_rejects_paths(repo, host):
         load_host_config(repo, host)
 
 
-@pytest.mark.parametrize("name", ["install.yml", "system.yml"])
-def test_load_host_config_missing_file(live_system, repo, name):
+def test_load_host_config_missing_file(repo):
     """
-    Test that a host without one of its files raises `RepoFileMissing` as a repo layout error, naming the file.
+    Test that a host without `config.yml` raises `RepoFileMissing` as a repo layout error, naming the file.
     """
-    (repo / "hosts" / VALID_HOST / name).unlink()
+    (repo / "hosts" / VALID_HOST / "config.yml").unlink()
 
     with pytest.raises(RepoFileMissing) as exc_info:
         load_host_config(repo, VALID_HOST)
-    assert (exc_info.value.path, exc_info.value.file) == (repo, f"hosts/{VALID_HOST}/{name}")
+    assert (exc_info.value.path, exc_info.value.file) == (repo, f"hosts/{VALID_HOST}/config.yml")
 
 
 def _append(path: Path, text: str) -> None:
@@ -646,48 +737,84 @@ def _append(path: Path, text: str) -> None:
     path.write_text(path.read_text() + text)
 
 
-@pytest.mark.parametrize("name", ["install.yml", "system.yml"])
-def test_load_host_config_invalid_file(live_system, repo, name):
+def test_load_host_config_over_common(live_system, repo):
     """
-    Test that a host file that doesn't validate raises `InvalidConfig`, with its errors under its repo-relative path.
+    Test that the specs come from the host's config, split in several files, on top of the one in `common`.
     """
-    _append(repo / "hosts" / VALID_HOST / name, "bogus: 1\n")
+    host_dir = repo / "hosts" / VALID_HOST
+    _append(host_dir / "config.yml", "imports: [packages.yml]\n")
+    _write(host_dir / "packages.yml", "packages: {extra: [vim]}")
+    _write(repo / "hosts/common/config.yml", "network: {hostname: shared, domain: lan}\npackages: {extra: [git]}")
+
+    _, system = load_host_config(repo, VALID_HOST)
+
+    assert (system.network.hostname, system.network.domain) == ("keystone", "lan")
+    assert system.packages.extra == ["git", "vim"]
+
+
+def test_load_host_config_reports_every_file(live_system, repo):
+    """
+    Test that every error of both specs is reported in one pass, under the repo-relative path of the file it comes from.
+    """
+    host = f"hosts/{VALID_HOST}"
+    _append(repo / host / "config.yml", "imports: [other.yml]\ndisk: 1\n")
+    _write(repo / host / "other.yml", "disks: {bogus: 1}\nsecurity: {bogus: 1}")
+    _write(repo / "hosts/common/config.yml", "desktop: {environment: bogus}")
 
     with pytest.raises(InvalidConfig) as exc_info:
         load_host_config(repo, VALID_HOST)
 
-    relative = f"hosts/{VALID_HOST}/{name}"
-    assert list(exc_info.value.errors) == [relative]
-    assert [error["loc"] for error in exc_info.value.errors[relative]] == [("bogus",)]
+    locations = {file: {error["loc"] for error in errors} for file, errors in exc_info.value.errors.items()}
+    assert locations == {
+        f"{host}/config.yml": {("disk",)},
+        f"{host}/other.yml": {("disks", "bogus"), ("security", "bogus")},
+        "hosts/common/config.yml": {("desktop", "environment")},
+    }
     assert exc_info.value.exit_code == 30
 
 
-def test_load_host_config_reports_both_files(live_system, repo):
+def test_load_host_config_missing_section(repo):
     """
-    Test that both host files are validated in one pass: errors in `install.yml` don't hide those in `system.yml`.
+    Test that a section that no file has is reported under the host's `config.yml`.
     """
-    host_dir = repo / "hosts" / VALID_HOST
-    _append(host_dir / "install.yml", "bogus_install: 1\n")
-    _append(host_dir / "system.yml", "bogus_system: 1\nother: 2\n")
+    config = repo / "hosts" / VALID_HOST / "config.yml"
+    config.write_text("imports: [other.yml]\n")
+    _write(config.parent / "other.yml", "network: {}")
 
     with pytest.raises(InvalidConfig) as exc_info:
-        load_host_config(repo, VALID_HOST)
+        load_host_config(repo, VALID_HOST, schema_only=True)
 
-    errors = exc_info.value.errors
-    assert list(errors) == [f"hosts/{VALID_HOST}/install.yml", f"hosts/{VALID_HOST}/system.yml"]
-    assert [len(file_errors) for file_errors in errors.values()] == [1, 2]
+    errors = exc_info.value.errors[f"hosts/{VALID_HOST}/config.yml"]
+    assert list(exc_info.value.errors) == [f"hosts/{VALID_HOST}/config.yml"]
+    assert [(error["loc"], error["type"]) for error in errors] == [(("disks",), "missing"), (("system",), "missing")]
 
 
-def test_load_host_config_unparseable_file_stops(live_system, repo):
+def test_load_host_config_through_a_symlink(repo, tmp_path):
     """
-    Test that a file that can't be parsed stops at once, even when the other file has validation errors.
+    Test that a repo reached through a symlink reports its files relative to the repo, as any other.
+    """
+    _append(repo / "hosts" / VALID_HOST / "config.yml", "bogus: 1\n")
+    link = tmp_path / "link"
+    link.symlink_to(repo)
+
+    with pytest.raises(InvalidConfig) as exc_info:
+        load_host_config(link, VALID_HOST, schema_only=True)
+
+    assert list(exc_info.value.errors) == [f"hosts/{VALID_HOST}/config.yml"]
+
+
+def test_load_host_config_unparseable_file_stops(repo):
+    """
+    Test that a file that can't be parsed stops at once, even when another has validation errors.
     """
     host_dir = repo / "hosts" / VALID_HOST
-    (host_dir / "install.yml").write_text("disks: [unclosed\n")
-    _append(host_dir / "system.yml", "bogus: 1\n")
+    _append(host_dir / "config.yml", "imports: [other.yml]\nbogus: 1\n")
+    _write(host_dir / "other.yml", "disks: [unclosed\n")
 
-    with pytest.raises(InvalidYAMLConfigFile):
+    with pytest.raises(InvalidYAMLConfigFile) as exc_info:
         load_host_config(repo, VALID_HOST)
+
+    assert exc_info.value.path == host_dir / "other.yml"
 
 
 def test_load_host_config_invalid_manifest(repo):

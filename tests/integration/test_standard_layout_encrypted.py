@@ -75,13 +75,12 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
 
     The video drivers are set by hand over what `init` detected in the VM (QEMU's GPU, `auto`).
     """
-    install_file = f"{LIVE_REPO}/hosts/{scenario.host}/install.yml"
-    system_file = f"{LIVE_REPO}/hosts/{scenario.host}/system.yml"
+    config_file = f"{LIVE_REPO}/hosts/{scenario.host}/config.yml"
     root_password_hash = hash_password("keystone-root-test")
     with make_vm("standard") as vm:
         vm.prepare(scenario, Firmware.UEFI)
-        vm.replace_in_file(install_file, "layout: lvm", "layout: standard")
-        vm.replace_in_file(install_file, "var: null", "var: 4 GiB")
+        vm.replace_in_file(config_file, "layout: lvm", "layout: standard")
+        vm.replace_in_file(config_file, "var: null", "var: 4 GiB")
         for old, new in [
             ("root_password: null", f'root_password: "{root_password_hash}"'),
             ("shell: bash", "shell: zsh"),
@@ -91,7 +90,7 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
             ("    packages: #", f"    packages: [{_VIDEO_DRIVER}] #"),
             ("extra: []", f"extra: [{_EXTRA_PACKAGE}]"),
         ]:
-            vm.replace_in_file(system_file, old, new)
+            vm.replace_in_file(config_file, old, new)
         vm.enable_root_ssh(scenario.host)
         vm.commit("Use every non-default option")
 

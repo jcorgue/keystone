@@ -12,6 +12,7 @@ from keystone.exceptions import (
     CommandFailed,
     ConfigFileNotFound,
     ConfigFileNotMapping,
+    ConfigOutsideHosts,
     ConflictingValues,
     EmptyConfigFile,
     GitFailed,
@@ -77,6 +78,7 @@ _EXIT_CODES = {
     KeystonePackageVersionMismatch: 25,
     InstalledDiskUnidentified: 26,
     ConflictingValues: 27,
+    ConfigOutsideHosts: 28,
     InvalidConfig: 30,
     UnsupportedSchemaVersion: 40,
     IncompatibleKeystoneVersion: 41,
@@ -293,7 +295,7 @@ def test_config_file_errors_carry_the_path():
     """
     Test that every error about a config file keeps its path and names it, with what went wrong.
     """
-    path = Path("/srv/config/hosts/laptop/install.yml")
+    path = Path("/srv/config/hosts/laptop/config.yml")
     errors = [
         ConfigFileNotFound(path),
         UnreadableConfigFile(path, "Permission denied"),
@@ -347,10 +349,10 @@ def test_repo_file_missing_names_the_layout():
     Test that a missing file of a host keeps the repo and the file, and states the layout with the names the loader
     reads, which this module can't import.
     """
-    error = RepoFileMissing(Path("/srv/config"), "hosts/laptop/system.yml")
+    error = RepoFileMissing(Path("/srv/config"), "hosts/laptop/config.yml")
 
-    assert (error.path, error.file) == (Path("/srv/config"), "hosts/laptop/system.yml")
-    for name in (loader.MANIFEST_FILE, loader.HOSTS_DIR, loader.INSTALL_FILE, loader.SYSTEM_FILE):
+    assert (error.path, error.file) == (Path("/srv/config"), "hosts/laptop/config.yml")
+    for name in (loader.MANIFEST_FILE, loader.HOSTS_DIR, loader.CONFIG_FILE):
         assert name in error.msg
 
 
@@ -442,11 +444,11 @@ def test_uncommitted_changes_lists_the_paths():
     """
     Test that uncommitted changes keep the repo and the paths, and list them.
     """
-    error = UncommittedChanges(Path("/srv/config"), ["hosts/test/system.yml", "notes.txt"])
+    error = UncommittedChanges(Path("/srv/config"), ["hosts/test/config.yml", "notes.txt"])
 
-    assert (error.path, error.paths) == (Path("/srv/config"), ["hosts/test/system.yml", "notes.txt"])
+    assert (error.path, error.paths) == (Path("/srv/config"), ["hosts/test/config.yml", "notes.txt"])
     assert "'/srv/config'" in error.msg
-    assert error.msg.endswith("hosts/test/system.yml, notes.txt")
+    assert error.msg.endswith("hosts/test/config.yml, notes.txt")
 
 
 def test_repo_path_not_empty_names_the_path():

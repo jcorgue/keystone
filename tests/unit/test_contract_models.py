@@ -105,7 +105,7 @@ def _spec_fixtures(request: pytest.FixtureRequest, kind: str, data: str = "data"
 
 def test_minimal_install_defaults(make_install, install_data):
     """
-    Test that every optional key of `install.yml` falls back to its documented default.
+    Test that every optional key of `InstallSpec` falls back to its documented default.
     """
     install = make_install(install_data)
 
@@ -117,7 +117,7 @@ def test_minimal_install_defaults(make_install, install_data):
 
 def test_minimal_system_defaults(make_system, system_data):
     """
-    Test that every optional key of `system.yml` falls back to its documented default, with the optional sections
+    Test that every optional key of `SystemSpec` falls back to its documented default, with the optional sections
     left out.
     """
     assert {"network", "security", "packages", "desktop"}.isdisjoint(system_data)
@@ -147,7 +147,8 @@ def test_minimal_system_defaults(make_system, system_data):
 @pytest.mark.parametrize("kind, section", [("install", "disks"), ("system", "system")])
 def test_config_required_sections(request, kind, section):
     """
-    Test that `disks` (install.yml) and `system` (system.yml) are required: they hold the only keys without a default.
+    Test that `disks` (`InstallSpec`) and `system` (`SystemSpec`) are required: they hold the only keys without a
+    default.
     """
     make, data = _spec_fixtures(request, kind)
     del data[section]
@@ -228,10 +229,10 @@ def test_config_null_values_fall_back_to_defaults(request, kind, path):
     [
         ("install", ("dekstop_env",)),  # Typo at top level
         ("install", ("disks", "encryption", "enabeld")),  # Typo nested
-        ("install", ("network",)),  # Belongs in system.yml
+        ("install", ("network",)),  # Belongs to SystemSpec
         ("system", ("packages", "extar")),
         ("system", ("system", "user", "passwd")),
-        ("system", ("disks",)),  # Belongs in install.yml
+        ("system", ("disks",)),  # Belongs to InstallSpec
         ("system", ("extras",)),  # Not a section
     ],
 )

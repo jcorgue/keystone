@@ -110,15 +110,15 @@ def live(make_vm: VmFactory, scenario: Scenario) -> Iterator[KeystoneSandbox]:
 
 
 @pytest.fixture(scope="module")
-def install_file(scenario: Scenario) -> str:
+def config_file(scenario: Scenario) -> str:
     """
-    The install file of the generated repo, relative to the repo: the path keystone's errors name.
+    The host's config in the generated repo, relative to the repo: the path keystone's errors name.
     """
-    return f"hosts/{scenario.host}/install.yml"
+    return f"hosts/{scenario.host}/config.yml"
 
 
 @pytest.fixture
-def shared_vg(live: KeystoneSandbox, scenario: Scenario, install_file: str) -> Iterator[KeystoneSandbox]:
+def shared_vg(live: KeystoneSandbox, scenario: Scenario, config_file: str) -> Iterator[KeystoneSandbox]:
     """
     The live ISO on a system with a VG shared by the target disk and another disk.
     """
@@ -126,7 +126,7 @@ def shared_vg(live: KeystoneSandbox, scenario: Scenario, install_file: str) -> I
     live.create_volume_group(vg_name, [TARGET_DISK, EXTRA_DISK], "lv_root", "1G")
 
     # Use standard layout for this scenario
-    live.replace_in_file(f"{LIVE_REPO}/{install_file}", "layout: lvm", "layout: standard")
+    live.replace_in_file(f"{LIVE_REPO}/{config_file}", "layout: lvm", "layout: standard")
     live.commit("Use standard layout")
     yield live
 
@@ -177,24 +177,24 @@ def test_init_refuses_a_non_empty_path(live: KeystoneSandbox, scenario: Scenario
     assert "username" not in result.stdout
 
 
-def test_install_refuses_uncommitted_changes(clean_repo: KeystoneSandbox, scenario: Scenario, install_file: str):
+def test_install_refuses_uncommitted_changes(clean_repo: KeystoneSandbox, scenario: Scenario, config_file: str):
     """
     Test that `keystone install` refuses a repo with uncommitted changes: it exits with `UncommittedChanges`'s
     code, names the edited file on stderr, and leaves the disk unpartitioned.
     """
     live = clean_repo
-    live.run(f"echo '# edited' >> {LIVE_REPO}/{install_file}")
+    live.run(f"echo '# edited' >> {LIVE_REPO}/{config_file}")
 
     result = live.install(scenario)
 
     assert result.returncode == UncommittedChanges.exit_code
-    assert install_file in result.stderr
+    assert config_file in result.stderr
     # The disk was never touched
     assert live.run(f"lsblk --noheadings --output NAME {TARGET_DISK}").stdout.split() == ["vda"]
 
 
 def test_validate_reports_a_partition_larger_than_the_disk(
-    clean_repo: KeystoneSandbox, scenario: Scenario, install_file: str
+    clean_repo: KeystoneSandbox, scenario: Scenario, config_file: str
 ):
     """
     Test that `keystone validate` on the live system checks the config against the real disk: a 500 GiB root on the
@@ -203,12 +203,12 @@ def test_validate_reports_a_partition_larger_than_the_disk(
     The schema alone accepts the size; only the live-system validation can catch it.
     """
     live = clean_repo
-    live.replace_in_file(f"{LIVE_REPO}/{install_file}", "root: 40 GiB", "root: 500 GiB")
+    live.replace_in_file(f"{LIVE_REPO}/{config_file}", "root: 40 GiB", "root: 500 GiB")
 
     result = live.run(f"keystone validate --host {scenario.host} {LIVE_REPO}", check=False)
 
     assert result.returncode == ERROR_VALIDATION_ERROR
-    assert install_file in result.stderr
+    assert config_file in result.stderr
 
 
 def test_install_refuses_a_vg_shared_with_another_disk(shared_vg: KeystoneSandbox, scenario: Scenario):

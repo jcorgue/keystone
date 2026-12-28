@@ -5,9 +5,9 @@
 #
 # Layout of the repo:
 #
-#   keystone.yml              # this file
-#   hosts/<host>/install.yml  # install-time config, can only change by reinstalling
-#   hosts/<host>/system.yml   # config `keystone apply` converges on every run
+#   keystone.yml             # this file
+#   hosts/<host>/config.yml  # config of a host, which may import other files
+#   hosts/common/config.yml  # optional: what every host shares
 #
 # Both fields are required.
 

@@ -173,6 +173,17 @@ class ImportOutsideHosts(KeystoneException):
         super().__init__(f"'{path}' imports '{imported}', which is outside the repo's `hosts/` directory")
 
 
+class ConfigOutsideHosts(KeystoneException):
+    """Raised when a `config.yml` is a symlink to something outside `hosts/`. Carries the file and where it leads."""
+
+    exit_code = 28
+
+    def __init__(self, path: Path, target: Path) -> None:
+        self.path = path
+        self.target = target
+        super().__init__(f"'{path}' leads to '{target}', which is outside the repo's `hosts/` directory")
+
+
 class ConflictingValues(KeystoneException):
     """
     Raised when config files of the same host set a key to values that don't add up. Carries the path of the key and the
@@ -429,19 +440,19 @@ class RepoNotGitRoot(InvalidRepo):
 
 class RepoFileMissing(InvalidRepo):
     """
-    Raised when a host of the config repo lacks one of its files, so the repo doesn't have the expected layout.
-    Carries the repo and the missing file, relative to it.
+    Raised when a host of the config repo, or `common`, has no `config.yml`, so the repo doesn't have the expected
+    layout. Carries the repo and the missing file, relative to it.
     """
 
     exit_code = 60
 
     def __init__(self, path: Path, file: str) -> None:
         self.file = file
-        # The names are loader's MANIFEST_FILE, HOSTS_DIR, INSTALL_FILE and SYSTEM_FILE: a test keeps them in step
+        # The names are loader's MANIFEST_FILE, HOSTS_DIR and CONFIG_FILE: a test keeps them in step
         super().__init__(
             path,
             f"'{path}' doesn't have the layout of a config repo: {file} is missing. A config repo needs keystone.yml, "
-            "and hosts/<host>/install.yml and system.yml for each host",
+            "and hosts/<host>/config.yml for each host",
         )
 
 

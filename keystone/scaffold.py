@@ -18,7 +18,7 @@ from passlib.handlers.sha2_crypt import sha512_crypt
 
 from keystone.__version__ import __version__
 from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum
-from keystone.loader import HOSTS_DIR, INSTALL_FILE, MANIFEST_FILE, SYSTEM_FILE, load_host_config
+from keystone.loader import CONFIG_FILE, HOSTS_DIR, MANIFEST_FILE, load_host_config
 from keystone.repo import init_repo
 
 _COMMIT_MESSAGE = f"Initial commit\n\nGenerated automatically by `keystone init` v{__version__}."
@@ -91,11 +91,9 @@ def render_repo(answers: RepoAnswers) -> dict[Path, str]:
     values = {key: _yaml_scalar(str(value)) for key, value in asdict(answers).items()}
     values |= {"schema_version": _yaml_scalar(CONFIG_SCHEMA_VERSION), "keystone_range": _yaml_scalar(keystone_range())}
 
-    host_dir = Path(HOSTS_DIR, answers.host)
     targets = {
         MANIFEST_FILE: Path(MANIFEST_FILE),
-        INSTALL_FILE: host_dir / INSTALL_FILE,
-        SYSTEM_FILE: host_dir / SYSTEM_FILE,
+        CONFIG_FILE: Path(HOSTS_DIR, answers.host, CONFIG_FILE),
     }
     templates = files("keystone.templates")
     return {path: Template(templates.joinpath(name).read_text()).substitute(values) for name, path in targets.items()}
