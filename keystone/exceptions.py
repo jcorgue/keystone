@@ -141,6 +141,38 @@ class ConfigFileNotMapping(InvalidYAMLConfigFile):
         super().__init__(path, f"File '{path}' must contain a YAML mapping, found {found}")
 
 
+class InvalidImports(KeystoneException):
+    """Raised when the `imports` of a config file aren't file paths. Carries the file and the type found instead."""
+
+    exit_code = 16
+
+    def __init__(self, path: Path, found: str) -> None:
+        self.path = path
+        self.found = found
+        super().__init__(f"`imports` in '{path}' must be a list of file paths, found {found}")
+
+
+class ImportCycle(KeystoneException):
+    """Raised when a config file imports itself, directly or through others. Carries the files from it back to it."""
+
+    exit_code = 17
+
+    def __init__(self, chain: tuple[Path, ...]) -> None:
+        self.chain = chain
+        super().__init__(f"Config files import each other in a cycle: {' -> '.join(str(path) for path in chain)}")
+
+
+class ImportOutsideHosts(KeystoneException):
+    """Raised when a config file imports one outside `hosts/`. Carries the importing file and the path as written."""
+
+    exit_code = 19
+
+    def __init__(self, path: Path, imported: str) -> None:
+        self.path = path
+        self.imported = imported
+        super().__init__(f"'{path}' imports '{imported}', which is outside the repo's `hosts/` directory")
+
+
 class InvalidConfig(KeystoneException):
     """
     Raised when config files don't validate against their models.
