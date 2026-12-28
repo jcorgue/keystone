@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from keystone.contract import InstallSpec, SystemSpec, load_host_config, load_spec_file
+from keystone.contract import InstallSpec, SystemSpec
 from keystone.exceptions import (
     CheckSkipped,
     ConfigFileNotFound,
@@ -26,6 +26,7 @@ from keystone.exceptions import (
     RepoWithoutManifest,
     UnreadableConfigFile,
 )
+from keystone.loader import load_host_config, load_spec_file
 from tests.fixtures import VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE, validation_errors
 
 # ----------------------

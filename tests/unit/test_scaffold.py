@@ -10,16 +10,9 @@ import pytest
 from passlib.handlers.sha2_crypt import sha512_crypt
 
 from keystone import scaffold
-from keystone.contract import (
-    CONFIG_SCHEMA_VERSION,
-    DriversModeEnum,
-    InstallSpec,
-    RepoManifest,
-    SystemSpec,
-    load_host_config,
-    load_spec_file,
-)
+from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum, InstallSpec, RepoManifest, SystemSpec
 from keystone.exceptions import GitFailed, InvalidConfig
+from keystone.loader import load_host_config, load_spec_file
 from keystone.scaffold import RepoAnswers
 from tests.fixtures import ConfigOrigin
 

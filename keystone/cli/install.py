@@ -13,7 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from keystone.__version__ import __version__
-from keystone.contract import HOSTS_DIR, MANIFEST_FILE, InstallSpec, MachineConfig, SystemSpec, load_host_config
+from keystone.contract import InstallSpec, MachineConfig, SystemSpec
 from keystone.exceptions import (
     CloneToRemoteRepo,
     InstallationFailed,
@@ -24,6 +24,7 @@ from keystone.exceptions import (
     NotArchISOEnvironment,
     UncommittedChanges,
 )
+from keystone.loader import HOSTS_DIR, MANIFEST_FILE, load_host_config
 from keystone.plan import SYSTEM_ROOT, Plan
 from keystone.probe import KEYSTONE_PACKAGE, disk_ptuuid, disk_setup_done, disk_stable_path, is_archiso, package_version
 from keystone.repo import checkout, head_commit, head_ref, is_remote, uncommitted_paths

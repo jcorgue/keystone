@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 from keystone import repo
-from keystone.contract import load_host_config
 from keystone.exceptions import (
     GitFailed,
     GitMissing,
@@ -23,6 +22,7 @@ from keystone.exceptions import (
     UnsupportedRepoURL,
     UnsupportedURLScheme,
 )
+from keystone.loader import load_host_config
 from tests.fixtures import VALID_HOST, ConfigOrigin
 
 # ----------------------

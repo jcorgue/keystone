@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from keystone import contract, exceptions
+from keystone import exceptions, loader
 from keystone.exceptions import (
     CloneToRemoteRepo,
     CommandFailed,
@@ -331,26 +331,26 @@ def test_incompatible_keystone_version_carries_both():
     error = IncompatibleKeystoneVersion(">=0.4", "0.3.0")
 
     assert (error.required, error.installed) == (">=0.4", "0.3.0")
-    assert contract.MANIFEST_FILE in error.msg
+    assert loader.MANIFEST_FILE in error.msg
 
 
 def test_repo_file_missing_names_the_layout():
     """
-    Test that a missing file of a host keeps the repo and the file, and states the layout with the names the contract
+    Test that a missing file of a host keeps the repo and the file, and states the layout with the names the loader
     reads, which this module can't import.
     """
     error = RepoFileMissing(Path("/srv/config"), "hosts/laptop/system.yml")
 
     assert (error.path, error.file) == (Path("/srv/config"), "hosts/laptop/system.yml")
-    for name in (contract.MANIFEST_FILE, contract.HOSTS_DIR, contract.INSTALL_FILE, contract.SYSTEM_FILE):
+    for name in (loader.MANIFEST_FILE, loader.HOSTS_DIR, loader.INSTALL_FILE, loader.SYSTEM_FILE):
         assert name in error.msg
 
 
 def test_repo_without_manifest_names_the_manifest():
     """
-    Test that a repo without a manifest names the manifest file the contract reads, which this module can't import.
+    Test that a repo without a manifest names the manifest file the loader reads, which this module can't import.
     """
-    assert contract.MANIFEST_FILE in RepoWithoutManifest(Path("/srv/config")).msg
+    assert loader.MANIFEST_FILE in RepoWithoutManifest(Path("/srv/config")).msg
 
 
 def test_ref_not_found_carries_the_ref():

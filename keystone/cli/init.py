@@ -13,18 +13,9 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from keystone.contract import (
-    HOSTS_DIR,
-    INSTALL_FILE,
-    SYSTEM_FILE,
-    DriversModeEnum,
-    Hostname,
-    SystemConfig,
-    Username,
-    VideoDrivers,
-    load_host_config,
-)
+from keystone.contract import DriversModeEnum, Hostname, SystemConfig, Username, VideoDrivers
 from keystone.exceptions import InvalidConfig, NoDiskFound, RepoPathNotEmpty
+from keystone.loader import HOSTS_DIR, INSTALL_FILE, SYSTEM_FILE, load_host_config
 from keystone.probe import (
     Disk,
     current_keymap,
