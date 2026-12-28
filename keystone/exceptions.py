@@ -173,6 +173,21 @@ class ImportOutsideHosts(KeystoneException):
         super().__init__(f"'{path}' imports '{imported}', which is outside the repo's `hosts/` directory")
 
 
+class ConflictingValues(KeystoneException):
+    """
+    Raised when config files of the same host set a key to values that don't add up. Carries the path of the key and the
+    files that set it.
+    """
+
+    exit_code = 27
+
+    def __init__(self, key_path: tuple[str, ...], files: list[Path]) -> None:
+        self.key_path = key_path
+        self.files = files
+        names = ", ".join(f"'{file}'" for file in files)
+        super().__init__(f"`{'.'.join(key_path)}` is set in several files, and only lists and sections add up: {names}")
+
+
 class InvalidConfig(KeystoneException):
     """
     Raised when config files don't validate against their models.

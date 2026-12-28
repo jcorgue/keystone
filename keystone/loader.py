@@ -2,6 +2,7 @@
 Load the config of a host from a config repo: read its files and validate them against the models in `contract.py`.
 """
 
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
 
@@ -12,6 +13,7 @@ from keystone.contract import InstallSpec, RepoManifest, SystemSpec, check_manif
 from keystone.exceptions import (
     ConfigFileNotFound,
     ConfigFileNotMapping,
+    ConflictingValues,
     EmptyConfigFile,
     HostNotFound,
     ImportCycle,
@@ -28,8 +30,18 @@ from keystone.exceptions import (
 # Repo layout (ADR-0002): <repo>/keystone.yml and <repo>/hosts/<host>/{install,system}.yml
 MANIFEST_FILE = "keystone.yml"
 HOSTS_DIR = "hosts"
+COMMON_DIR = "common"
+CONFIG_FILE = "config.yml"
 INSTALL_FILE = "install.yml"
 SYSTEM_FILE = "system.yml"
+
+
+class _MergeConflict(Exception):
+    """Raised by `_merge`, which doesn't know the files, for its caller to name them. Carries the path of the key."""
+
+    def __init__(self, key_path: tuple[str, ...]) -> None:
+        self.key_path = key_path
+        super().__init__(".".join(key_path))
 
 
 def _read_file(config_file: Path) -> dict[str, Any]:
@@ -98,30 +110,161 @@ def _read_imports(config_file: Path, hosts_dir: Path, chain: tuple[Path, ...] = 
         raise ImportCycle((*chain[chain.index(config_file) :], config_file))
 
     try:
-        config_data = _read_file(config_file)
+        data = _read_file(config_file)
     except EmptyConfigFile:
         if not chain:
             raise
         # An imported file may have everything commented out
-        config_data = {}
+        data = {}
 
-    imports = config_data.pop("imports", [])
-    out: dict[Path, dict[str, Any]] = {config_file: config_data}
+    imports = data.pop("imports", [])
+    files: dict[Path, dict[str, Any]] = {config_file: data}
 
     if not isinstance(imports, list):
         raise InvalidImports(config_file, type(imports).__name__)
 
-    for imp in cast(list[Any], imports):  # yaml is untyped, so an element can be anything
-        if not isinstance(imp, str):
-            raise InvalidImports(config_file, type(imp).__name__)
+    for import_path in cast(list[Any], imports):  # yaml is untyped, so an element can be anything
+        if not isinstance(import_path, str):
+            raise InvalidImports(config_file, type(import_path).__name__)
 
-        imported_file = (config_file.parent / imp).resolve()
+        imported_file = (config_file.parent / import_path).resolve()
         # What keystone applies has to be in the commit, so nothing outside hosts/ can be imported
         if not imported_file.is_relative_to(hosts_dir):
-            raise ImportOutsideHosts(config_file, imp)
-        out.update(_read_imports(imported_file, hosts_dir, (*chain, config_file)))
+            raise ImportOutsideHosts(config_file, import_path)
+        files.update(_read_imports(imported_file, hosts_dir, (*chain, config_file)))
 
-    return out
+    return files
+
+
+def _merge(
+    base: dict[str, Any], other: dict[str, Any], key_path: tuple[str, ...] = (), override: bool = False
+) -> dict[str, Any]:
+    """
+    Combine two config dicts into a new one, key by key (ADR-0002).
+
+    Dicts are combined recursively, and lists are added up, without the elements of `other` that are already there.
+
+    Args:
+        base (dict[str, Any]): Dict to start from. It isn't modified.
+        other (dict[str, Any]): Dict to add to it. It isn't modified.
+        key_path (tuple[str, ...]): Keys that led to these dicts from the root of the config. Empty for the root.
+        override (bool): Whether `other` wins when both have the same key and its values can't be combined, as a host
+            does over `common`. Otherwise it's an error.
+
+    Returns:
+        dict[str, Any]: The combined config.
+
+    Raises:
+        _MergeConflict: Without `override`, if both have the same key and its values are neither two dicts nor two
+            lists, even if they are equal.
+    """
+    merged: dict[str, Any] = deepcopy(base)
+
+    for key, value in other.items():
+        if key not in base:
+            merged[key] = value
+            continue
+        if isinstance(merged[key], dict) and isinstance(value, dict):
+            merged[key] = _merge(merged[key], other[key], (*key_path, key), override)
+
+        elif isinstance(merged[key], list) and isinstance(value, list):
+            for item in other[key]:
+                if item not in merged[key]:
+                    merged[key].append(item)
+
+        # other wins if `override` when values cannot be added up
+        elif override:
+            merged[key] = value
+
+        else:
+            raise _MergeConflict((*key_path, key))
+
+    return merged
+
+
+def _files_with(key_path: tuple[str, ...], files: dict[Path, dict[str, Any]]) -> list[Path]:
+    """
+    Find which config files set a key, whatever its value: `null` counts.
+
+    Args:
+        key_path (tuple[str, ...]): Keys that lead to it from the root of the config, itself included.
+        files (dict[Path, dict[str, Any]]): The contents of each file, as `_read_imports` returns them.
+
+    Returns:
+        list[Path]: The files that set it, in the order of `files`. Empty if none does.
+    """
+    matches: list[Path] = []
+    for file, data in files.items():
+        current: Any = data
+        for key in key_path:
+            if not isinstance(current, dict):
+                break
+            if key not in current:
+                break
+            current = cast(Any, current[key])  # yaml is untyped, so a value can be anything
+        else:
+            matches.append(file)
+    return matches
+
+
+def _combine_files(files: dict[Path, dict[str, Any]]) -> dict[str, Any]:
+    """
+    Combine the config files of a host, or of `common`, into a single config (ADR-0002).
+
+    Args:
+        files (dict[Path, dict[str, Any]]): The contents of each file, as `_read_imports` returns them.
+
+    Returns:
+        dict[str, Any]: The combined config.
+
+    Raises:
+        ConflictingValues: If several files set the same key, unless all its values are dicts or all are lists.
+    """
+    config: dict[str, Any] = {}
+
+    for data in files.values():
+        try:
+            config = _merge(config, data)
+
+        except _MergeConflict as e:
+            raise ConflictingValues(e.key_path, _files_with(e.key_path, files)) from e
+
+    return config
+
+
+def read_host_files(hosts_dir: Path, host: str) -> tuple[dict[str, Any], dict[Path, dict[str, Any]]]:
+    """
+    Read the config of a host: its `config.yml` on top of the one in `common`, if there is one, each with its imports
+    (ADR-0002).
+
+    The result isn't validated.
+
+    Args:
+        hosts_dir (Path): Resolved path of the repo's `hosts/`.
+        host (str): Name of a directory in it.
+
+    Returns:
+        tuple[dict[str, Any], dict[Path, dict[str, Any]]]: The combined config, and the contents of each file it comes
+            from. The host's files go first: when `common` sets the same key, the first file that has it is the one
+            whose value counts.
+
+    Raises:
+        ConflictingValues: If two files of the host, or two of `common`, set the same key to values that don't add up.
+        ConfigFileNotFound: If the host has no `config.yml`, or a file imports one that doesn't exist.
+        EmptyConfigFile, InvalidImports, ImportOutsideHosts, ImportCycle, UnreadableConfigFile, InvalidYAMLConfigFile:
+            See `_read_imports`.
+    """
+    host_entry = hosts_dir / host / CONFIG_FILE
+    common_entry = hosts_dir / COMMON_DIR / CONFIG_FILE
+
+    host_files = _read_imports(host_entry, hosts_dir)
+    common_files = _read_imports(common_entry, hosts_dir) if common_entry.is_file() else {}
+
+    host_config = _combine_files(host_files)
+    common_config = _combine_files(common_files)
+
+    config = _merge(common_config, host_config, override=True)
+    return config, host_files | common_files
 
 
 def _validate_model[M: BaseModel](data: dict[str, Any], model: type[M], schema_only: bool, warn_unchecked: bool) -> M:
