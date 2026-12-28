@@ -288,8 +288,8 @@ since the plan would show changes the run doesn't make. If one is ever needed, i
 `system.yml`, which the role tags already cover.
 
 **(target)** `apply` requires root and applies two scopes: the system, then the user's own configuration, which runs as
-that user. A second command applies the user scope alone, without root; it isn't a partial `apply`, because its plan
-shows exactly what it runs (ADR-0013). Every role today belongs to the system scope.
+that user (the `home` section, ADR-0017). `keystone apply-user` applies the user scope alone, without root; it isn't a
+partial `apply`, because its plan shows exactly what it runs (ADR-0013). Every role today belongs to the system scope.
 
 When an install fails, `runner.py` records the first failed task that isn't ignored from ansible-runner's events
 (`PlaybookResult.failed_role`, `failed_task`), and `install` prints the `--from` command that resumes from that role.
@@ -300,7 +300,7 @@ When an install fails, `runner.py` records the first failed task that isn't igno
 
 `/var/lib/keystone/state.json` holds what keystone did. Which repo, ref and host the machine follows lives in
 `/etc/keystone/machine.yml`, and the local clone is a read-only mirror in `/var/lib/keystone/repo/`: a fixed path,
-written by root, readable by everyone (ADR-0008). Configuration is always applied from the mirror. The repo it
+written by root, readable by everyone, always at the last commit the system applied (ADR-0008). The repo it
 clones may be a URL or a local working copy: after an install from a local repo it is `/home/<user>/keystone-config`
 (ADR-0009). `install` doesn't seed the mirror: the first `apply` clones it.
 
@@ -366,9 +366,10 @@ how it is versioned) and ADR-0012 (how the disk is identified). keystone manages
   refused before validating; an older one is migrated on the raw data (`_MIGRATIONS`), then validated. Reading never
   rewrites the file. A sample of every released version stays in `tests/fixtures/data/`.
 
-`apply` flow: update the mirror (fetch, resolve the ref to a commit, leave the mirror at it) → check `keystone.yml`
-requirements → validate → compare the install snapshot and the disk's identity → compute diff against the last
-generation's `managed` set → show plan → confirm → run → append a generation, unless nothing changed.
+`apply` flow: fetch into the mirror and resolve the ref to a commit → work on a temporary copy of that commit → check
+`keystone.yml` requirements → validate → compare the install snapshot and the disk's identity → compute diff against the
+last generation's `managed` set → show plan → confirm → run the system scope → append a generation, unless nothing
+changed → leave the mirror at the commit → run the user scope.
 
 `apply` follows the `ref` of `machine.yml` (a branch, a tag or a commit), or `--ref` for that run only, and each
 generation will record the ref next to the commit, so the plan can say that a tag moved (ADR-0008).

@@ -30,9 +30,11 @@ Alternatives discarded:
 - **`--ref` changes what the machine follows.** Trying a version once would silently stop the machine from receiving
   new commits.
 - **Refusing a tag that moved.** Whoever can move a tag can usually push to the branch too, so it protects nothing.
-- **A public `keystone sync`.** `apply` always updates the mirror first, so running it by hand would only serve to look
+- **A public `keystone sync`.** `apply` always fetches the repo first, so running it by hand would only serve to look
   at changes without applying them, which is the job of `keystone plan`
   ([#85](https://github.com/jcorgue/keystone/issues/85)).
+- **Moving the mirror to the new commit at the start of the run, or once it is confirmed.** After a run that is
+  cancelled, or that fails, the mirror would show a config the system doesn't have.
 
 ## Decision
 
@@ -51,16 +53,19 @@ host: laptop
 | Path | Holds | Owner, mode | Written by |
 |------|-------|-------------|------------|
 | `/etc/keystone/machine.yml` | Which repo, ref and host this machine follows | root, world-readable | `install`; the user may edit it |
-| `/var/lib/keystone/repo/` | Local clone of the config repo (the mirror) | root, world-readable | keystone only |
+| `/var/lib/keystone/repo/` | Local clone of the config repo, at the last commit applied (the mirror) | root, world-readable | keystone only |
 | `/var/lib/keystone/state.json` | What keystone applied (ADR-0011) | root, `0600` | keystone only |
 
-**Configuration is always applied from the mirror.** The mirror is a read-only clone of `repo`, which may be an
-`https://` URL or a local path (the working copy from ADR-0009): both go through the same code path. Config is edited
+**Configuration is always applied from a commit of the mirror.** The mirror is a read-only clone of `repo`, which may be
+an `https://` URL or a local path (the working copy from ADR-0009): both go through the same code path. Config is edited
 elsewhere and committed; the machine always reflects one commit of `repo`, uncommitted edits are never applied, and
 local edits to the mirror are discarded.
 
-**Every `apply` updates the mirror first**: it clones it if missing, otherwise fetches, then resolves the ref to one
-commit and leaves the mirror at it. This is an internal step, not a command, and changes nothing else on the system.
+**Every `apply` fetches first and moves the mirror last.** It clones the mirror if missing, otherwise fetches, and
+resolves the ref to one commit. The plan and the run use a temporary copy of that commit. Once the system scope has
+succeeded and its generation is recorded, the mirror is left at that commit. **So the mirror is always at the last
+commit the system applied**, whatever happens to a run. These are internal steps, not a command.
+
 `install` doesn't seed the mirror: the first `apply` clones it, with the same result. A seed wouldn't protect against
 losing `repo` either: `machine.yml` points to `repo`, not to the mirror.
 
@@ -75,9 +80,8 @@ losing `repo` either: `machine.yml` points to `repo`, not to the mirror.
 - **No ref, no run.** If the ref doesn't exist in the repo, or the repo can't be reached, `apply` fails before changing
   the system. It never falls back to what the mirror had.
 - **Each generation records the ref it applied**, next to the commit (ADR-0011). The plan compares both with the last
-  generation and says when a tag has moved, or when the run goes back from a `--ref` to what the machine follows. The
-  state is what tells, not the mirror, which an `apply` that was never confirmed has already updated. A run that applies
-  the same commit through another ref adds a generation, so the last one always names the last ref applied.
+  generation and says when a tag has moved, or when the run goes back from a `--ref` to what the machine follows. A run
+  that applies the same commit through another ref adds a generation, so the last one always names the last ref applied.
 
 The mirror path is fixed: no option or `machine.yml` key changes it. Writing it needs root; reading it doesn't, so
 commands that only read the config (e.g. a `plan` preview) run without `sudo`.
@@ -93,8 +97,8 @@ commands that only read the config (e.g. a `plan` preview) run without `sudo`.
   config isn't what was installed (ADR-0003), or if this keystone doesn't support its schema or version (ADR-0006).
 - `apply` needs to reach the repo. A machine that follows a local repo doesn't need the network for this step.
 - A machine can follow a local repo with no remote, and switch to a remote later by editing `repo`.
-- Only root updates the mirror, so it can't show new commits to a command that runs without root: `keystone plan` has to
-  get the repo some other way.
+- Only root updates the mirror, and only `apply` moves it, so it can't show new commits to a command that runs without
+  root: `keystone plan` has to get the repo some other way.
 - Between `install` and the first `apply` there is no mirror: commands that only read it must say so and point to
   `apply`.
 - Protecting the mirror from the user adds no security: the user controls `repo` itself and can commit anything to
