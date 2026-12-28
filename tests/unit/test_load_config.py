@@ -1,10 +1,12 @@
 """
-Suite of tests for loading config: single files (`load_spec_file`), files with their imports (`_read_imports`) and hosts
-of a config repo (`load_host_config`).
+Suite of tests for loading config: single files (`load_spec_file`), files with their imports (`_read_imports`), how
+their contents are combined (`_merge`, `_files_with`, `_combine_files`, `read_host_files`) and hosts of a config repo
+(`load_host_config`).
 """
 
 import os
 import shutil
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,7 @@ from keystone.exceptions import (
     CheckSkipped,
     ConfigFileNotFound,
     ConfigFileNotMapping,
+    ConflictingValues,
     EmptyConfigFile,
     HostNotFound,
     ImportCycle,
@@ -30,7 +33,16 @@ from keystone.exceptions import (
     RepoWithoutManifest,
     UnreadableConfigFile,
 )
-from keystone.loader import _read_imports, load_host_config, load_spec_file
+from keystone.loader import (
+    _combine_files,
+    _files_with,
+    _merge,
+    _MergeConflict,
+    _read_imports,
+    load_host_config,
+    load_spec_file,
+    read_host_files,
+)
 from tests.fixtures import VALID_HOST, VALID_INSTALL_FILE, VALID_REPO, VALID_SYSTEM_FILE, validation_errors
 
 # ----------------------
@@ -369,6 +381,157 @@ def test_read_imports_outside_hosts(hosts_dir, make_import):
         _read_imports(config, hosts_dir)
 
     assert (exc_info.value.path, exc_info.value.imported) == (config, imported)
+
+
+# ----------------------
+# Tests - Combining files
+# ----------------------
+
+_CONFLICTS = [
+    pytest.param("es", "en", id="values"),
+    pytest.param("es", "es", id="equal-values"),
+    pytest.param(["es"], "en", id="list-and-value"),
+    pytest.param({"a": 1}, ["en"], id="dict-and-list"),
+    pytest.param({"a": 1}, None, id="dict-and-null"),
+    pytest.param(None, {"a": 1}, id="null-and-dict"),
+]
+"""Pairs of values of the same key that don't add up."""
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_merge_adds_up(override):
+    """
+    Dicts are combined at any depth, and lists added up without repeating elements, whether or not `other` overrides.
+    Neither dict is modified.
+    """
+    base = {"system": {"locale": "es", "ssh": {"ports": [22]}}, "users": [{"name": "ana"}]}
+    other = {
+        "system": {"timezone": "UTC", "ssh": {"ports": [2222, 22], "enabled": True}},
+        "users": [{"name": "ana"}, {"name": "luis"}],
+        "hostname": "laptop",
+    }
+    originals = deepcopy((base, other))
+
+    assert _merge(base, other, override=override) == {
+        "system": {"locale": "es", "timezone": "UTC", "ssh": {"ports": [22, 2222], "enabled": True}},
+        "users": [{"name": "ana"}, {"name": "luis"}],
+        "hostname": "laptop",
+    }
+    assert (base, other) == originals
+
+
+@pytest.mark.parametrize(("first", "second"), _CONFLICTS)
+def test_merge_conflict(first, second):
+    """
+    Any other pair of values of the same key is a conflict, that carries the whole path of the key.
+    """
+    with pytest.raises(_MergeConflict) as exc_info:
+        _merge({"system": {"locale": first}}, {"system": {"locale": second}})
+
+    assert exc_info.value.key_path == ("system", "locale")
+
+
+@pytest.mark.parametrize(("first", "second"), _CONFLICTS)
+def test_merge_override(first, second):
+    """
+    With `override`, the value of the second dict wins at any depth, `null` included.
+    """
+    merged = _merge({"system": {"locale": first, "a": 1}}, {"system": {"locale": second}}, override=True)
+
+    assert merged == {"system": {"locale": second, "a": 1}}
+
+
+@pytest.mark.parametrize(
+    ("key_path", "expected"),
+    [
+        (("system", "locale"), ["a.yml", "b.yml"]),
+        (("system", "timezone"), ["b.yml"]),
+        (("system",), ["a.yml", "b.yml", "c.yml"]),
+        (("network", "hostname"), []),
+    ],
+)
+def test_files_with(key_path, expected):
+    """
+    A file sets a key if it's there, even as `null`. One where part of the path isn't a dict doesn't.
+    """
+    files = {
+        Path("a.yml"): {"system": {"locale": "es"}},
+        Path("b.yml"): {"system": {"locale": None, "timezone": "UTC"}},
+        Path("c.yml"): {"system": "text"},
+    }
+
+    assert _files_with(key_path, files) == [Path(name) for name in expected]
+
+
+def test_combine_files():
+    """
+    All the files end up in one config, empty ones included.
+    """
+    files = {
+        Path("a.yml"): {"system": {"locale": "es"}, "packages": ["git"]},
+        Path("b.yml"): {},
+        Path("c.yml"): {"system": {"timezone": "UTC"}, "packages": ["git", "vim"]},
+    }
+
+    assert _combine_files(files) == {"system": {"locale": "es", "timezone": "UTC"}, "packages": ["git", "vim"]}
+
+
+def test_combine_files_conflict():
+    """
+    A conflict names the key and only the files that set it.
+    """
+    files = {
+        Path("a.yml"): {"system": {"locale": "es"}},
+        Path("b.yml"): {"system": {"timezone": "UTC"}},
+        Path("c.yml"): {"system": {"locale": "en"}},
+    }
+
+    with pytest.raises(ConflictingValues) as exc_info:
+        _combine_files(files)
+
+    assert exc_info.value.key_path == ("system", "locale")
+    assert exc_info.value.files == [Path("a.yml"), Path("c.yml")]
+
+
+def test_read_host_files_without_common(hosts_dir):
+    """
+    `common` is optional: without it, the config is the host's.
+    """
+    config = _write(hosts_dir / "vm/config.yml", "imports: [disks.yml]\na: 1")
+    disks = _write(hosts_dir / "vm/disks.yml", "b: 2")
+
+    assert read_host_files(hosts_dir, "vm") == ({"a": 1, "b": 2}, {config: {"a": 1}, disks: {"b": 2}})
+
+
+def test_read_host_files_over_common(hosts_dir):
+    """
+    The host's values win over the ones in `common`, wherever each is set, and lists add up. The host's files go first.
+    """
+    host = _write(hosts_dir / "vm/config.yml", "imports: [system.yml]\npackages: [vim]")
+    host_system = _write(hosts_dir / "vm/system.yml", "system: {locale: en}")
+    common = _write(hosts_dir / "common/config.yml", "imports: [base.yml]\nsystem: {locale: es, timezone: UTC}")
+    common_base = _write(hosts_dir / "common/base.yml", "packages: [git]")
+
+    config, files = read_host_files(hosts_dir, "vm")
+
+    assert config == {"system": {"locale": "en", "timezone": "UTC"}, "packages": ["git", "vim"]}
+    assert list(files) == [host, host_system, common, common_base]
+
+
+@pytest.mark.parametrize("name", ["vm", "common"])
+def test_read_host_files_conflict(hosts_dir, name):
+    """
+    Two files of the host, or two of `common`, can't set the same value, and the error names only those two.
+    """
+    _write(hosts_dir / "vm/config.yml", "a: 1")
+    _write(hosts_dir / "common/config.yml", "a: 1")
+    config = _write(hosts_dir / name / "config.yml", "imports: [other.yml]\na: 1")
+    other = _write(hosts_dir / name / "other.yml", "a: 2")
+
+    with pytest.raises(ConflictingValues) as exc_info:
+        read_host_files(hosts_dir, "vm")
+
+    assert (exc_info.value.key_path, exc_info.value.files) == (("a",), [config, other])
 
 
 # ----------------------
