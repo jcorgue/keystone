@@ -8,6 +8,7 @@ import os
 import shutil
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -36,8 +37,8 @@ from keystone.exceptions import (
 )
 from keystone.loader import (
     _combine_files,
-    _file_of,
     _files_with,
+    _locate_error,
     _merge,
     _MergeConflict,
     _read_host_files,
@@ -425,28 +426,59 @@ def test_files_with(key_path, expected):
 
 
 @pytest.mark.parametrize(
-    ("key_path", "expected"),
+    ("location", "expected"),
     [
         pytest.param(("disks", "layout"), "vm/disks.yml", id="set-by-one"),
         pytest.param(("system", "timezone"), "common/config.yml", id="set-by-common"),
         pytest.param(("system", "locale"), "vm/config.yml", id="host-overrides-common"),
         pytest.param(("disks", "partitions", "root"), "vm/disks.yml", id="missing-key"),
-        pytest.param(("disks", "packages", 0), "vm/disks.yml", id="list-element"),
         pytest.param(("network",), "vm/config.yml", id="missing-section"),
+        pytest.param((5,), "vm/config.yml", id="number-as-a-key"),
         pytest.param((), "vm/config.yml", id="root"),
     ],
 )
-def test_file_of(key_path, expected):
+def test_locate_error(location, expected):
     """
     An error is blamed on the file that sets the key or, if none does, on the one with the closest section above it.
     """
-    files = {
-        Path("vm/config.yml"): {"system": {"locale": "en"}},
-        Path("vm/disks.yml"): {"disks": {"layout": "standard", "packages": [5]}},
+    files: dict[Path, dict[Any, Any]] = {
+        Path("vm/config.yml"): {"system": {"locale": "en"}, 5: 1},
+        Path("vm/disks.yml"): {"disks": {"layout": "standard"}},
         Path("common/config.yml"): {"system": {"locale": "es", "timezone": "UTC"}},
     }
 
-    assert _file_of(key_path, files) == Path(expected)
+    assert _locate_error(location, _combined(files), files) == (Path(expected), location)
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        pytest.param(("users", 0, "name"), ("common/config.yml", ("users", 0, "name")), id="common"),
+        pytest.param(("users", 1), ("vm/config.yml", ("users", 0)), id="host"),
+        pytest.param(("users", 3, "groups", 1), ("vm/users.yml", ("users", 1, "groups", 1)), id="nested"),
+        pytest.param(("users", 9), ("vm/config.yml", ("users", 9)), id="no-such-element"),
+    ],
+)
+def test_locate_error_in_a_list(location, expected):
+    """
+    An error in an element of a list that several files add up is blamed on the one that has it, at its index there.
+    """
+    files: dict[Path, dict[Any, Any]] = {
+        Path("vm/config.yml"): {"users": [{"name": "ana"}]},
+        Path("vm/users.yml"): {"users": [{"name": "luis"}, {"name": "eva", "groups": ["wheel", 5]}]},
+        Path("common/config.yml"): {"users": [{"name": 1}]},
+    }
+
+    assert _locate_error(location, _combined(files), files) == (Path(expected[0]), expected[1])
+
+
+def _combined(files: dict[Path, dict[Any, Any]]) -> dict[str, Any]:
+    """
+    Combine the files of `vm` over the ones of `common`, by their directory, as `_read_host_files` does.
+    """
+    host = {file: data for file, data in files.items() if file.parts[0] == "vm"}
+    common = {file: data for file, data in files.items() if file.parts[0] == "common"}
+    return _merge(_combine_files(common), _combine_files(host), override=True)
 
 
 def test_split_config():
@@ -771,6 +803,21 @@ def test_load_host_config_reports_every_file(live_system, repo):
         "hosts/common/config.yml": {("desktop", "environment")},
     }
     assert exc_info.value.exit_code == 30
+
+
+def test_load_host_config_list_error(repo):
+    """
+    Test that an error in a list that adds up is reported where the user wrote it: the file and the index in it.
+    """
+    host_dir = repo / "hosts" / VALID_HOST
+    _append(host_dir / "config.yml", "imports: [other.yml]\npackages: {extra: [git, vim]}\n")
+    _write(host_dir / "other.yml", "packages: {extra: [htop, 5]}")
+
+    with pytest.raises(InvalidConfig) as exc_info:
+        load_host_config(repo, VALID_HOST, schema_only=True)
+
+    locations = {file: [error["loc"] for error in errors] for file, errors in exc_info.value.errors.items()}
+    assert locations == {f"hosts/{VALID_HOST}/other.yml": [("packages", "extra", 1)]}
 
 
 def test_load_host_config_missing_section(repo):
