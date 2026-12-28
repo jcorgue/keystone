@@ -13,7 +13,8 @@ from typer.testing import CliRunner
 
 from keystone.__version__ import __version__
 from keystone.cli.main import app
-from keystone.contract import InstallSpec, SystemSpec, load_host_config, load_spec_file
+from keystone.contract import InstallSpec, SystemSpec
+from keystone.loader import load_host_config, load_spec_file
 from keystone.probe import Disk
 from tests.fixtures import GIB
 

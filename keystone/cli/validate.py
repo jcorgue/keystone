@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from keystone.contract import load_host_config
+from keystone.loader import load_host_config
 from keystone.repo import checkout
 
 from ._shared import HostOption, RefOption, RepoArgument, bold_underline, handle_exceptions, print_success

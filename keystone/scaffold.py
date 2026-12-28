@@ -17,15 +17,8 @@ from packaging.version import Version
 from passlib.handlers.sha2_crypt import sha512_crypt
 
 from keystone.__version__ import __version__
-from keystone.contract import (
-    CONFIG_SCHEMA_VERSION,
-    HOSTS_DIR,
-    INSTALL_FILE,
-    MANIFEST_FILE,
-    SYSTEM_FILE,
-    DriversModeEnum,
-    load_host_config,
-)
+from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum
+from keystone.loader import HOSTS_DIR, INSTALL_FILE, MANIFEST_FILE, SYSTEM_FILE, load_host_config
 from keystone.repo import init_repo
 
 _COMMIT_MESSAGE = f"Initial commit\n\nGenerated automatically by `keystone init` v{__version__}."

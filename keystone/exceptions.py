@@ -367,7 +367,7 @@ class RepoWithoutManifest(InvalidRepo):
     exit_code = 51
 
     def __init__(self, path: Path) -> None:
-        # keystone.yml is contract.MANIFEST_FILE, which this module can't import: a test keeps them in step
+        # keystone.yml is loader.MANIFEST_FILE, which this module can't import: a test keeps them in step
         super().__init__(path, f"'{path}' is not a keystone config repo: there is no keystone.yml at its root")
 
 
@@ -390,7 +390,7 @@ class RepoFileMissing(InvalidRepo):
 
     def __init__(self, path: Path, file: str) -> None:
         self.file = file
-        # The names are contract's MANIFEST_FILE, HOSTS_DIR, INSTALL_FILE and SYSTEM_FILE: a test keeps them in step
+        # The names are loader's MANIFEST_FILE, HOSTS_DIR, INSTALL_FILE and SYSTEM_FILE: a test keeps them in step
         super().__init__(
             path,
             f"'{path}' doesn't have the layout of a config repo: {file} is missing. A config repo needs keystone.yml, "

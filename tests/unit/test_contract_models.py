@@ -17,7 +17,6 @@ from keystone.contract import (
     PartitionLayoutEnum,
     ShellEnum,
     SSHPermitRootLoginEnum,
-    load_spec_file,
 )
 from keystone.exceptions import (
     CheckSkipped,
@@ -28,6 +27,7 @@ from keystone.exceptions import (
     UnstableDiskName,
     VolumeGroupsUnreadable,
 )
+from keystone.loader import load_spec_file
 from tests.fixtures import (
     DISK,
     DISK_BY_ID,
