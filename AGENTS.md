@@ -103,6 +103,9 @@ A change is done when:
 4. Every reference to changed behaviour is updated in the same change: `docs/`, `AGENTS.md`, `.claude/rules/`,
    the templates, comments, docstrings, error messages and help text. Search the repo for the old name, path or
    behaviour before calling it done. The related issue is closed or updated.
+5. What a user needs to know, and neither the CLI help nor the templates tell them, is noted in a sub-issue of the
+   documentation epic ([#83](https://github.com/jcorgue/keystone/issues/83)): one per guide, extending it if it
+   already exists. This applies to design decisions too, as soon as they are taken.
 
 ## Working together
 
