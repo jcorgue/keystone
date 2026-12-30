@@ -1,0 +1,11 @@
+# Smallest valid config of schema 1: what expected.json has besides these values are defaults
+disks:
+  disk: /dev/vda
+  partitions:
+    boot: 512 MiB
+    root: 40 GiB
+
+system:
+  user:
+    name: tester
+    password: '$6$dummysalt$Gq0vF0zQ2pV3l5yXq1o8pT0b9m7c6n5x4z3w2v1u0t9s8r7q6p5o4n3m2l1k0j9i8h7g6f5e4d3c2b1a0'

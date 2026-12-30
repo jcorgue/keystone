@@ -1,0 +1,51 @@
+{
+  "install": {
+    "disks": {
+      "disk": "/dev/vda",
+      "layout": "lvm",
+      "partitions": {"boot": "512 MiB", "swap": null, "root": "40 GiB", "var": null, "home": null},
+      "lvm_config": {
+        "vg_name": "vg0",
+        "lv_root_name": "lv_root",
+        "lv_swap_name": "lv_swap",
+        "lv_home_name": "lv_home",
+        "lv_var_name": "lv_var"
+      },
+      "encryption": {"enabled": false, "passphrase_env_var": "KEYSTONE_LUKS_PASSPHRASE"}
+    }
+  },
+  "system": {
+    "network": {
+      "hostname": "keystone",
+      "domain": null,
+      "default_if_names": false,
+      "wifi": {"enabled": false, "ssid": null, "passphrase_env_var": "KEYSTONE_WIFI_PSK"}
+    },
+    "system": {
+      "user": {
+        "name": "tester",
+        "password": "$6$dummysalt$Gq0vF0zQ2pV3l5yXq1o8pT0b9m7c6n5x4z3w2v1u0t9s8r7q6p5o4n3m2l1k0j9i8h7g6f5e4d3c2b1a0",
+        "root_password": null,
+        "shell": "bash"
+      },
+      "locale": "en_US.UTF-8",
+      "time_region": "UTC",
+      "keymap": "us"
+    },
+    "security": {
+      "ssh": {
+        "enabled": false,
+        "ssh_key": null,
+        "ssh_port": 22,
+        "permit_root_login": "no",
+        "ssh_root_key": null
+      }
+    },
+    "packages": {
+      "video_drivers": {"mode": "none", "packages": null},
+      "install_paru": false,
+      "extra": []
+    },
+    "desktop": {"environment": "none"}
+  }
+}
