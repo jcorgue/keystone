@@ -18,6 +18,8 @@ import shlex
 import signal
 from pathlib import Path
 
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 from pydantic_core import ErrorDetails
 
 ERROR_UNEXPECTED = 70  # EX_SOFTWARE (sysexits.h): internal software error
@@ -404,13 +406,27 @@ class IncompatibleKeystoneVersion(KeystoneException):
 
     exit_code = 41
 
-    def __init__(self, required: str, installed: str) -> None:
+    def __init__(self, required: SpecifierSet, installed: Version) -> None:
         self.required = required
         self.installed = installed
-        super().__init__(
-            f"The repo requires keystone '{required}', but {installed} is installed: install a matching version or "
-            "update the 'keystone' requirement in keystone.yml"
-        )
+        super().__init__(f"The repo requires keystone '{required}', but {installed} is installed: {self._hint}")
+
+    @property
+    def _hint(self) -> str:
+        """
+        What to do about it, which depends on whether the installed keystone is too old or too new (ADR-0016).
+
+        An older one may lack something the repo uses, so changing the requirement wouldn't help. A newer one keeps
+        reading the repo, so only the requirement is in the way.
+        """
+        for condition in self.required:
+            # `===` compares plain text, which needn't be a version
+            if condition.operator == "===" or self.installed in condition:
+                continue
+            # `==0.4.*` isn't a version either, but what comes before the wildcard is
+            if self.installed < Version(condition.version.removesuffix(".*")):
+                return "update keystone"
+        return "update the 'keystone' requirement in keystone.yml"
 
 
 class InvalidRepo(KeystoneException):

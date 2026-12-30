@@ -1335,8 +1335,10 @@ def check_manifest(manifest: RepoManifest) -> None:
         IncompatibleKeystoneVersion: If the installed keystone version is outside `manifest.keystone`.
         UnsupportedSchemaVersion: If this keystone version can't read `manifest.schema_version`.
     """
-    if Version(__version__) not in SpecifierSet(manifest.keystone):
-        raise IncompatibleKeystoneVersion(manifest.keystone, __version__)
+    required = SpecifierSet(manifest.keystone)
+    installed = Version(__version__)
+    if installed not in required:
+        raise IncompatibleKeystoneVersion(required, installed)
 
     if manifest.schema_version not in _SUPPORTED_SCHEMA_VERSIONS:
         raise UnsupportedSchemaVersion(manifest.schema_version, list(_SUPPORTED_SCHEMA_VERSIONS), __version__)
