@@ -5,6 +5,8 @@ Suite of tests for the exception classes and exit codes in `exceptions`.
 from pathlib import Path
 
 import pytest
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 
 from keystone import exceptions, loader
 from keystone.exceptions import (
@@ -337,15 +339,33 @@ def test_unsupported_schema_version_advises(found, hint):
     assert error.msg.endswith(hint)
 
 
-def test_incompatible_keystone_version_carries_both():
+@pytest.mark.parametrize(
+    "required, too_old",
+    [
+        (">=0.4", True),
+        (">=0.4,<0.5", True),
+        ("==0.4.*", True),
+        ("~=0.4", True),
+        ("!=0.3.0,>=0.4", True),  # Both conditions fail, and the order they are written in doesn't matter
+        (">=0.4,!=0.3.0", True),
+        ("<0.2", False),
+        ("<0.3.0", False),  # The first version left out
+        (">=0.1,<0.2", False),
+        ("==0.2.*", False),
+        ("===other", False),
+    ],
+)
+def test_incompatible_keystone_version(required, too_old):
     """
-    Test that an incompatible keystone keeps what the repo requires and what is installed, and names the manifest the
-    requirement is in.
+    Test that an incompatible keystone keeps what the repo requires and what is installed, and advises to update
+    keystone if it is too old, or the requirement, naming the manifest it is in, if it is too new.
     """
-    error = IncompatibleKeystoneVersion(">=0.4", "0.3.0")
+    error = IncompatibleKeystoneVersion(SpecifierSet(required), Version("0.3.0"))
 
-    assert (error.required, error.installed) == (">=0.4", "0.3.0")
-    assert loader.MANIFEST_FILE in error.msg
+    assert (error.required, error.installed) == (SpecifierSet(required), Version("0.3.0"))
+    assert error.msg.endswith(
+        ": update keystone" if too_old else f": update the 'keystone' requirement in {loader.MANIFEST_FILE}"
+    )
 
 
 def test_repo_file_missing_names_the_layout():

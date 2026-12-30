@@ -5,6 +5,8 @@ Suite of tests for the repo manifest: the `RepoManifest` model and `check_manife
 from collections.abc import Callable
 
 import pytest
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 from pydantic import ValidationError
 
 from keystone import contract
@@ -171,7 +173,7 @@ def test_check_manifest_incompatible_keystone(installed_version, specifier):
     with pytest.raises(IncompatibleKeystoneVersion) as exc_info:
         check_manifest(_manifest(keystone=specifier))
 
-    assert (exc_info.value.required, exc_info.value.installed) == (specifier, "0.3.0")
+    assert (exc_info.value.required, exc_info.value.installed) == (SpecifierSet(specifier), Version("0.3.0"))
 
 
 def test_check_manifest_prerelease_excluded(installed_version):
