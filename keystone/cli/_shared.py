@@ -14,7 +14,7 @@ from pydantic_core import ErrorDetails
 from rich.console import Console, RenderableType
 from rich.panel import Panel
 
-from keystone.__version__ import __issues_url__
+from keystone.__version__ import __issues_url__, __version__
 from keystone.exceptions import (
     ERROR_KEYBOARD_INTERRUPTED,
     ERROR_UNEXPECTED,
@@ -125,11 +125,16 @@ def print_warning(msg: str, console: Console) -> None:
 def _format_validation_errors(errors: list[ErrorDetails]) -> str:
     """
     Return the field-level problems Pydantic found (`ValidationError.errors()`), one location and message per problem.
+
+    The message is Pydantic's, except for an unknown field: it may be a typo or need a newer keystone, so it says both
+    and the installed version (ADR-0016).
     """
     lines = ""
+    extra_forbidden_msg = f"Unknown field: a typo, or one from a keystone newer than {__version__}"
     for error in errors:
         location = ".".join(str(part) for part in error["loc"]) or "<root>"
-        lines += f"\n  [bold]{location}[/]\n    {error['msg']}"
+        msg = extra_forbidden_msg if error["type"] == "extra_forbidden" else error["msg"]
+        lines += f"\n  [bold]{location}[/]\n    {msg}"
     return lines
 
 
