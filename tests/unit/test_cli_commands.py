@@ -250,6 +250,24 @@ def test_validate_reports_every_file(live_system, runner, tmp_path):
     assert result.stderr.index(f"hosts/{VALID_HOST}/other.yml") < result.stderr.index("bogus_other")
 
 
+def test_validate_unknown_field(live_system, runner, tmp_path):
+    """
+    Test that an unknown field is explained, with the installed version, and any other error keeps Pydantic's message.
+    """
+    repo = tmp_path / "repo"
+    shutil.copytree(VALID_REPO, repo)
+    config = repo / "hosts" / VALID_HOST / "config.yml"
+    config.write_text(config.read_text() + "packages: {install_flatpak: true, install_paru: 7}\n")
+    result = _validate(runner, repo=repo)
+
+    assert result.exit_code == 30
+    lines = [line.strip("│ ") for line in result.stderr.splitlines()]
+    unknown = lines.index("packages.install_flatpak")
+    assert lines[unknown + 1] == f"Unknown field: a typo, or one from a keystone newer than {__version__}"
+    assert "Input should be a valid boolean" in lines[lines.index("packages.install_paru") + 1]
+    assert "Extra inputs" not in result.stderr
+
+
 def test_validate_host_not_a_hostname(live_system, runner, tmp_path):
     """
     Test that the directory of a host can have a name that isn't a valid hostname, unlike the ones `init` creates.
