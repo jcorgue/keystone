@@ -24,6 +24,7 @@ from .constants import (
     REPO_ROOT,
     ROOT_PASSWORD_HASH,
     ROOT_SSH_KEY,
+    SCHEMA_1,
     SSH_KEY,
     STATE_V1,
     VALID_CONFIG_FILE,

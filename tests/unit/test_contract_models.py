@@ -6,16 +6,13 @@ import json
 from collections.abc import Callable
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from keystone.contract import (
-    DesktopEnvEnum,
     DiskConfig,
-    DriversModeEnum,
     LVMConfig,
     MachineConfig,
-    PartitionLayoutEnum,
-    ShellEnum,
     SSHPermitRootLoginEnum,
 )
 from keystone.exceptions import (
@@ -27,7 +24,7 @@ from keystone.exceptions import (
     UnstableDiskName,
     VolumeGroupsUnreadable,
 )
-from keystone.loader import load_spec_file
+from keystone.loader import _split_config, load_spec_file
 from tests.fixtures import (
     DISK,
     DISK_BY_ID,
@@ -36,6 +33,7 @@ from tests.fixtures import (
     LUKS_PASSPHRASE,
     MIB,
     ROOT_SSH_KEY,
+    SCHEMA_1,
     SSH_KEY,
     WIFI_ENV_VAR,
     WIFI_PASSPHRASE,
@@ -103,45 +101,22 @@ def _spec_fixtures(request: pytest.FixtureRequest, kind: str, data: str = "data"
 # ----------------------
 
 
-def test_minimal_install_defaults(make_install, install_data):
+def test_schema_1_keeps_its_meaning(make_install, make_system):
     """
-    Test that every optional key of `InstallSpec` falls back to its documented default.
+    Test that a config with only what schema 1 requires still means the same: a changed default or a new field fails.
+
+    The expected result is plain data: built from the models, it would change along with them.
     """
-    install = make_install(install_data)
+    install_data, system_data = _split_config(yaml.safe_load((SCHEMA_1 / "config.yml").read_text()))
+    result = {
+        "install": make_install(install_data).model_dump(mode="json"),
+        "system": make_system(system_data).model_dump(mode="json"),
+    }
 
-    assert install.disks.layout == PartitionLayoutEnum.LVM
-    assert install.disks.encryption.enabled is False
-    assert install.disks.encryption.passphrase_env_var == LUKS_ENV_VAR
-    assert install.disks.lvm_config == LVMConfig()
-
-
-def test_minimal_system_defaults(make_system, system_data):
-    """
-    Test that every optional key of `SystemSpec` falls back to its documented default, with the optional sections
-    left out.
-    """
-    assert {"network", "security", "packages", "desktop"}.isdisjoint(system_data)
-    config = make_system(system_data)
-
-    assert config.network.hostname == "keystone"
-    assert config.network.domain is None
-    assert config.network.default_if_names is False
-    assert config.network.wifi.enabled is False
-    assert config.network.wifi.passphrase_env_var == WIFI_ENV_VAR
-    assert config.system.user.root_password is None
-    assert config.system.user.shell == ShellEnum.BASH
-    assert (config.system.locale, config.system.time_region, config.system.keymap) == (
-        "en_US.UTF-8",
-        "UTC",
-        "us",
+    assert result == json.loads((SCHEMA_1 / "expected.json").read_text()), (
+        "This changes the system of everyone who already uses schema 1. A new field must default to what keystone did "
+        "without it: only then, add it to expected.json. A changed default needs a new schema (ADR-0016)."
     )
-    assert config.security.ssh.enabled is False
-    assert config.security.ssh.ssh_port == 22
-    assert config.security.ssh.permit_root_login == SSHPermitRootLoginEnum.NO
-    assert config.packages.video_drivers.mode == DriversModeEnum.NONE
-    assert config.packages.install_paru is False
-    assert config.packages.extra == []
-    assert config.desktop.environment == DesktopEnvEnum.NONE
 
 
 @pytest.mark.parametrize("kind, section", [("install", "disks"), ("system", "system")])
