@@ -23,12 +23,31 @@ from keystone.exceptions import (
     KeystoneException,
     KeystoneWarning,
 )
+from keystone.loader import COMMON_DIR, HOSTS_DIR
 
 REPO_DIR_NAME = "keystone-config"
 """Default directory name of a config repo: where `init` creates it, and where `install` clones a local one."""
 
 _PanelType = Literal["info", "error", "warning", "result", "success"]
 """String literals representing valid panel types for rich panels."""
+
+
+def refuse_common_host(value: str | None) -> str | None:
+    """
+    Check that a host isn't called `common`, the directory of `hosts/` with what every host shares (ADR-0002).
+
+    Nothing else is checked, as the directory of an existing host can have any name. None, for an option that isn't
+    given, is valid.
+
+    Raises:
+        click.BadParameter: If it is.
+    """
+    if value == COMMON_DIR:
+        raise click.BadParameter(
+            f"'{value}' can't be the name of a host: {HOSTS_DIR}/{COMMON_DIR} holds what every host shares"
+        )
+    return value
+
 
 # A `str`, not a `Path`: `Path` would collapse the `//` of a URL. Typer doesn't check that it exists either:
 # `repo.checkout` and `loader.load_host_config` report a missing or unusable repo.
@@ -45,7 +64,9 @@ RefOption = Annotated[
 ]
 """Annotated alias used for the `--ref` option."""
 
-HostOption = Annotated[str, typer.Option("--host", help="Host to use: a directory under hosts/ in the repo.")]
+HostOption = Annotated[
+    str, typer.Option("--host", help="Host to use: a directory under hosts/ in the repo.", callback=refuse_common_host)
+]
 """Annotated alias used for the `--host` option."""
 
 # ----------------------

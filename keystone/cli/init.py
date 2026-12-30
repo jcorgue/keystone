@@ -15,7 +15,7 @@ from rich.table import Table
 
 from keystone.contract import DriversModeEnum, Hostname, SystemConfig, Username, VideoDrivers
 from keystone.exceptions import InvalidConfig, NoDiskFound, RepoPathNotEmpty
-from keystone.loader import COMMON_DIR, CONFIG_FILE, HOSTS_DIR, load_host_config
+from keystone.loader import CONFIG_FILE, HOSTS_DIR, load_host_config
 from keystone.probe import (
     Disk,
     current_keymap,
@@ -28,7 +28,15 @@ from keystone.probe import (
 )
 from keystone.scaffold import RepoAnswers, create_repo, hash_password
 
-from ._shared import REPO_DIR_NAME, bold_underline, handle_exceptions, print_info, print_invalid_config, print_success
+from ._shared import (
+    REPO_DIR_NAME,
+    bold_underline,
+    handle_exceptions,
+    print_info,
+    print_invalid_config,
+    print_success,
+    refuse_common_host,
+)
 
 app = typer.Typer(rich_markup_mode="rich")
 
@@ -57,11 +65,7 @@ def _check_host(value: str | None) -> str | None:
     None, for an option that isn't given, is valid.
     """
     host = _check_with(TypeAdapter[str | None](Hostname | None))(value)
-    if host == COMMON_DIR:
-        raise click.BadParameter(
-            f"'{host}' can't be the name of a host: {HOSTS_DIR}/{COMMON_DIR} holds what every host shares"
-        )
-    return host
+    return refuse_common_host(host)
 
 
 def _check_exists(exists: Callable[[str], bool], what: str) -> Callable[[str], str]:
