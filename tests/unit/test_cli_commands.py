@@ -250,6 +250,31 @@ def test_validate_reports_every_file(live_system, runner, tmp_path):
     assert result.stderr.index(f"hosts/{VALID_HOST}/other.yml") < result.stderr.index("bogus_other")
 
 
+def test_validate_host_not_a_hostname(live_system, runner, tmp_path):
+    """
+    Test that the directory of a host can have a name that isn't a valid hostname, unlike the ones `init` creates.
+    """
+    repo = tmp_path / "repo"
+    shutil.copytree(VALID_REPO, repo)
+    (repo / "hosts" / VALID_HOST).rename(repo / "hosts/some.host")
+    result = runner.invoke(app, ["validate", str(repo), "--host", "some.host"])
+
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("command", ["validate", "install"])
+def test_common_host(install_env, runner, command):
+    """
+    Test that `common`, the directory every host shares, is rejected as a host while parsing the command line.
+    """
+    result = runner.invoke(app, [command, str(VALID_REPO), "--host", "common"])
+
+    assert result.exit_code == 2
+    assert "--host" in result.stderr
+    assert "hosts/common" in result.stderr
+    install_env.run_install.assert_not_called()
+
+
 def test_validate_not_a_repo(live_system, runner, tmp_path):
     """
     Test that a directory without a manifest exits with its own code, naming the directory.

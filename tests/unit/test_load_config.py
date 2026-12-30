@@ -818,6 +818,35 @@ def test_load_host_config_over_common(live_system, repo):
     assert system.packages.extra == ["git", "vim"]
 
 
+def test_load_host_config_common_with_two_hosts(live_system, repo):
+    """
+    Test that each host gets its own values on top of the ones in `common`, `null` included, and none of the other's.
+    """
+    _write(
+        repo / "hosts/common/config.yml",
+        "network: {domain: lan}\nsystem: {locale: fr_FR.UTF-8, keymap: fr}\npackages: {extra: [git]}",
+    )
+    shutil.copytree(repo / "hosts" / VALID_HOST, repo / "hosts/laptop")
+    own_values = {
+        VALID_HOST: "network: {domain: null}\npackages: {extra: [vim]}",
+        "laptop": "system: {locale: es_ES.UTF-8}\npackages: {extra: [htop]}",
+    }
+    for host, content in own_values.items():
+        _append(repo / "hosts" / host / "config.yml", "imports: [own.yml]\n")
+        _write(repo / "hosts" / host / "own.yml", content)
+
+    specs = {host: load_host_config(repo, host)[1] for host in own_values}
+
+    values = {
+        host: (spec.network.domain, spec.system.locale, spec.system.keymap, spec.packages.extra)
+        for host, spec in specs.items()
+    }
+    assert values == {
+        VALID_HOST: (None, "fr_FR.UTF-8", "fr", ["git", "vim"]),
+        "laptop": ("lan", "es_ES.UTF-8", "fr", ["git", "htop"]),
+    }
+
+
 def test_load_host_config_reports_every_file(live_system, repo):
     """
     Test that every error of both specs is reported in one pass, under the repo-relative path of the file it comes from.
