@@ -9,6 +9,8 @@ that the second install changes nothing, and booted twice.
   on the root filesystem, through `/etc/crypttab`.
 - System: a root password, zsh as the user's shell, a domain, classic interface names (`eth0`), a Wi-Fi profile,
   root login over SSH with keys only, manual video drivers, extra packages and paru.
+- Config: split in several files (ADR-0002). The host imports part of its network settings, and the extra packages come
+  from `hosts/common`, which also sets a shell that the host overrides.
 """
 
 import shlex
@@ -33,6 +35,22 @@ _DOMAIN = "keystone.test"
 _VIDEO_DRIVER = "vulkan-swrast"
 _EXTRA_PACKAGE = "htop"
 _WIFI_TIMEOUT = 30
+
+_COMMON_CONFIG = f"""\
+system:
+  user:
+    shell: fish
+packages:
+  extra: [{_EXTRA_PACKAGE}]
+"""
+"""`hosts/common/config.yml`. The host sets another shell, which wins, and an empty `extra`, which adds up."""
+
+_NETWORK_CONFIG = f"""\
+network:
+  domain: {_DOMAIN}
+  default_if_names: true
+"""
+"""A file the host imports, with settings taken out of its `config.yml`: two files of a host can't set the same one."""
 
 _WIFI_SSID = " Café\\☕/x;y'{{7*6}}"
 """An SSID with every character that needs care: a leading space and `\\` (escaped in the profile's id), non-ASCII
@@ -73,9 +91,12 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
     Install the standard layout with encryption and a 4 GiB `/var`, and every other non-default option, twice in the
     same ISO session, then boot from disk and unlock it.
 
-    The video drivers are set by hand over what `init` detected in the VM (QEMU's GPU, `auto`).
+    The video drivers are set by hand over what `init` detected in the VM (QEMU's GPU, `auto`). The config is split in
+    `config.yml`, a file it imports and `hosts/common`.
     """
-    config_file = f"{LIVE_REPO}/hosts/{scenario.host}/config.yml"
+    host_dir = f"{LIVE_REPO}/hosts/{scenario.host}"
+    common_dir = f"{LIVE_REPO}/hosts/common"
+    config_file = f"{host_dir}/config.yml"
     root_password_hash = hash_password("keystone-root-test")
     with make_vm("standard") as vm:
         vm.prepare(scenario, Firmware.UEFI)
@@ -84,13 +105,15 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
         for old, new in [
             ("root_password: null", f'root_password: "{root_password_hash}"'),
             ("shell: bash", "shell: zsh"),
-            ("domain: null", f"domain: {_DOMAIN}"),
-            ("default_if_names: false", "default_if_names: true"),
+            ("domain: null", ""),
+            ("default_if_names: false", ""),
             ("mode: auto", "mode: manual"),
             ("    packages: #", f"    packages: [{_VIDEO_DRIVER}] #"),
-            ("extra: []", f"extra: [{_EXTRA_PACKAGE}]"),
+            ("\ndisks:\n", "\nimports: [network.yml]\n\ndisks:\n"),
         ]:
             vm.replace_in_file(config_file, old, new)
+        vm.run(f"cat > {host_dir}/network.yml", stdin=_NETWORK_CONFIG)
+        vm.run(f"mkdir {common_dir} && cat > {common_dir}/config.yml", stdin=_COMMON_CONFIG)
         vm.enable_root_ssh(scenario.host)
         vm.commit("Use every non-default option")
 
@@ -217,15 +240,15 @@ def test_root_password(standard: StandardInstall):
 
 def test_user_shell(standard: StandardInstall, scenario: Scenario):
     """
-    Test that the user logs in with the configured shell, zsh, which keystone installs since it isn't in the base
-    system.
+    Test that the user logs in with the shell the host sets, zsh, not the one in `hosts/common`. keystone installs it,
+    since it isn't in the base system.
     """
     assert standard.vm.run(f"getent passwd {scenario.user}").stdout.strip().endswith(":/usr/bin/zsh")
 
 
 def test_domain(standard: StandardInstall, scenario: Scenario):
     """
-    Test that `/etc/hosts` resolves the hostname with the configured domain.
+    Test that `/etc/hosts` resolves the hostname, set in `config.yml`, with the domain, set in the file it imports.
     """
     hostname = scenario.hostname or scenario.host
 
@@ -268,7 +291,7 @@ def test_root_logs_in_with_its_key(standard: StandardInstall):
 @pytest.mark.parametrize("package", [_VIDEO_DRIVER, _EXTRA_PACKAGE])
 def test_package_is_installed(standard: StandardInstall, package: str):
     """
-    Test that the manual video drivers and the extra packages are installed.
+    Test that the manual video drivers and the extra packages, which come from `hosts/common`, are installed.
     """
     assert standard.vm.run(f"pacman -Q {package}", check=False).returncode == 0
 

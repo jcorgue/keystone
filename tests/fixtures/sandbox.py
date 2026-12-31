@@ -610,7 +610,7 @@ class KeystoneSandbox(Sandbox):
 
     def commit(self, message: str, repo: str = LIVE_REPO) -> str:
         """
-        Commit every change in the config repo and return the new commit's SHA.
+        Commit every change in the config repo, new files included, and return the new commit's SHA.
 
         Args:
             message: Commit message.
@@ -620,8 +620,9 @@ class KeystoneSandbox(Sandbox):
             AssertionError: If `git commit` fails, e.g. when there is nothing to commit.
         """
         self.run(
+            f"git -C {repo} add --all && "
             f"git -C {repo} -c user.name={_GIT_DEFAULT_USERNAME} -c user.email={_GIT_DEFAULT_EMAIL} "
-            f"commit -qam {shlex.quote(message)}"
+            f"commit -qm {shlex.quote(message)}"
         )
         return self.run(f"git -C {repo} rev-parse HEAD").stdout.strip()
 
