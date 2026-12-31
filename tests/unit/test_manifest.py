@@ -201,7 +201,7 @@ def test_check_manifest_unsupported_schema(installed_version, unsupported_schema
         check_manifest(_manifest(schema_version=schema))
 
     assert (exc_info.value.found, exc_info.value.supported, exc_info.value.installed) == (schema, [2, 3], "0.3.0")
-    assert exc_info.value.msg.endswith(hint)
+    assert exc_info.value.hint == hint
 
 
 def test_check_manifest_keystone_checked_first(installed_version):

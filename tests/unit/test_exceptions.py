@@ -336,7 +336,8 @@ def test_unsupported_schema_version_advises(found, hint):
 
     assert (error.found, error.supported, error.installed) == (found, [2, 3], "0.3.0")
     assert "2, 3" in error.msg
-    assert error.msg.endswith(hint)
+    assert error.hint == hint
+    assert error.msg.endswith(f": {hint}")
 
 
 @pytest.mark.parametrize(
@@ -363,9 +364,10 @@ def test_incompatible_keystone_version(required, too_old):
     error = IncompatibleKeystoneVersion(SpecifierSet(required), Version("0.3.0"))
 
     assert (error.required, error.installed) == (SpecifierSet(required), Version("0.3.0"))
-    assert error.msg.endswith(
-        ": update keystone" if too_old else f": update the 'keystone' requirement in {loader.MANIFEST_FILE}"
+    assert error.hint == (
+        "update keystone" if too_old else f"update the 'keystone' requirement in {loader.MANIFEST_FILE}"
     )
+    assert error.msg.endswith(f": {error.hint}")
 
 
 def test_repo_file_missing_names_the_layout():
