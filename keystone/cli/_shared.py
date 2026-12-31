@@ -25,11 +25,19 @@ from keystone.exceptions import (
 )
 from keystone.loader import COMMON_DIR, HOSTS_DIR
 
+# ----------------------
+# Constants
+# ----------------------
+
 REPO_DIR_NAME = "keystone-config"
 """Default directory name of a config repo: where `init` creates it, and where `install` clones a local one."""
 
 _PanelType = Literal["info", "error", "warning", "result", "success"]
 """String literals representing valid panel types for rich panels."""
+
+# ----------------------
+# Arguments and options
+# ----------------------
 
 
 def refuse_common_host(value: str | None) -> str | None:
