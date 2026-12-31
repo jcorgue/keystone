@@ -12,4 +12,8 @@
 # Both fields are required.
 
 schema_version: $schema_version # Required - Config schema the repo is written in. Only changes through a migration
-keystone: $keystone_range # Required - PEP 440 specifier: keystone versions the repo works with. Use a range, not an exact version: keystone is updated with the system
+
+# Required - PEP 440 specifier: the oldest keystone the repo works with. Raise it when you use something added in a newer
+# one. It needs no upper limit, as newer versions keep reading the repo: with one (">=0.3,<0.5"), keystone 0.5 would
+# refuse it until you change it here
+keystone: $minimum_keystone

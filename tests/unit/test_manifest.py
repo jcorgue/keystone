@@ -91,7 +91,7 @@ def test_manifest_invalid_specifiers(specifier):
         _manifest(keystone=specifier)
 
     assert validation_errors(exc_info.value) == [(("keystone",), "invalid_version_specifier", {"value": specifier})]
-    assert "'>=0.3,<0.4'" in str(exc_info.value)
+    assert "'>=0.3'" in str(exc_info.value)
 
 
 @pytest.mark.parametrize("missing", ["schema_version", "keystone"])

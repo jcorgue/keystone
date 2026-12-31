@@ -7,11 +7,13 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from packaging.version import Version
 from passlib.handlers.sha2_crypt import sha512_crypt
 
 from keystone import scaffold
-from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum, RepoManifest
-from keystone.exceptions import GitFailed, InvalidConfig
+from keystone.__version__ import __version__
+from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum, RepoManifest, check_manifest
+from keystone.exceptions import GitFailed, IncompatibleKeystoneVersion, InvalidConfig
 from keystone.loader import load_host_config, load_spec_file
 from keystone.scaffold import RepoAnswers
 from tests.fixtures import ConfigOrigin
@@ -51,20 +53,19 @@ def rendered(tmp_path) -> Path:
 
 
 # ----------------------
-# Tests - keystone_range and hash_password
+# Tests - minimum_keystone and hash_password
 # ----------------------
 
 
 @pytest.mark.parametrize(
     "version, expected",
-    [("0.1.0", ">=0.1,<0.2"), ("0.3.7", ">=0.3,<0.4"), ("1.2.0", ">=1.2,<2"), ("2.0.0rc1", ">=2.0,<3")],
+    [("0.1.0", ">=0.1"), ("0.3.7", ">=0.3"), ("1.2.0", ">=1.2"), ("2.0.0rc1", ">=2.0")],
 )
-def test_keystone_range(version, expected):
+def test_minimum_keystone(version, expected):
     """
-    Test that a new repo accepts this release up to the next one that may break it: the next minor before 1.0, the
-    next major after.
+    Test that a new repo requires the minor release that creates it.
     """
-    assert scaffold.keystone_range(version) == expected
+    assert scaffold.minimum_keystone(version) == expected
 
 
 def test_hash_password():
@@ -116,6 +117,27 @@ def test_render_repo_validates(tmp_path, video_mode):
     assert system.packages.video_drivers.mode == video_mode
 
 
+@pytest.mark.parametrize("later", ["patch", "minor", "major"])
+def test_render_repo_works_with_later_keystone(monkeypatch, rendered, later):
+    """
+    Test that a new repo is still accepted after keystone is updated, and not by an older one (ADR-0016).
+    """
+    manifest = load_spec_file(rendered / "keystone.yml", RepoManifest)
+    v = Version(__version__)
+    updated = {
+        "patch": f"{v.major}.{v.minor}.{v.micro + 1}",
+        "minor": f"{v.major}.{v.minor + 1}.0",
+        "major": f"{v.major + 1}.0.0",
+    }
+
+    monkeypatch.setattr("keystone.contract.__version__", updated[later])
+    check_manifest(manifest)
+
+    monkeypatch.setattr("keystone.contract.__version__", "0.0.1")
+    with pytest.raises(IncompatibleKeystoneVersion):
+        check_manifest(manifest)
+
+
 def test_render_repo_values(rendered):
     """
     Test that every answer lands where it belongs, and the defaults of the disk template.
@@ -124,7 +146,7 @@ def test_render_repo_values(rendered):
     install, system = load_host_config(rendered, "laptop", schema_only=True)
 
     assert manifest.schema_version == CONFIG_SCHEMA_VERSION
-    assert manifest.keystone == scaffold.keystone_range()
+    assert manifest.keystone == scaffold.minimum_keystone()
 
     disks = install.disks
     assert (disks.disk, disks.layout) == ("/dev/nvme0n1", "lvm")
