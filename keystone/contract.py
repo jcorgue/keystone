@@ -1254,10 +1254,10 @@ class RepoManifest(_StrictModel):
     @field_validator("keystone")
     @classmethod
     def validate_keystone_specifier_set(cls, value: str) -> str:
-        """Validate that `keystone` is a non-empty PEP 440 version specifier, e.g. '>=0.3,<0.4'."""
+        """Validate that `keystone` is a non-empty PEP 440 version specifier, e.g. '>=0.3'."""
         error = PydanticCustomError(
             "invalid_version_specifier",
-            "'{value}' is not a valid version specifier (PEP 440), e.g. '>=0.3,<0.4' or '==0.3.2'",
+            "'{value}' is not a valid version specifier (PEP 440), e.g. '>=0.3' or '>=0.3,<0.5'",
             {"value": value},
         )
 

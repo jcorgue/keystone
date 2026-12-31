@@ -38,22 +38,19 @@ class RepoAnswers:
     video_mode: DriversModeEnum
 
 
-def keystone_range(version: str = __version__) -> str:
+def minimum_keystone(version: str = __version__) -> str:
     """
-    Return the keystone versions a new repo accepts: from this release to the next one that may break it.
-
-    Before 1.0 a minor release may change behaviour, so the range stops at the next minor; after 1.0, at the next
-    major (`docs/development/architecture.md` § Versioning).
+    Return the keystone versions a new repo accepts: this release or a newer one, as keystone keeps reading the configs
+    that work today (ADR-0016).
 
     Args:
         version (str): The running keystone version.
 
     Returns:
-        str: A PEP 440 specifier, e.g. ">=0.3,<0.4" or ">=1.2,<2".
+        str: A PEP 440 specifier, e.g. ">=0.3" for any 0.3 release.
     """
     v = Version(version)
-    upper = f"{v.major}.{v.minor + 1}" if v.major == 0 else f"{v.major + 1}"
-    return f">={v.major}.{v.minor},<{upper}"
+    return f">={v.major}.{v.minor}"
 
 
 def hash_password(password: str) -> str:
@@ -89,7 +86,10 @@ def render_repo(answers: RepoAnswers) -> dict[Path, str]:
     """
     # Every answer is text; str() also turns the enums into their value, which safe_dump can't represent
     values = {key: _yaml_scalar(str(value)) for key, value in asdict(answers).items()}
-    values |= {"schema_version": _yaml_scalar(CONFIG_SCHEMA_VERSION), "keystone_range": _yaml_scalar(keystone_range())}
+    values |= {
+        "schema_version": _yaml_scalar(CONFIG_SCHEMA_VERSION),
+        "minimum_keystone": _yaml_scalar(minimum_keystone()),
+    }
 
     targets = {
         MANIFEST_FILE: Path(MANIFEST_FILE),
