@@ -392,11 +392,15 @@ class UnsupportedSchemaVersion(KeystoneException):
         self.found = found
         self.supported = sorted(supported)
         self.installed = installed
-        hint = "update keystone" if found > max(supported) else "migrate the repo to a supported schema"
         super().__init__(
             f"The repo uses config schema {found}, but keystone {installed} only reads schema "
-            f"{', '.join(str(version) for version in self.supported)}: {hint}"
+            f"{', '.join(str(version) for version in self.supported)}: {self.hint}"
         )
+
+    @property
+    def hint(self) -> str:
+        """What to do about it, which depends on whether the schema is newer or older than the supported ones."""
+        return "update keystone" if self.found > max(self.supported) else "migrate the repo to a supported schema"
 
 
 class IncompatibleKeystoneVersion(KeystoneException):
@@ -409,10 +413,10 @@ class IncompatibleKeystoneVersion(KeystoneException):
     def __init__(self, required: SpecifierSet, installed: Version) -> None:
         self.required = required
         self.installed = installed
-        super().__init__(f"The repo requires keystone '{required}', but {installed} is installed: {self._hint}")
+        super().__init__(f"The repo requires keystone '{required}', but {installed} is installed: {self.hint}")
 
     @property
-    def _hint(self) -> str:
+    def hint(self) -> str:
         """
         What to do about it, which depends on whether the installed keystone is too old or too new (ADR-0016).
 
