@@ -14,8 +14,8 @@ from rich.markup import escape
 from rich.table import Table
 
 from keystone.contract import DriversModeEnum, Hostname, SystemConfig, Username, VideoDrivers
-from keystone.exceptions import InvalidConfig, NoDiskFound, RepoPathNotEmpty
-from keystone.loader import CONFIG_FILE, HOSTS_DIR, load_host_config
+from keystone.exceptions import InvalidConfig, MutuallyExclusiveOpts, NoDiskFound, RepoNotADirectory, RepoPathNotEmpty
+from keystone.loader import CONFIG_FILE, HOSTS_DIR, MANIFEST_FILE, load_host_config
 from keystone.probe import (
     Disk,
     current_keymap,
@@ -26,7 +26,7 @@ from keystone.probe import (
     list_disks,
     timezone_exists,
 )
-from keystone.scaffold import RepoAnswers, create_repo, hash_password
+from keystone.scaffold import RepoAnswers, create_repo, hash_password, write_manifest
 
 from ._shared import (
     REPO_DIR_NAME,
@@ -81,7 +81,13 @@ def _check_exists(exists: Callable[[str], bool], what: str) -> Callable[[str], s
     return _check
 
 
-PathArgument = Annotated[Path, typer.Argument(help="Directory to create the repo in. Must not exist, or be empty.")]
+PathArgument = Annotated[
+    Path | None,
+    typer.Argument(
+        help="Directory to create the repo in: a new or empty one. With --manifest-only, the existing repo.",
+        show_default=f"{_DEFAULT_PATH}; with --manifest-only, the current directory",
+    ),
+]
 """Annotated alias used for the `[path]` argument."""
 
 NewHostOption = Annotated[
@@ -93,6 +99,11 @@ NewHostOption = Annotated[
     ),
 ]
 """Annotated alias used for the `--host` option of `init`: a name for a new host, checked like a hostname."""
+
+ManifestOnlyOption = Annotated[
+    bool, typer.Option("--manifest-only", help="Generate the manifest file (keystone.yml) only.")
+]
+"""Annotated alias used for the `--manifest-only` option."""
 
 
 def _require_free_path(path: Path) -> None:
@@ -188,16 +199,67 @@ def _ask(host: str | None, console: Console) -> RepoAnswers:
     )
 
 
+def _manifest_only(path: Path, console: Console) -> None:
+    """
+    Write the manifest in an existing repo, leaving everything else in it as it is, and say what to do next.
+
+    Args:
+        path (Path): Root of the repo.
+        console (Console): Console to print the result on.
+
+    Raises:
+        RepoNotADirectory: If `path` doesn't exist or is not a directory.
+        ManifestAlreadyExists: If the repo already has a manifest.
+    """
+    if not path.is_dir():
+        raise RepoNotADirectory(path)
+
+    write_manifest(path)
+
+    # The path is the user's: escaped, so a `[` in it is not taken for markup. Lines fit an 80-column console
+    shown_path = escape(str(path))
+    print_success(f"{bold_underline(MANIFEST_FILE)} created in {bold_underline(shown_path)}", console)
+    print_info(
+        f"[b]Next steps[/], in {shown_path}:\n"
+        f"  1. Put the config of each host in {Path(HOSTS_DIR, '<host>', CONFIG_FILE)},\n"
+        "     if it isn't there yet.\n"
+        "  2. Check it:\n"
+        f"     [b]keystone validate --schema-only --host <host> {shown_path}[/]\n"
+        "  3. Commit every change: `install` only uses committed config.\n"
+        f"     [b]git -C {shown_path} add {MANIFEST_FILE} {HOSTS_DIR}[/]\n"
+        f"     [b]git -C {shown_path} commit -m '...'[/]",
+        console,
+    )
+
+
 @app.command()
 @handle_exceptions
-def init(ctx: typer.Context, host: NewHostOption = None, path: PathArgument = _DEFAULT_PATH) -> None:
+def init(
+    ctx: typer.Context,
+    host: NewHostOption = None,
+    path: PathArgument = None,
+    manifest_only: ManifestOnlyOption = False,
+) -> None:
     """
     Generate a config repo with one host, ready to install.
 
     Asks for what can't be detected (user, password, hostname, disk, timezone, keymap) and fills in the rest from
     this machine. On another machine the repo is a template to review. Only writes files: never touches a disk.
+
+    With --manifest-only, it turns an existing repo into a config repo instead: it writes keystone.yml, asks nothing
+    and commits nothing.
     """
     console = ctx.obj.console
+
+    if host and manifest_only:
+        raise MutuallyExclusiveOpts("--host", "--manifest-only")
+
+    if path is None:
+        path = Path.cwd() if manifest_only else _DEFAULT_PATH
+
+    if manifest_only:
+        _manifest_only(path, console)
+        return
 
     _require_free_path(path)
 
