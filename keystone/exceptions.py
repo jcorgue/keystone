@@ -456,8 +456,13 @@ class RepoWithoutManifest(InvalidRepo):
     exit_code = 51
 
     def __init__(self, path: Path) -> None:
-        # keystone.yml is loader.MANIFEST_FILE, which this module can't import: a test keeps them in step
-        super().__init__(path, f"'{path}' is not a keystone config repo: there is no keystone.yml at its root")
+        # keystone.yml is loader.MANIFEST_FILE, which this module can't import: a test keeps them in step. The command
+        # goes without a path because `path` may be a temporary clone (of a URL or a `--ref`), where it would be useless
+        super().__init__(
+            path,
+            f"'{path}' is not a keystone config repo: there is no keystone.yml at its root. To turn a repo of yours "
+            "into one, run `keystone init --manifest-only` at its root and commit the file",
+        )
 
 
 class RepoNotGitRoot(InvalidRepo):
