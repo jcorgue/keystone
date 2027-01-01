@@ -66,7 +66,7 @@ The manifest has one root model, and the config of a host two (ADR-0002, ADR-000
 | Model | Validates | Holds |
 |-------|------|-------|
 | `RepoManifest` | `keystone.yml` | Schema version and keystone requirement (see [Versioning](#versioning)) |
-| `InstallSpec` | The host's config, its `disks` section | `disks`: disk, layout, partitions, LVM names, encryption |
+| `InstallSpec` | The host's config, its `storage` section | `storage`: disk, layout, partitions, LVM names, encryption |
 | `SystemSpec` | The host's config, everything else | `network`, `system` (user, locale, time region, keymap), `security`, `packages`, `desktop` |
 
 A setting belongs in `InstallSpec` when keystone can't converge it on a running system, not because it is
@@ -161,7 +161,7 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
   sees them before installing.
 - **`"100%FREE"`** means "all remaining space". At most one partition may use it; validation checks the
   remainder still clears that partition's minimum.
-- **Logical volume names** in `disks.lvm_config` must be distinct after defaults are applied. The volume
+- **Logical volume names** in `storage.lvm_config` must be distinct after defaults are applied. The volume
   group (`vg_name`) can share a name with a logical volume.
 - **`boot` is mandatory** (min 512 MiB) for UEFI and BIOS. The user picks only the size; partition type, flags
   and filesystem are derived from the detected boot mode.
@@ -288,13 +288,13 @@ Consequences for system roles:
 
 Roles follow the config, except where there is no config to follow:
 
-- **Each section of the config but `disks` has one role**, named after it: `system`, `network`, `packages`, `desktop`,
+- **Each section of the config but `storage` has one role**, named after it: `system`, `network`, `packages`, `desktop`,
   `security`. These are the system roles, the ones `apply` runs. A new setting goes in the role of its section, and
   someone reading the config knows which role to look at. A section that grows a lot may split its role into more
   task files, or into a role of its own.
 - **Installing and booting have roles named for what they do**: `setup_disks` and `pacstrap` on the ISO, `boot` on
   the target (GRUB, kernel parameters, the `mkinitcpio` hooks). They aren't user configuration: they derive from
-  `disks`, the firmware or the command line, and need no declaration of their own.
+  `storage`, the firmware or the command line, and need no declaration of their own.
 
 The system play runs `system` → `network` → `packages` → `desktop` → `security` → `boot`. `system` comes first
 because `packages` (paru is built as the user) and `security` (`authorized_keys` is theirs) need the user; `packages`
@@ -349,7 +349,7 @@ how it is versioned) and ADR-0012 (how the disk is identified). keystone manages
 {
   "state_version": 1,
   "install": {
-    "snapshot": { "disks": { /* InstallSpec.snapshot() */ } },
+    "snapshot": { "storage": { /* InstallSpec.snapshot() */ } },
     "disk": { "ptuuid": "5f3c9a1e-…", "stable_path": "/dev/disk/by-id/nvme-…" },
     "user": "alice"
   },
@@ -366,10 +366,10 @@ how it is versioned) and ADR-0012 (how the disk is identified). keystone manages
 ```
 
 - **`install`** is decided once and never changes. `InstallSpec.snapshot()` is the install config as plain JSON data,
-  without what doesn't shape the installed system (`disks.disk`, the passphrase's variable, `lvm_config` outside
+  without what doesn't shape the installed system (`storage.disk`, the passphrase's variable, `lvm_config` outside
   LVM); it is compared as data, never validated back. The disk is identified by its partition table identifier,
   read with `probe.disk_ptuuid` once the run has succeeded (a disk without one raises `InstalledDiskUnidentified`
-  and nothing is written); `stable_path`, its by-id or by-path link or `disks.disk` when it has neither, only names
+  and nothing is written); `stable_path`, its by-id or by-path link or `storage.disk` when it has neither, only names
   it in messages. `user` is the account `install` created: `apply` refuses another `system.user.name`.
 - **`managed`** is `Plan.managed`: what the run applies because the config declares it, built from the same values
   the playbook gets, so `apply` can remove what the config drops (ADR-0004). What every system gets (base packages,

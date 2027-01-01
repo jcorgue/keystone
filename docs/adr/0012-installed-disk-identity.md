@@ -39,15 +39,15 @@ Two other ways were discarded:
 **The disk's identity is its partition table identifier, read and recorded at install**, not its name. Once the
 install succeeds, keystone reads the identifier of the disk it set up and stores it in the state file (ADR-0011),
 with a readable path for messages: `/dev/disk/by-id/…`, or `/dev/disk/by-path/…` when the disk has no by-id link.
-`apply` resolves `disks.disk` from the config, reads that disk's identifier and compares it with the state's, so a
+`apply` resolves `storage.disk` from the config, reads that disk's identifier and compares it with the state's, so a
 name that now points to another disk fails with a clear error instead of passing a string comparison.
-`disks.disk` is therefore left out of the install snapshot (ADR-0003, ADR-0011): replacing `/dev/sda` with the
+`storage.disk` is therefore left out of the install snapshot (ADR-0003, ADR-0011): replacing `/dev/sda` with the
 by-id path of the same disk is not a change.
 
 **keystone records no other UUID.** The roles keep reading the UUIDs of the LUKS containers and the swap from the
 devices, at install and in `apply`, so the kernel command line and crypttab always match the devices there are.
 
-**A `disks.disk` that isn't a `/dev/disk/by-id` or `/dev/disk/by-path` link gets a warning**, since anything else
+**A `storage.disk` that isn't a `/dev/disk/by-id` or `/dev/disk/by-path` link gets a warning**, since anything else
 can name another disk after a reboot: a kernel name like `/dev/sda`, `/dev/nvme0n1` or `/dev/mmcblk0`, or a link that
 changes on every boot (`by-diskseq`) or that the install wipes (`by-uuid`). `apply` is safe either way, since it
 compares the partition table identifier; the risk is a later install from the same config, e.g. a reinstall, wiping

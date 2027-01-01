@@ -14,7 +14,7 @@ edit it in the repo at any time, and `apply` must not silently ignore or act on 
 
 ## Decision
 
-The install config (`disks`) cannot change after installation, whichever file of the host it is in (ADR-0002). At
+The install config (`storage`) cannot change after installation, whichever file of the host it is in (ADR-0002). At
 install time keystone stores a **normalized snapshot** of the validated `InstallSpec` in the state file (ADR-0011).
 `apply` re-validates it, compares it to the snapshot, and refuses to run if it differs, showing a field-level diff.
 
