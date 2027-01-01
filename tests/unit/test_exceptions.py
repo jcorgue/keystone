@@ -391,6 +391,16 @@ def test_repo_without_manifest_names_the_manifest():
     assert loader.MANIFEST_FILE in RepoWithoutManifest(Path("/srv/config")).msg
 
 
+def test_manifest_already_exists_carries_the_path():
+    """
+    Test that the error keeps the path of the manifest that is already there, and names it.
+    """
+    error = ManifestAlreadyExists(Path("/srv/config/keystone.yml"))
+
+    assert error.path == Path("/srv/config/keystone.yml")
+    assert "'/srv/config/keystone.yml'" in error.msg
+
+
 def test_ref_not_found_carries_the_ref():
     """
     Test that the error keeps the ref and the repo, and names both.

@@ -13,7 +13,7 @@ from passlib.handlers.sha2_crypt import sha512_crypt
 from keystone import scaffold
 from keystone.__version__ import __version__
 from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum, RepoManifest, check_manifest
-from keystone.exceptions import GitFailed, IncompatibleKeystoneVersion, InvalidConfig
+from keystone.exceptions import GitFailed, IncompatibleKeystoneVersion, InvalidConfig, ManifestAlreadyExists
 from keystone.loader import load_host_config, load_spec_file
 from keystone.scaffold import RepoAnswers
 from tests.fixtures import ConfigOrigin
@@ -180,6 +180,50 @@ def test_render_repo_names_the_host(rendered):
     Test that the header of the config names the host's own path.
     """
     assert (rendered / "hosts/laptop/config.yml").read_text().startswith("# keystone - hosts/laptop/config.yml\n")
+
+
+# ----------------------
+# Tests - write_manifest
+# ----------------------
+
+
+def test_write_manifest(tmp_path):
+    """
+    Test that the manifest is the one a new repo gets, and is the only thing written next to what was there.
+    """
+    (tmp_path / "notes.txt").write_text("mine")
+
+    scaffold.write_manifest(tmp_path)
+
+    assert (tmp_path / "keystone.yml").read_text() == scaffold._render_repo(ANSWERS)[Path("keystone.yml")]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keystone.yml", "notes.txt"]
+    assert (tmp_path / "notes.txt").read_text() == "mine"
+
+
+def test_write_manifest_keeps_an_existing_one(tmp_path):
+    """
+    Test that a manifest that is already there is refused and left as it is.
+    """
+    manifest = tmp_path / "keystone.yml"
+    manifest.write_text("mine")
+
+    with pytest.raises(ManifestAlreadyExists) as exc_info:
+        scaffold.write_manifest(tmp_path)
+    assert exc_info.value.path == manifest
+    assert manifest.read_text() == "mine"
+
+
+def test_write_manifest_broken_symlink(tmp_path):
+    """
+    Test that a manifest that is a broken symlink counts as existing: its target, outside the repo, is not created.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "keystone.yml").symlink_to(tmp_path / "elsewhere.yml")
+
+    with pytest.raises(ManifestAlreadyExists):
+        scaffold.write_manifest(repo)
+    assert not (tmp_path / "elsewhere.yml").exists()
 
 
 # ----------------------
