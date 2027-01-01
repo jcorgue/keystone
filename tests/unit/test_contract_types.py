@@ -119,20 +119,20 @@ def test_format_bytes(size_bytes, expected):
 
 
 @pytest.mark.parametrize(
-    "size_type, minimum, below",
+    "size_type, minimum, minimum_mib, below",
     [
-        (SizeBoot, "512 MiB", "511 MiB"),
-        (SizeRoot, "10 GiB", "10239 MiB"),
-        (SizeSwap, "512 MiB", "511 MiB"),
-        (SizeHome, "1 GiB", "1023 MiB"),
-        (SizeVar, "2 GiB", "2047 MiB"),
+        (SizeBoot, "512 MiB", "512 MiB", "511 MiB"),
+        (SizeRoot, "10 GiB", "10240 MiB", "10239 MiB"),
+        (SizeSwap, "512 MiB", "512 MiB", "511 MiB"),
+        (SizeHome, "1 GiB", "1024 MiB", "1023 MiB"),
+        (SizeVar, "2 GiB", "2048 MiB", "2047 MiB"),
     ],
 )
-def test_size_types_minimum(validate, size_type, minimum, below):
+def test_size_types_minimum(validate, size_type, minimum, minimum_mib, below):
     """
     Test that each partition size accepts exactly its minimum and rejects anything below it.
     """
-    assert validate(size_type, minimum) == minimum
+    assert validate(size_type, minimum) == minimum_mib
 
     with pytest.raises(ValidationError) as exc_info:
         validate(size_type, below)
@@ -159,11 +159,22 @@ def test_size_types_reject_bad_format(validate, value):
     assert validation_errors(exc_info.value) == [((), "invalid_size", {"value": value})]
 
 
-def test_size_types_keep_original_string(validate):
+@pytest.mark.parametrize("value", ["40 GiB", "40 gib", "40  GiB", "040 GiB", "40960 MiB", "40960 mib"])
+def test_size_types_normalize(validate, value):
     """
-    Test that a valid size is kept as written, not normalized.
+    Test that every way to write a size gives the same value, in MiB.
     """
-    assert validate(SizeRoot, "40 gib") == "40 gib"
+    assert validate(SizeRoot, value) == "40960 MiB"
+
+
+def test_size_types_report_the_size_as_written(validate):
+    """
+    Test that the error of a size that is too small has it as the user wrote it, to find it in the config.
+    """
+    with pytest.raises(ValidationError) as exc_info:
+        validate(SizeRoot, "5 GiB")
+
+    assert validation_errors(exc_info.value) == [((), "size_below_minimum", {"value": "5 GiB", "minimum": "10 GiB"})]
 
 
 # ----------------------
