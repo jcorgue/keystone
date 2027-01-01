@@ -162,7 +162,7 @@ docs(adr): Record managed-only removal decision
 ```
 
 Breaking changes get a `!`, after the scope if there is one: `feat!: Split config into install and system`,
-`feat(contract)!: Rename disks.layout`. Suggest a commit message at the end
+`feat(contract)!: Rename storage.layout`. Suggest a commit message at the end
 of each logical change. Don't commit unless asked.
 
 When committing several changes in a row, make **one commit per command** and check its exit code before staging

@@ -73,8 +73,8 @@ missing: the rest of the directory would be ignored without a word. `common` is 
 Sections are combined key by key. A list that adds up drops the repeated elements. A `null` is a value like any other: a
 host can use it to undo one of `common`.
 
-**Errors name the file a value comes from**, not only its path in the config (`disks.partitions.home` in
-`hosts/laptop/disks.yml`).
+**Errors name the file a value comes from**, not only its path in the config (`storage.partitions.home` in
+`hosts/laptop/storage.yml`).
 
 `install` always requires `--host` (on the ISO the hostname is `archiso`, so it can't select anything).
 

@@ -31,7 +31,7 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
 {
   "state_version": 1,
   "install": {
-    "snapshot": { "disks": { /* InstallSpec.snapshot(), ADR-0003 */ } },
+    "snapshot": { "storage": { /* InstallSpec.snapshot(), ADR-0003 */ } },
     "disk": { /* partition table identifier of the installed disk, and a readable path, ADR-0012 */ },
     "user": "alice"
   },
@@ -72,7 +72,7 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
   its own error. Its readable path is only for messages and is never compared: it can change while the disk stays
   the same.
 - **The install snapshot is stored as data**: `InstallSpec.snapshot()`, the normalized `model_dump(mode="json")`
-  without what doesn't shape the installed system, so changing it is not refused: `disks.disk`, which is compared by
+  without what doesn't shape the installed system, so changing it is not refused: `storage.disk`, which is compared by
   identity instead (ADR-0012), the passphrase's variable, which only `install` reads, and `lvm_config` outside the
   LVM layout. `apply` compares it with the current config's `snapshot()` as plain data, so the difference names each
   field. It is never validated back into an
