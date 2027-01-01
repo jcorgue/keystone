@@ -148,16 +148,16 @@ def test_render_repo_values(rendered):
     assert manifest.schema_version == CONFIG_SCHEMA_VERSION
     assert manifest.keystone == scaffold.minimum_keystone()
 
-    disks = install.disks
-    assert (disks.disk, disks.layout) == ("/dev/nvme0n1", "lvm")
-    assert disks.partitions.model_dump() == {
+    storage = install.storage
+    assert (storage.disk, storage.layout) == ("/dev/nvme0n1", "lvm")
+    assert storage.partitions.model_dump() == {
         "boot": "512 MiB",
         "swap": "8192 MiB",
         "root": "40960 MiB",
         "var": None,
         "home": "100%FREE",
     }
-    assert disks.encryption.enabled is False
+    assert storage.encryption.enabled is False
 
     assert system.network.hostname == "workstation"
     assert system.network.wifi.enabled is False

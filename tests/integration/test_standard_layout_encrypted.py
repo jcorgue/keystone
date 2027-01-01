@@ -109,7 +109,7 @@ def standard(make_vm: VmFactory, scenario: Scenario) -> Iterator[StandardInstall
             ("default_if_names: false", ""),
             ("mode: auto", "mode: manual"),
             ("    packages: #", f"    packages: [{_VIDEO_DRIVER}] #"),
-            ("\ndisks:\n", "\nimports: [network.yml]\n\ndisks:\n"),
+            ("\nstorage:\n", "\nimports: [network.yml]\n\nstorage:\n"),
         ]:
             vm.replace_in_file(config_file, old, new)
         vm.run(f"cat > {host_dir}/network.yml", stdin=_NETWORK_CONFIG)

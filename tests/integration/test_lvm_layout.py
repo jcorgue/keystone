@@ -418,7 +418,7 @@ def test_init_names_the_disk_by_id(installed: Installed, scenario: Scenario):
     path = f"/home/{scenario.user}/keystone-config/hosts/{scenario.host}/config.yml"
     config = yaml.safe_load(installed.vm.run(f"cat {path}").stdout)
 
-    assert config["disks"]["disk"] == TARGET_DISK_BY_ID
+    assert config["storage"]["disk"] == TARGET_DISK_BY_ID
 
 
 def test_state_file(installed: Installed, scenario: Scenario):

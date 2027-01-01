@@ -1,6 +1,6 @@
 {
   "install": {
-    "disks": {
+    "storage": {
       "disk": "/dev/vda",
       "layout": "lvm",
       "partitions": {"boot": "512 MiB", "swap": null, "root": "40960 MiB", "var": null, "home": null},

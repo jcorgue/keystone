@@ -51,7 +51,7 @@ def managed() -> Managed:
 @pytest.fixture
 def install_record() -> InstallRecord:
     return InstallRecord(
-        snapshot={"disks": {"layout": "lvm"}},
+        snapshot={"storage": {"layout": "lvm"}},
         disk=InstalledDisk(ptuuid=_GPT_PTUUID, stable_path="/dev/disk/by-id/nvme-test"),
         user="alice",
     )

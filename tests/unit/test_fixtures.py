@@ -78,6 +78,6 @@ def test_config_builders_return_fresh_data(install_data):
     """
     Test that mutating the data of one test can't leak into another.
     """
-    install_data["disks"]["disk"] = "/dev/other"
+    install_data["storage"]["disk"] = "/dev/other"
 
-    assert minimal_install_data()["disks"]["disk"] != "/dev/other"
+    assert minimal_install_data()["storage"]["disk"] != "/dev/other"

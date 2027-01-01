@@ -1,5 +1,5 @@
 # Valid config of the test repo's host, used by load_host_config and CLI tests
-disks:
+storage:
   disk: /dev/vda
   layout: standard
   partitions:

@@ -115,7 +115,7 @@ def config_origin(real_git, tmp_path) -> ConfigOrigin:
     _commit("dev")
 
     real_git(path, "switch", "--quiet", "main")
-    (path / "hosts" / VALID_HOST / "config.yml").write_text("disks: [unclosed\n")
+    (path / "hosts" / VALID_HOST / "config.yml").write_text("storage: [unclosed\n")
     _commit("main")
     return ConfigOrigin(path, v1)
 
@@ -199,9 +199,9 @@ def live_system(monkeypatch) -> LiveSystem:
 @pytest.fixture
 def disk_by_id(live_system, install_data) -> dict:
     """
-    Install data whose `disks.disk` is a `/dev/disk/by-id` link to `DISK`, which the live system resolves.
+    Install data whose `storage.disk` is a `/dev/disk/by-id` link to `DISK`, which the live system resolves.
     """
-    install_data["disks"]["disk"] = DISK_BY_ID
+    install_data["storage"]["disk"] = DISK_BY_ID
     live_system.disk_kernel_path.side_effect = lambda device: DISK if device == DISK_BY_ID else device
     return install_data
 

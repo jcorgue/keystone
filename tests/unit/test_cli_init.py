@@ -89,7 +89,7 @@ def test_init_creates_repo(init_env, init, real_git, tmp_path):
     assert real_git(path, "log", "--format=%b") == f"Generated automatically by `keystone init` v{__version__}."
 
     install, system = _specs(path)
-    assert install.disks.disk == "/dev/vda"
+    assert install.storage.disk == "/dev/vda"
     assert system.network.hostname == "laptop"
     assert (system.system.user.name, system.system.user.password) == ("alice", "$6$fake$s3cret")
     assert (system.system.time_region, system.system.keymap) == ("Europe/Madrid", "us")
@@ -133,7 +133,7 @@ def test_init_answers(init_env, init, tmp_path):
 
     assert result.exit_code == 0, result.output
     install, system = _specs(tmp_path / "config")
-    assert install.disks.disk == "/dev/nvme0n1"
+    assert install.storage.disk == "/dev/nvme0n1"
     assert (system.system.user.name, system.network.hostname) == ("bob", "workstation")
     assert (system.system.time_region, system.system.keymap) == ("America/New_York", "de-latin1")
 
@@ -157,7 +157,7 @@ def test_init_writes_stable_disk_path(init_env, init, tmp_path, stable_path, exp
 
     assert result.exit_code == 0, result.output
     install, _ = _specs(tmp_path / "config")
-    assert install.disks.disk == expected
+    assert install.storage.disk == expected
     init_env.disk_stable_path.assert_called_once_with("/dev/nvme0n1")
 
 

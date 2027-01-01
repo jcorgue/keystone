@@ -38,7 +38,7 @@ def make_plan(secrets_env, make_install, make_system, system_data):
         secrets_env.is_boot_efi.return_value = efi
         secrets_env.disk_usable_space.return_value = usable_bytes
         install_data: dict[str, Any] = {
-            "disks": {
+            "storage": {
                 "disk": disk,
                 "layout": layout,
                 "partitions": partitions,
