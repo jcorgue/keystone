@@ -1260,6 +1260,17 @@ def test_snapshot_includes_defaults(make_install, install_data):
     assert make_install(explicit, schema_only=True).snapshot() == snapshot
 
 
+def test_snapshot_ignores_how_a_size_is_written(make_install, install_data):
+    """
+    Test that equivalent sizes give the same snapshot, so rewriting one isn't an install-time change.
+    """
+    install_data["disks"]["partitions"] = {"boot": "1 GiB", "root": "40 GiB", "home": "100%FREE"}
+    before = make_install(install_data, schema_only=True).snapshot()
+    install_data["disks"]["partitions"] = {"boot": "1024 mib", "root": "40960 MiB", "home": "100%FREE"}
+
+    assert make_install(install_data, schema_only=True).snapshot() == before
+
+
 def test_snapshot_is_json_data(make_install, full_install):
     """
     Test that the snapshot is plain JSON data, enums as their values, so the state stores and compares it as is.
