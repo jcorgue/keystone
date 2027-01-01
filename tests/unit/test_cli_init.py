@@ -399,3 +399,136 @@ def test_init_on_iso_valid(init_env, init):
 
     assert result.exit_code == 0, result.output
     assert "Warning" not in result.output
+
+
+# ----------------------
+# Tests - --manifest-only
+# ----------------------
+
+
+def _manifest_only(*args: str) -> Result:
+    """
+    Invoke `keystone init --manifest-only` without input, so any question would abort it.
+    """
+    return CliRunner().invoke(app, ["init", "--manifest-only", *args])
+
+
+def test_manifest_only_makes_a_repo_valid(init_env, init, tmp_path):
+    """
+    Test the way out of a repo without a manifest: the error of `validate` names the command, and after running it the
+    repo is accepted.
+    """
+    path = tmp_path / "config"
+    assert init().exit_code == 0
+    (path / "keystone.yml").unlink()
+    validate = ["validate", "--schema-only", "--host", "laptop", str(path)]
+
+    refused = CliRunner().invoke(app, validate)
+    assert refused.exit_code == 51
+    assert "--manifest-only" in refused.output
+
+    result = _manifest_only(str(path))
+    assert result.exit_code == 0, result.output
+
+    accepted = CliRunner().invoke(app, validate)
+    assert accepted.exit_code == 0, accepted.output
+
+
+def test_manifest_only_writes_nothing_else(tmp_path):
+    """
+    Test that the content of the directory is kept, and no git repo is created.
+    """
+    (tmp_path / "notes.txt").write_text("mine")
+
+    result = _manifest_only(str(tmp_path))
+
+    assert result.exit_code == 0, result.output
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keystone.yml", "notes.txt"]
+    assert (tmp_path / "notes.txt").read_text() == "mine"
+
+
+def test_manifest_only_does_not_commit(init_env, init, real_git, tmp_path):
+    """
+    Test that in a git repo the manifest is left uncommitted and unstaged: the repo is the user's.
+    """
+    path = tmp_path / "config"
+    assert init().exit_code == 0
+    real_git(path, "rm", "keystone.yml")
+    head = real_git(path, "rev-parse", "HEAD")
+
+    result = _manifest_only(str(path))
+
+    assert result.exit_code == 0, result.output
+    assert real_git(path, "rev-parse", "HEAD") == head
+    assert real_git(path, "status", "--porcelain") == "D  keystone.yml\n?? keystone.yml"
+
+
+def test_manifest_only_default_path(monkeypatch, tmp_path):
+    """
+    Test that without a path the manifest goes to the current directory, not to ./keystone-config.
+    """
+    monkeypatch.chdir(tmp_path)
+
+    result = _manifest_only()
+
+    assert result.exit_code == 0, result.output
+    assert [p.name for p in tmp_path.iterdir()] == ["keystone.yml"]
+
+
+def test_manifest_only_keeps_an_existing_manifest(tmp_path):
+    """
+    Test that a repo that already has a manifest is refused, and the manifest left as it is.
+    """
+    (tmp_path / "keystone.yml").write_text("mine")
+
+    assert _manifest_only(str(tmp_path)).exit_code == 62
+    assert (tmp_path / "keystone.yml").read_text() == "mine"
+
+
+def test_manifest_only_missing_directory(tmp_path):
+    """
+    Test that a path that doesn't exist is refused, and not created.
+    """
+    assert _manifest_only(str(tmp_path / "missing")).exit_code == 50
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_manifest_only_refuses_a_file(tmp_path):
+    """
+    Test that a path that is a file is refused, and left as it is.
+    """
+    path = tmp_path / "config"
+    path.write_text("mine")
+
+    assert _manifest_only(str(path)).exit_code == 50
+    assert path.read_text() == "mine"
+
+
+def test_manifest_only_with_host(tmp_path):
+    """
+    Test that `--host` is refused, as no host is created, and nothing is written.
+    """
+    result = _manifest_only("--host", "laptop", str(tmp_path))
+
+    assert result.exit_code == 22
+    assert "--host" in result.output
+    assert "--manifest-only" in result.output
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_manifest_only_next_steps(monkeypatch, tmp_path):
+    """
+    Test that the summary shows how to go on (config of each host, validate, commit), with a path with brackets shown
+    as given, not taken for rich markup.
+    """
+    monkeypatch.chdir(tmp_path)
+    Path("[b]config").mkdir()
+
+    result = _manifest_only("[b]config")
+
+    assert result.exit_code == 0, result.output
+    assert "keystone.yml created in [b]config" in result.output
+    assert "hosts/<host>/config.yml" in result.output
+    assert "keystone validate --schema-only --host <host> [b]config" in result.output
+    assert "git -C [b]config add keystone.yml hosts" in result.output
+    assert "git -C [b]config commit" in result.output
