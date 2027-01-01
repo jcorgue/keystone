@@ -37,6 +37,9 @@ keystone install --host laptop ./keystone-config     # a local path, or an https
   manages, it generates a template to edit: the starting point for a new host, or for a repo prepared before
   booting the ISO. The detected values describe the machine it runs on, so for another target they are defaults to
   review. `init` only writes files: it never touches disks, and nothing is installed until `install`.
+- A repo `init` didn't create only lacks the manifest, whose values keystone knows better than the user.
+  `keystone init --manifest-only [path]` writes it in an existing directory, the current one by default. It asks
+  nothing, never overwrites a manifest and doesn't commit: the repo is the user's.
 - When `install` is given a local path, it clones the repo, with its full history and all its branches, to the
   target as the user's working copy: `/home/<user>/keystone-config` by default, or the absolute path given with
   `install --clone-to <path>`, owned by the user. `/etc/keystone/machine.yml` points to the working copy; the
