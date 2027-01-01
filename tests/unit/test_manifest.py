@@ -108,7 +108,7 @@ def test_manifest_required_fields(missing):
     assert exc_info.value.errors()[0]["loc"] == (missing,)
 
 
-@pytest.mark.parametrize("key", ["schema_versoin", "disks"])
+@pytest.mark.parametrize("key", ["schema_versoin", "storage"])
 def test_manifest_rejects_unknown_keys(key):
     """
     Test that a typo or a key from another file fails instead of being ignored.

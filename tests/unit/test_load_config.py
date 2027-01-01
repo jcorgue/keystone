@@ -136,7 +136,7 @@ def test_load_unreadable_file(write_config):
     """
     Test that a file without read permission raises `UnreadableConfigFile`.
     """
-    path = write_config("disks: {}\n")
+    path = write_config("storage: {}\n")
     path.chmod(0o000)
 
     with pytest.raises(UnreadableConfigFile) as exc_info:
@@ -147,11 +147,11 @@ def test_load_unreadable_file(write_config):
 @pytest.mark.parametrize(
     "content",
     [
-        "disks: [unclosed\n",
+        "storage: [unclosed\n",
         "key: value\n  bad: indent\n",
         "\tdisks: {}\n",
         # A tag that would build a Python object: rejected by safe_load, never executed
-        "disks: !!python/object/apply:os.system ['true']\n",
+        "storage: !!python/object/apply:os.system ['true']\n",
     ],
 )
 def test_load_malformed_yaml(write_config, content):
@@ -274,12 +274,12 @@ def test_read_imports_nested(hosts_dir):
     Imports are followed through other files, each path relative to the file that declares it, and the `imports` key is
     left out of the data.
     """
-    config = _write(hosts_dir / "vm/config.yml", "imports: [parts/disks.yml]\na: 1")
-    disks = _write(hosts_dir / "vm/parts/disks.yml", "imports: [extra.yml, ../../shared.yml]\nb: 2")
+    config = _write(hosts_dir / "vm/config.yml", "imports: [parts/storage.yml]\na: 1")
+    storage = _write(hosts_dir / "vm/parts/storage.yml", "imports: [extra.yml, ../../shared.yml]\nb: 2")
     extra = _write(hosts_dir / "vm/parts/extra.yml", "c: 3")
     shared = _write(hosts_dir / "shared.yml", "d: 4")
 
-    assert _read_imports(config, hosts_dir) == {config: {"a": 1}, disks: {"b": 2}, extra: {"c": 3}, shared: {"d": 4}}
+    assert _read_imports(config, hosts_dir) == {config: {"a": 1}, storage: {"b": 2}, extra: {"c": 3}, shared: {"d": 4}}
 
 
 def test_read_imports_same_file_twice(hosts_dir):
@@ -296,7 +296,7 @@ def test_read_imports_same_file_twice(hosts_dir):
 
 @pytest.mark.parametrize(
     ("imports", "found"),
-    [("disks.yml", "str"), ("", "NoneType"), ("{a: b}", "dict"), ("[5]", "int"), ("[[disks.yml]]", "list")],
+    [("storage.yml", "str"), ("", "NoneType"), ("{a: b}", "dict"), ("[5]", "int"), ("[[storage.yml]]", "list")],
 )
 def test_read_imports_not_a_list_of_paths(hosts_dir, imports, found):
     """
@@ -462,10 +462,10 @@ def test_files_with(key_path, expected):
 @pytest.mark.parametrize(
     ("location", "expected"),
     [
-        pytest.param(("disks", "layout"), "vm/disks.yml", id="set-by-one"),
+        pytest.param(("storage", "layout"), "vm/storage.yml", id="set-by-one"),
         pytest.param(("system", "timezone"), "common/config.yml", id="set-by-common"),
         pytest.param(("system", "locale"), "vm/config.yml", id="host-overrides-common"),
-        pytest.param(("disks", "partitions", "root"), "vm/disks.yml", id="missing-key"),
+        pytest.param(("storage", "partitions", "root"), "vm/storage.yml", id="missing-key"),
         pytest.param(("network",), "vm/config.yml", id="missing-section"),
         pytest.param((5,), "vm/config.yml", id="number-as-a-key"),
         pytest.param((), "vm/config.yml", id="root"),
@@ -477,7 +477,7 @@ def test_locate_error(location, expected):
     """
     files: dict[Path, dict[Any, Any]] = {
         Path("vm/config.yml"): {"system": {"locale": "en"}, 5: 1},
-        Path("vm/disks.yml"): {"disks": {"layout": "standard"}},
+        Path("vm/storage.yml"): {"storage": {"layout": "standard"}},
         Path("common/config.yml"): {"system": {"locale": "es", "timezone": "UTC"}},
     }
 
@@ -520,10 +520,10 @@ def test_split_config():
     `InstallSpec` only gets its own sections. Any other key, misspelled ones included, goes to `SystemSpec`, which
     rejects the unknown ones. The config isn't modified.
     """
-    config = {"disks": {"layout": "standard"}, "system": {"locale": "es"}, "disk": {}}
+    config = {"storage": {"layout": "standard"}, "system": {"locale": "es"}, "storge": {}}
     original = deepcopy(config)
 
-    assert _split_config(config) == ({"disks": {"layout": "standard"}}, {"system": {"locale": "es"}, "disk": {}})
+    assert _split_config(config) == ({"storage": {"layout": "standard"}}, {"system": {"locale": "es"}, "storge": {}})
     assert _split_config({}) == ({}, {})
     assert config == original
 
@@ -562,10 +562,10 @@ def test_read_host_files_without_common(hosts_dir):
     """
     `common` is optional: without it, the config is the host's.
     """
-    config = _write(hosts_dir / "vm/config.yml", "imports: [disks.yml]\na: 1")
-    disks = _write(hosts_dir / "vm/disks.yml", "b: 2")
+    config = _write(hosts_dir / "vm/config.yml", "imports: [storage.yml]\na: 1")
+    storage = _write(hosts_dir / "vm/storage.yml", "b: 2")
 
-    assert _read_host_files(hosts_dir, "vm") == ({"a": 1, "b": 2}, {config: {"a": 1}, disks: {"b": 2}})
+    assert _read_host_files(hosts_dir, "vm") == ({"a": 1, "b": 2}, {config: {"a": 1}, storage: {"b": 2}})
 
 
 def test_read_host_files_over_common(hosts_dir):
@@ -666,7 +666,7 @@ def test_load_host_config_valid(live_system):
     """
     install, system = load_host_config(VALID_REPO, VALID_HOST)
 
-    assert install.disks.disk == "/dev/vda"
+    assert install.storage.disk == "/dev/vda"
     assert system.system.user.name == "tester"
     live_system.disk_exists.assert_called_once()
 
@@ -853,7 +853,7 @@ def test_load_host_config_reports_every_file(live_system, repo):
     """
     host = f"hosts/{VALID_HOST}"
     _append(repo / host / "config.yml", "imports: [other.yml]\ndisk: 1\n")
-    _write(repo / host / "other.yml", "disks: {bogus: 1}\nsecurity: {bogus: 1}")
+    _write(repo / host / "other.yml", "storage: {bogus: 1}\nsecurity: {bogus: 1}")
     _write(repo / "hosts/common/config.yml", "desktop: {environment: bogus}")
 
     with pytest.raises(InvalidConfig) as exc_info:
@@ -862,7 +862,7 @@ def test_load_host_config_reports_every_file(live_system, repo):
     locations = {file: {error["loc"] for error in errors} for file, errors in exc_info.value.errors.items()}
     assert locations == {
         f"{host}/config.yml": {("disk",)},
-        f"{host}/other.yml": {("disks", "bogus"), ("security", "bogus")},
+        f"{host}/other.yml": {("storage", "bogus"), ("security", "bogus")},
         "hosts/common/config.yml": {("desktop", "environment")},
     }
     assert exc_info.value.exit_code == 30
@@ -896,7 +896,7 @@ def test_load_host_config_missing_section(repo):
 
     errors = exc_info.value.errors[f"hosts/{VALID_HOST}/config.yml"]
     assert list(exc_info.value.errors) == [f"hosts/{VALID_HOST}/config.yml"]
-    assert [(error["loc"], error["type"]) for error in errors] == [(("disks",), "missing"), (("system",), "missing")]
+    assert [(error["loc"], error["type"]) for error in errors] == [(("storage",), "missing"), (("system",), "missing")]
 
 
 def test_load_host_config_through_a_symlink(repo, tmp_path):
@@ -919,7 +919,7 @@ def test_load_host_config_unparseable_file_stops(repo):
     """
     host_dir = repo / "hosts" / VALID_HOST
     _append(host_dir / "config.yml", "imports: [other.yml]\nbogus: 1\n")
-    _write(host_dir / "other.yml", "disks: [unclosed\n")
+    _write(host_dir / "other.yml", "storage: [unclosed\n")
 
     with pytest.raises(InvalidYAMLConfigFile) as exc_info:
         load_host_config(repo, VALID_HOST)

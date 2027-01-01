@@ -2,7 +2,7 @@
     "state_version": 1,
     "install": {
         "snapshot": {
-            "disks": {
+            "storage": {
                 "layout": "lvm",
                 "partitions": {"efi": "1GiB", "swap": "8GiB", "root": "100%FREE"},
                 "encryption": {"enabled": true},

@@ -4,7 +4,7 @@
     kernel_params: []
 
 - name: Get UUID of root encrypted physical device
-  when: keystone.disks.encryption.enabled
+  when: keystone.storage.encryption.enabled
   ansible.builtin.command:
     argv: [blkid, -s, UUID, -o, value, '{{ keystone.encryption_root_device.physical_device }}']
   register: root_physical_device_uuid
@@ -18,7 +18,7 @@
   changed_when: false
 
 - name: Add encryption kernel parameters
-  when: keystone.disks.encryption.enabled
+  when: keystone.storage.encryption.enabled
   ansible.builtin.set_fact:
     # Params to boot with encrypted root partition: cryptdevice=UUID=<device-UUID>:<luks-container> root=<logical-device-path>
     kernel_params: >-

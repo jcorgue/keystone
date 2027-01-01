@@ -267,8 +267,8 @@ def _calculate_partition_names(install_spec: InstallSpec) -> list[str]:
     """
     Names of the disk partitions the spec asks for, in disk order: in LVM, the PV replaces the partitions it holds.
     """
-    names = list(install_spec.disks.partitions.model_dump(exclude_none=True))
-    if install_spec.disks.layout != "lvm":
+    names = list(install_spec.storage.partitions.model_dump(exclude_none=True))
+    if install_spec.storage.layout != "lvm":
         return names
     return [name for name in names if name not in _LVM_PARTITIONS] + [_LVM_PARTITION_NAME]
 
@@ -372,12 +372,12 @@ class Plan:
         self._clone_from = clone_from
 
         # Base disk-related flags and variables
-        self._disk = self._install_spec.disks.disk
+        self._disk = self._install_spec.storage.disk
         self._disk_kernel_path = disk_kernel_path(self._disk)
-        self._is_lvm = self._install_spec.disks.layout == "lvm"
-        self._is_encrypt = self._install_spec.disks.encryption.enabled
+        self._is_lvm = self._install_spec.storage.layout == "lvm"
+        self._is_encrypt = self._install_spec.storage.encryption.enabled
         self._is_boot_efi = is_boot_efi()
-        self._lvm_config = self._install_spec.disks.lvm_config
+        self._lvm_config = self._install_spec.storage.lvm_config
         self._disk_total_usable_bytes = disk_usable_space(self._disk, self._is_encrypt, self._is_lvm)
 
         # Key-value maps containing partition name as key and size as value
@@ -599,7 +599,7 @@ class Plan:
         allocated_bytes = 0
         dynamic_partition = None
 
-        partitions_raw = self._install_spec.disks.partitions.model_dump(exclude_none=True)
+        partitions_raw = self._install_spec.storage.partitions.model_dump(exclude_none=True)
 
         """
         NOTE: model_dump() preserves the field declaration order from `contract.PartitionsConfig`.
@@ -958,7 +958,7 @@ class Plan:
             secrets["wifi_psk"] = _derive_wifi_psk(self._wifi_ssid, passphrase)
 
         if self._is_encrypt:
-            passphrase_env_var = self._install_spec.disks.encryption.passphrase_env_var
+            passphrase_env_var = self._install_spec.storage.encryption.passphrase_env_var
             secrets["luks_passphrase"] = _required_env_var(passphrase_env_var, "Encryption")
 
         return secrets
@@ -974,7 +974,7 @@ class Plan:
         if self._system_spec.network.wifi.enabled:
             names.append(self._system_spec.network.wifi.passphrase_env_var)
         if self._is_encrypt:
-            names.append(self._install_spec.disks.encryption.passphrase_env_var)
+            names.append(self._install_spec.storage.encryption.passphrase_env_var)
         return names
 
     # ----------------------

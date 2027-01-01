@@ -375,7 +375,7 @@ def _size_validator(pattern: re.Pattern[str], min_size_bytes: int, err_msg: Lite
 
     def _validate(value: str) -> str:
         # Avoid validation for the literal string `REST_OF_DISK_KEYWORD`
-        # The validation will be performed in `DiskConfig.validate_sematic` after the remaining space is calculated
+        # It is validated in `StorageConfig.validate_selected_sizes`, once the remaining space is known
         if value == REST_OF_DISK_KEYWORD:
             return value
 
@@ -732,7 +732,7 @@ class PartitionsConfig(_StrictModel):
         return self
 
 
-class DiskConfig(_StrictModel):
+class StorageConfig(_StrictModel):
     """
     Disk selection and partition layout.
     """
@@ -744,7 +744,7 @@ class DiskConfig(_StrictModel):
     encryption: EncryptionConfig = Field(default_factory=EncryptionConfig)
 
     @model_validator(mode="after")
-    def validate_selected_sizes(self, info: ValidationInfo) -> DiskConfig:
+    def validate_selected_sizes(self, info: ValidationInfo) -> StorageConfig:
         """
         Check the disk exists and has room for the requested partitions.
 
@@ -818,7 +818,7 @@ class DiskConfig(_StrictModel):
         return self
 
     @model_validator(mode="after")
-    def validate_volume_groups(self, info: ValidationInfo) -> DiskConfig:
+    def validate_volume_groups(self, info: ValidationInfo) -> StorageConfig:
         """
         Check that the install can wipe the target disk's volume groups and create its own without touching other disks.
 
@@ -870,7 +870,7 @@ class DiskConfig(_StrictModel):
         return self
 
     @model_validator(mode="after")
-    def warning_unable_to_hibernate(self) -> DiskConfig:
+    def warning_unable_to_hibernate(self) -> StorageConfig:
         """
         Warn that the system can't hibernate with the standard layout, encryption and swap: the initramfs only unlocks
         root's container, so it can't resume from the encrypted swap. Config only, so it runs in schema-only
@@ -884,7 +884,7 @@ class DiskConfig(_StrictModel):
         return self
 
     @model_validator(mode="after")
-    def warning_on_unstable_disk_name(self, info: ValidationInfo) -> DiskConfig:
+    def warning_on_unstable_disk_name(self, info: ValidationInfo) -> StorageConfig:
         """
         Warn that a disk given by a name that can change between boots, e.g. `/dev/sda`, may name another disk the next
         time this config is installed, and show the by-id or by-path link of the same disk to use instead (ADR-0012).
@@ -1292,7 +1292,7 @@ class InstallSpec(_StrictModel):
     `apply` refuses to run if this spec differs from the one recorded at install time.
     """
 
-    disks: DiskConfig
+    storage: StorageConfig
 
     def snapshot(self) -> dict[str, Any]:
         """
@@ -1301,18 +1301,18 @@ class InstallSpec(_StrictModel):
         Normalized, defaults included, so a field left out and the same field set to its default compare equal; plain
         JSON data, so it is stored and compared without validating it back. Left out is what doesn't shape the
         installed system, so that changing it is not refused as an install-time change:
-        - `disks.disk`: the installed disk is identified by its partition table identifier instead, so naming it by
+        - `storage.disk`: the installed disk is identified by its partition table identifier instead, so naming it by
           another path is not a change (ADR-0012);
-        - `disks.encryption.passphrase_env_var`: only `install` reads the passphrase;
-        - `disks.lvm_config` outside the LVM layout, which creates no volume group.
+        - `storage.encryption.passphrase_env_var`: only `install` reads the passphrase;
+        - `storage.lvm_config` outside the LVM layout, which creates no volume group.
 
         Returns:
             The spec as JSON data, without those fields.
         """
-        disks_exclude: dict[str, Any] = {"disk": True, "encryption": {"passphrase_env_var": True}}
-        if self.disks.layout != PartitionLayoutEnum.LVM:
-            disks_exclude["lvm_config"] = True
-        return self.model_dump(mode="json", exclude={"disks": disks_exclude})
+        storage_exclude: dict[str, Any] = {"disk": True, "encryption": {"passphrase_env_var": True}}
+        if self.storage.layout != PartitionLayoutEnum.LVM:
+            storage_exclude["lvm_config"] = True
+        return self.model_dump(mode="json", exclude={"storage": storage_exclude})
 
 
 class SystemSpec(_StrictModel):

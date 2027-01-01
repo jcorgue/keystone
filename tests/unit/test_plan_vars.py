@@ -113,7 +113,7 @@ def test_config_values_reach_ansible(full_plan):
     """
     ansible_vars = full_plan.ansible_vars
 
-    assert ansible_vars["disks"]["layout"] == "lvm"
+    assert ansible_vars["storage"]["layout"] == "lvm"
     assert ansible_vars["network"]["hostname"] == "box"
     assert ansible_vars["system"]["user"]["name"] == "tester"
     assert ansible_vars["security"]["ssh"]["ssh_port"] == 2222
@@ -126,7 +126,7 @@ def test_unset_values_are_left_out(plan_for, install_data, system_data):
     ansible_vars = plan_for(install_data, system_data).ansible_vars
 
     assert "domain" not in ansible_vars["network"]
-    assert "swap" not in ansible_vars["disks"]["partitions"]
+    assert "swap" not in ansible_vars["storage"]["partitions"]
 
 
 def test_ansible_vars_are_json_serializable(full_plan):
@@ -162,7 +162,7 @@ def test_base_system_packages(plan_for, install_data, system_data, layout):
     """
     Test that pacstrap installs the base system, and the LVM tools only for an LVM layout.
     """
-    install_data["disks"]["layout"] = layout
+    install_data["storage"]["layout"] = layout
     base_system_packages = plan_for(install_data, system_data).ansible_vars["base_system_packages"]
 
     assert {"base", "linux"} <= set(base_system_packages)
@@ -219,7 +219,7 @@ def test_vgs_to_wipe_disk_given_by_link(secrets_env, plan_for, disk_by_id, syste
     ansible_vars = plan_for(disk_by_id, system_data).ansible_vars
 
     assert ansible_vars["vgs_to_wipe"] == ["vg0"]
-    assert ansible_vars["disks"]["disk"] == DISK_BY_ID
+    assert ansible_vars["storage"]["disk"] == DISK_BY_ID
 
 
 def test_crypts_to_close(secrets_env, plan_for, install_data, system_data):
@@ -272,9 +272,9 @@ def test_mkinitcpio_hooks(plan_for, install_data, system_data, layout, encrypted
 
     `resume` is only there when there is swap the initramfs can reach: any LVM layout, or an unencrypted standard one.
     """
-    install_data["disks"].update({"layout": layout, "encryption": {"enabled": encrypted}})
+    install_data["storage"].update({"layout": layout, "encryption": {"enabled": encrypted}})
     if swap:
-        install_data["disks"]["partitions"]["swap"] = "4 GiB"
+        install_data["storage"]["partitions"]["swap"] = "4 GiB"
     ansible_vars = plan_for(install_data, system_data).ansible_vars
 
     assert ansible_vars["mkinitcpio_hooks"] == [*_BASE_HOOKS, *extra_hooks, "filesystems", "fsck"]
@@ -561,7 +561,7 @@ def test_secrets_read_custom_env_vars(secrets_env, plan_for, full_install, full_
     """
     Test that secrets come from the configured variables, not the defaults.
     """
-    full_install["disks"]["encryption"]["passphrase_env_var"] = "MY_LUKS"
+    full_install["storage"]["encryption"]["passphrase_env_var"] = "MY_LUKS"
     full_system["network"]["wifi"]["passphrase_env_var"] = "MY_PSK"
     secrets_env.env.update({"MY_LUKS": "custom-luks", "MY_PSK": "custom-psk"})
 
@@ -585,7 +585,7 @@ def test_secret_env_vars(plan_for, install_data, system_data, wifi, encrypted, e
     """
     Test that only the variables of enabled features are listed for blanking.
     """
-    install_data["disks"]["encryption"] = {"enabled": encrypted}
+    install_data["storage"]["encryption"] = {"enabled": encrypted}
     system_data["network"] = {"wifi": {"enabled": wifi, "ssid": WIFI_SSID}}
 
     assert plan_for(install_data, system_data).secret_env_vars == expected
@@ -602,7 +602,7 @@ def test_secrets_missing_env_var_is_a_bug(
     Test that reaching the plan without a secret the contract requires fails loudly: it means validation was skipped.
     """
     if section == "encryption":
-        install_data["disks"]["encryption"] = {"enabled": True}
+        install_data["storage"]["encryption"] = {"enabled": True}
     else:
         system_data["network"] = {"wifi": {"enabled": True, "ssid": WIFI_SSID}}
     install = make_install(install_data, schema_only=True)
@@ -662,7 +662,7 @@ def test_managed_never_holds_always_installed_packages(plan_for, install_data, s
     Test that a package keystone installs anyway is never recorded, even when the config declares it or derives it, in
     any layout: the base packages, `bash` as the shell, GRUB, `lvm2`, NetworkManager, and `git` as paru's dependency.
     """
-    install_data["disks"]["layout"] = layout
+    install_data["storage"]["layout"] = layout
     system_data["system"]["user"]["shell"] = "bash"
     system_data["packages"] = {
         "install_paru": True,

@@ -18,7 +18,7 @@ def minimal_install_data() -> dict[str, Any]:
     Smallest valid `InstallSpec` data: only the required keys, everything else falls back to its default.
     """
     return {
-        "disks": {
+        "storage": {
             "disk": DISK,
             "partitions": {"boot": "512 MiB", "root": "40 GiB"},
         },
@@ -37,7 +37,7 @@ def full_install_data() -> dict[str, Any]:
     `InstallSpec` data that sets every key, enabling every optional feature.
     """
     return {
-        "disks": {
+        "storage": {
             "disk": DISK,
             "layout": "lvm",
             "partitions": {

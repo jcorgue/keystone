@@ -181,7 +181,7 @@ def test_print_validation_errors_multiple(console):
 
 def test_print_validation_errors_nested_location(console):
     """
-    Test that nested locations are joined with dots, e.g. `disks.partitions.root`.
+    Test that nested locations are joined with dots, e.g. `storage.partitions.root`.
     """
 
     class Outer(BaseModel):
@@ -223,7 +223,7 @@ def test_print_invalid_config_groups_per_file(console):
     """
     err = InvalidConfig(
         {
-            "hosts/a/disks.yml": _validation_error({"name": "a b", "port": 22}).errors(),
+            "hosts/a/storage.yml": _validation_error({"name": "a b", "port": 22}).errors(),
             "hosts/a/config.yml": _validation_error({"name": "ok", "port": "x"}).errors(),
         }
     )
@@ -231,8 +231,8 @@ def test_print_invalid_config_groups_per_file(console):
     lines = [line.strip("│ ") for line in console.export_text().splitlines()]
 
     assert "2 validation errors" in lines
-    disks, config = lines.index("hosts/a/disks.yml"), lines.index("hosts/a/config.yml")
-    assert lines[disks + 1 : config] == ["name", "must not contain spaces"]
+    storage, config = lines.index("hosts/a/storage.yml"), lines.index("hosts/a/config.yml")
+    assert lines[storage + 1 : config] == ["name", "must not contain spaces"]
     assert lines[config + 1] == "port"
 
 

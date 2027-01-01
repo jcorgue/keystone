@@ -226,7 +226,7 @@ def test_validate_unparseable_file(live_system, runner, tmp_path):
     """
     repo = tmp_path / "repo"
     shutil.copytree(VALID_REPO, repo)
-    (repo / "hosts" / VALID_HOST / "config.yml").write_text("disks: [unclosed\n")
+    (repo / "hosts" / VALID_HOST / "config.yml").write_text("storage: [unclosed\n")
     result = _validate(runner, repo=repo)
 
     assert result.exit_code == 12
@@ -660,12 +660,12 @@ def test_install_prints_summary(install, install_env, repo, args, followed, labe
     result = install(*args, repo=repo)
     lines = [" ".join(line.strip("│ ").split()) for line in result.stdout.splitlines()]
     ref = args[1] if args else "main"
-    disks = install_env.install_spec.disks
+    storage = install_env.install_spec.storage
 
     assert result.exit_code == 0
     assert f"Host {VALID_HOST}" in lines
-    assert f"Disk {disks.disk}" in lines
-    assert f"Layout {disks.layout}" in lines
+    assert f"Disk {storage.disk}" in lines
+    assert f"Layout {storage.layout}" in lines
     assert f"User {install_env.system_spec.system.user.name}" in lines
     assert f"Commit {HEAD_COMMIT[:12]} ({ref})" in lines
     assert f"{label} {followed}" in lines
@@ -676,13 +676,13 @@ def test_install_summary_encrypted(secrets_env, install, install_env, make_insta
     """
     Test that the summary says the disk is encrypted.
     """
-    install_data["disks"]["encryption"] = {"enabled": True}
+    install_data["storage"]["encryption"] = {"enabled": True}
     install_env.install_spec = make_install(install_data)
     install_env.load_host_config.return_value = (install_env.install_spec, install_env.system_spec)
     result = install()
 
     assert result.exit_code == 0
-    assert f"{install_env.install_spec.disks.layout}, encrypted" in result.stdout
+    assert f"{install_env.install_spec.storage.layout}, encrypted" in result.stdout
 
 
 def _written_state(install_env: SimpleNamespace) -> State:

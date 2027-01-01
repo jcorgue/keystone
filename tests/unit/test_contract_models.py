@@ -10,10 +10,10 @@ import yaml
 from pydantic import ValidationError
 
 from keystone.contract import (
-    DiskConfig,
     LVMConfig,
     MachineConfig,
     SSHPermitRootLoginEnum,
+    StorageConfig,
 )
 from keystone.exceptions import (
     CheckSkipped,
@@ -82,7 +82,7 @@ _PROBES = (
 
 def _error_locations(exc_info: pytest.ExceptionInfo[ValidationError]) -> list[tuple]:
     """
-    Return the location of every error in a ValidationError, e.g. ("disks", "partitions", "root").
+    Return the location of every error in a ValidationError, e.g. ("storage", "partitions", "root").
     """
     return [error["loc"] for error in exc_info.value.errors()]
 
@@ -119,10 +119,10 @@ def test_schema_1_keeps_its_meaning(make_install, make_system):
     )
 
 
-@pytest.mark.parametrize("kind, section", [("install", "disks"), ("system", "system")])
+@pytest.mark.parametrize("kind, section", [("install", "storage"), ("system", "system")])
 def test_config_required_sections(request, kind, section):
     """
-    Test that `disks` (`InstallSpec`) and `system` (`SystemSpec`) are required: they hold the only keys without a
+    Test that `storage` (`InstallSpec`) and `system` (`SystemSpec`) are required: they hold the only keys without a
     default.
     """
     make, data = _spec_fixtures(request, kind)
@@ -137,10 +137,10 @@ def test_config_required_sections(request, kind, section):
 @pytest.mark.parametrize(
     "kind, path",
     [
-        ("install", ("disks", "disk")),
-        ("install", ("disks", "partitions")),
-        ("install", ("disks", "partitions", "boot")),
-        ("install", ("disks", "partitions", "root")),
+        ("install", ("storage", "disk")),
+        ("install", ("storage", "partitions")),
+        ("install", ("storage", "partitions", "boot")),
+        ("install", ("storage", "partitions", "root")),
         ("system", ("system", "user")),
         ("system", ("system", "user", "name")),
         ("system", ("system", "user", "password")),
@@ -165,7 +165,7 @@ def test_config_required_keys(request, kind, path):
 @pytest.mark.parametrize(
     "kind, path",
     [
-        ("install", ("disks", "layout")),
+        ("install", ("storage", "layout")),
         ("system", ("security",)),
         ("system", ("packages",)),
         ("system", ("desktop",)),
@@ -203,11 +203,11 @@ def test_config_null_values_fall_back_to_defaults(request, kind, path):
     "kind, path",
     [
         ("install", ("dekstop_env",)),  # Typo at top level
-        ("install", ("disks", "encryption", "enabeld")),  # Typo nested
+        ("install", ("storage", "encryption", "enabeld")),  # Typo nested
         ("install", ("network",)),  # Belongs to SystemSpec
         ("system", ("packages", "extar")),
         ("system", ("system", "user", "passwd")),
-        ("system", ("disks",)),  # Belongs to InstallSpec
+        ("system", ("storage",)),  # Belongs to InstallSpec
         ("system", ("extras",)),  # Not a section
     ],
 )
@@ -255,8 +255,8 @@ def test_schema_only_skips_every_live_check(
 @pytest.mark.parametrize(
     "kind, locations",
     [
-        # No secrets are set, so `disks.encryption` fails first and the disk check on `disks` itself never runs
-        ("install", {("disks", "encryption")}),
+        # No secrets are set, so `storage.encryption` fails first and the disk check on `storage` itself never runs
+        ("install", {("storage", "encryption")}),
         ("system", {("network", "wifi"), ("system",), ("packages", "video_drivers"), ("packages", "extra")}),
     ],
 )
@@ -294,7 +294,7 @@ _PASSPHRASES = pytest.mark.parametrize(
     [
         pytest.param(
             "install",
-            ("disks", "encryption"),
+            ("storage", "encryption"),
             {"enabled": True},
             LUKS_ENV_VAR,
             LUKS_PASSPHRASE,
@@ -389,7 +389,7 @@ def test_encryption_disabled_ignores_env_var(make_install, install_data):
     """
     Test that disabled encryption never asks for the passphrase variable.
     """
-    install_data["disks"]["encryption"] = {"enabled": False}
+    install_data["storage"]["encryption"] = {"enabled": False}
     make_install(install_data)
 
 
@@ -435,12 +435,12 @@ def test_lvm_config_rejects_invalid_names(make_install, install_data, field):
     """
     Test that every LVM name is checked against lvm(8) rules.
     """
-    install_data["disks"]["lvm_config"] = {field: "snapshot"}
+    install_data["storage"]["lvm_config"] = {field: "snapshot"}
 
     with pytest.raises(ValidationError) as exc_info:
         make_install(install_data, schema_only=True)
 
-    assert ("disks", "lvm_config", field) in _error_locations(exc_info)
+    assert ("storage", "lvm_config", field) in _error_locations(exc_info)
 
 
 @pytest.mark.parametrize("schema_only", [False, True])
@@ -456,14 +456,14 @@ def test_lvm_config_rejects_duplicate_lv_names(
     make_install: Callable, install_data: dict, names: dict[str, str], fields: tuple[str, ...], schema_only: bool
 ) -> None:
     """Report every field sharing an LV name, including fields that took their default."""
-    install_data["disks"]["lvm_config"] = names
+    install_data["storage"]["lvm_config"] = names
 
     with pytest.raises(ValidationError) as exc_info:
         make_install(install_data, schema_only=schema_only)
 
     assert validation_errors(exc_info.value) == [
         (
-            ("disks", "lvm_config"),
+            ("storage", "lvm_config"),
             "duplicate_lv_name",
             {"name": next(iter(names.values())), "fields": ", ".join(fields)},
         )
@@ -477,7 +477,7 @@ def test_lvm_config_allows_vg_and_lv_to_share_a_name() -> None:
 
 
 # ----------------------
-# Tests - DiskConfig
+# Tests - StorageConfig
 # ----------------------
 
 
@@ -490,7 +490,7 @@ def test_disk_not_found(live_system, make_install, install_data):
     with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
 
-    assert validation_errors(exc_info.value) == [(("disks",), "disk_not_found", {"disk": DISK})]
+    assert validation_errors(exc_info.value) == [(("storage",), "disk_not_found", {"disk": DISK})]
     live_system.disk_usable_space.assert_not_called()
 
 
@@ -499,7 +499,7 @@ def test_disk_space_depends_on_layout(secrets_env, make_install, install_data, l
     """
     Test that the usable space is asked for with the layout and encryption of the config.
     """
-    install_data["disks"].update({"layout": layout, "encryption": {"enabled": encrypted}})
+    install_data["storage"].update({"layout": layout, "encryption": {"enabled": encrypted}})
     make_install(install_data)
 
     secrets_env.disk_usable_space.assert_called_once_with(DISK, is_encrypted=encrypted, is_lvm=layout == "lvm")
@@ -523,7 +523,7 @@ def test_disk_requested_exceeds_available(live_system, make_install, install_dat
         make_install(install_data)
 
     assert validation_errors(exc_info.value) == [
-        (("disks",), "disk_too_small", {"disk": DISK, "requested": "40.5 GiB", "available": "40 GiB"})
+        (("storage",), "disk_too_small", {"disk": DISK, "requested": "40.5 GiB", "available": "40 GiB"})
     ]
 
 
@@ -532,13 +532,13 @@ def test_disk_counts_every_fixed_partition(live_system, make_install, install_da
     Test that swap, var and home count towards the requested total.
     """
     live_system.disk_usable_space.return_value = 60 * GIB
-    install_data["disks"]["partitions"].update({"boot": "1 GiB", "swap": "4 GiB", "var": "5 GiB", "home": "11 GiB"})
+    install_data["storage"]["partitions"].update({"boot": "1 GiB", "swap": "4 GiB", "var": "5 GiB", "home": "11 GiB"})
 
     with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
 
     assert validation_errors(exc_info.value) == [
-        (("disks",), "disk_too_small", {"disk": DISK, "requested": "61 GiB", "available": "60 GiB"})
+        (("storage",), "disk_too_small", {"disk": DISK, "requested": "61 GiB", "available": "60 GiB"})
     ]
 
 
@@ -547,9 +547,9 @@ def test_disk_rest_of_disk_partition(live_system, make_install, install_data, pa
     """
     Test that any partition can take the rest of the disk, which is excluded from the requested total.
     """
-    install_data["disks"]["partitions"][partition] = "100%FREE"
+    install_data["storage"]["partitions"][partition] = "100%FREE"
     if partition != "root":
-        install_data["disks"]["partitions"]["root"] = "40 GiB"
+        install_data["storage"]["partitions"]["root"] = "40 GiB"
     make_install(install_data)
 
 
@@ -559,12 +559,12 @@ def test_disk_rest_of_disk_only_once(make_install, install_data, schema_only):
     Test that two partitions can't both take the rest of the disk, in schema-only validation too: the rule doesn't
     depend on the machine.
     """
-    install_data["disks"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
+    install_data["storage"]["partitions"].update({"root": "100%FREE", "home": "100%FREE"})
 
     with pytest.raises(ValidationError) as exc_info:
         make_install(install_data, schema_only=schema_only)
 
-    assert (("disks", "partitions"), "several_rest_of_disk", {"keyword": "100%FREE"}) in validation_errors(
+    assert (("storage", "partitions"), "several_rest_of_disk", {"keyword": "100%FREE"}) in validation_errors(
         exc_info.value
     )
 
@@ -587,7 +587,7 @@ def test_disk_rest_of_disk_minimum(
     """
     partitions = {"boot": "512 MiB", "root": "40 GiB"}
     partitions[partition] = "100%FREE"
-    install_data["disks"]["partitions"] = partitions
+    install_data["storage"]["partitions"] = partitions
     fixed = sum(512 * MIB if name == "boot" else 40 * GIB for name in partitions if name != partition)
 
     live_system.disk_usable_space.return_value = fixed + minimum
@@ -599,7 +599,7 @@ def test_disk_rest_of_disk_minimum(
 
     assert validation_errors(exc_info.value) == [
         (
-            ("disks",),
+            ("storage",),
             "rest_of_disk_too_small",
             {"disk": DISK, "partition": partition, "minimum": minimum_text, "left": short_text},
         )
@@ -638,7 +638,7 @@ def test_vg_name_taken_on_another_disk(live_system, make_install, install_data, 
     with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
 
-    assert validation_errors(exc_info.value) == [(("disks",), "vg_name_taken", {"vg": "vg0", "other_disks": disks})]
+    assert validation_errors(exc_info.value) == [(("storage",), "vg_name_taken", {"vg": "vg0", "other_disks": disks})]
 
 
 def test_vg_name_not_checked_without_lvm(live_system, make_install, install_data):
@@ -646,7 +646,7 @@ def test_vg_name_not_checked_without_lvm(live_system, make_install, install_data
     Test that the standard layout, which creates no volume group, accepts a volume group with the configured name on
     another disk.
     """
-    install_data["disks"]["layout"] = "standard"
+    install_data["storage"]["layout"] = "standard"
     live_system.list_volume_groups.return_value = {"vg0": {"/dev/sdb"}}
 
     make_install(install_data)
@@ -664,14 +664,14 @@ def test_vg_shared_with_another_disk(live_system, make_install, install_data, la
     """
     Test that a volume group spanning the target disk and other disks fails in every layout, naming those disks.
     """
-    install_data["disks"]["layout"] = layout
+    install_data["storage"]["layout"] = layout
     live_system.list_volume_groups.return_value = volume_groups
 
     with pytest.raises(ValidationError) as exc_info:
         make_install(install_data)
 
     assert validation_errors(exc_info.value) == [
-        (("disks",), "vg_spans_disks", {"vg": "data", "disk": DISK, "other_disks": disks})
+        (("storage",), "vg_spans_disks", {"vg": "data", "disk": DISK, "other_disks": disks})
     ]
 
 
@@ -680,7 +680,7 @@ def test_vg_only_on_target_disk(live_system, make_install, install_data, layout)
     """
     Test that volume groups only on the target disk, which the install wipes, are accepted in every layout.
     """
-    install_data["disks"]["layout"] = layout
+    install_data["storage"]["layout"] = layout
     live_system.list_volume_groups.return_value = {"vg0": {DISK}, "data": {DISK}}
 
     make_install(install_data)
@@ -692,14 +692,14 @@ def test_vg_shared_with_another_disk_given_by_link(live_system, make_install, di
     Test that a volume group spanning the target disk and another one fails when the disk is given by a link too:
     `pvs` reports the kernel's path, and the error names the disk as the config does.
     """
-    disk_by_id["disks"]["layout"] = layout
+    disk_by_id["storage"]["layout"] = layout
     live_system.list_volume_groups.return_value = {"data": {DISK, "/dev/sdb"}}
 
     with pytest.raises(ValidationError) as exc_info:
         make_install(disk_by_id)
 
     assert validation_errors(exc_info.value) == [
-        (("disks",), "vg_spans_disks", {"vg": "data", "disk": DISK_BY_ID, "other_disks": "/dev/sdb"})
+        (("storage",), "vg_spans_disks", {"vg": "data", "disk": DISK_BY_ID, "other_disks": "/dev/sdb"})
     ]
 
 
@@ -726,7 +726,7 @@ def test_disk_rejects_unknown_layout(make_install, install_data):
     """
     Test that only the standard and LVM layouts exist.
     """
-    install_data["disks"]["layout"] = "btrfs"
+    install_data["storage"]["layout"] = "btrfs"
 
     with pytest.raises(ValidationError):
         make_install(install_data, schema_only=True)
@@ -1204,23 +1204,23 @@ def test_machine_rejects_unknown_keys():
 
 def test_snapshot_leaves_out_only_the_disk(make_install, full_install):
     """
-    Test that the snapshot of the LVM layout holds every disk setting but `disks.disk`, which is compared by identity
+    Test that the snapshot of the LVM layout holds every disk setting but `storage.disk`, which is compared by identity
     instead, and the passphrase variable, which only `install` reads.
     """
     snapshot = make_install(full_install, schema_only=True).snapshot()
 
-    assert set(snapshot["disks"]) == set(DiskConfig.model_fields) - {"disk"}
-    assert snapshot["disks"]["encryption"] == {"enabled": True}
+    assert set(snapshot["storage"]) == set(StorageConfig.model_fields) - {"disk"}
+    assert snapshot["storage"]["encryption"] == {"enabled": True}
 
 
 def test_snapshot_without_lvm_leaves_out_lvm_config(make_install, install_data):
     """
     Test that outside the LVM layout the snapshot has no `lvm_config`, which creates nothing there.
     """
-    install_data["disks"]["layout"] = "standard"
+    install_data["storage"]["layout"] = "standard"
     snapshot = make_install(install_data, schema_only=True).snapshot()
 
-    assert "lvm_config" not in snapshot["disks"]
+    assert "lvm_config" not in snapshot["storage"]
 
 
 @pytest.mark.parametrize(
@@ -1237,10 +1237,10 @@ def test_snapshot_ignores_what_doesnt_shape_the_system(make_install, install_dat
     Test that changing a setting that doesn't shape the installed system leaves the snapshot as it was. The layout is
     standard, where `lvm_config` creates nothing.
     """
-    install_data["disks"]["layout"] = "standard"
+    install_data["storage"]["layout"] = "standard"
     before = make_install(install_data, schema_only=True).snapshot()
     *parents, key = path
-    section = install_data["disks"]
+    section = install_data["storage"]
     for parent in parents:
         section = section.setdefault(parent, {})
     section[key] = value
@@ -1254,9 +1254,9 @@ def test_snapshot_includes_defaults(make_install, install_data):
     so a field left out and the same field set to its default compare equal.
     """
     snapshot = make_install(install_data, schema_only=True).snapshot()
-    explicit = {"disks": {"disk": DISK, **snapshot["disks"]}}
+    explicit = {"storage": {"disk": DISK, **snapshot["storage"]}}
 
-    assert snapshot["disks"]["encryption"] == {"enabled": False}
+    assert snapshot["storage"]["encryption"] == {"enabled": False}
     assert make_install(explicit, schema_only=True).snapshot() == snapshot
 
 
@@ -1264,9 +1264,9 @@ def test_snapshot_ignores_how_a_size_is_written(make_install, install_data):
     """
     Test that equivalent sizes give the same snapshot, so rewriting one isn't an install-time change.
     """
-    install_data["disks"]["partitions"] = {"boot": "1 GiB", "root": "40 GiB", "home": "100%FREE"}
+    install_data["storage"]["partitions"] = {"boot": "1 GiB", "root": "40 GiB", "home": "100%FREE"}
     before = make_install(install_data, schema_only=True).snapshot()
-    install_data["disks"]["partitions"] = {"boot": "1024 mib", "root": "40960 MiB", "home": "100%FREE"}
+    install_data["storage"]["partitions"] = {"boot": "1024 mib", "root": "40960 MiB", "home": "100%FREE"}
 
     assert make_install(install_data, schema_only=True).snapshot() == before
 
@@ -1278,7 +1278,7 @@ def test_snapshot_is_json_data(make_install, full_install):
     snapshot = make_install(full_install, schema_only=True).snapshot()
 
     assert json.loads(json.dumps(snapshot)) == snapshot
-    assert type(snapshot["disks"]["layout"]) is str
+    assert type(snapshot["storage"]["layout"]) is str
 
 
 @pytest.mark.parametrize(
@@ -1294,10 +1294,10 @@ def test_snapshot_changes_with_the_install_config(make_install, install_data, se
     Test that a change to an install setting shows in the snapshot, so `apply` can refuse it.
     """
     before = make_install(install_data, schema_only=True).snapshot()
-    install_data["disks"].setdefault(section, {})[key] = value
+    install_data["storage"].setdefault(section, {})[key] = value
     after = make_install(install_data, schema_only=True).snapshot()
 
-    assert after["disks"][section][key] == value
+    assert after["storage"][section][key] == value
     assert after != before
 
 
@@ -1306,11 +1306,11 @@ def test_snapshot_changes_with_the_layout(make_install, install_data, before, af
     """
     Test that switching the layout either way changes the snapshot, though `lvm_config` only shows in one of them.
     """
-    install_data["disks"]["layout"] = before
+    install_data["storage"]["layout"] = before
     old = make_install(install_data, schema_only=True).snapshot()
-    install_data["disks"]["layout"] = after
+    install_data["storage"]["layout"] = after
 
-    assert make_install(install_data, schema_only=True).snapshot()["disks"]["layout"] != old["disks"]["layout"]
+    assert make_install(install_data, schema_only=True).snapshot()["storage"]["layout"] != old["storage"]["layout"]
 
 
 # ----------------------
@@ -1332,8 +1332,8 @@ def test_hibernation_warning(make_install, install_data, layout, encrypted, swap
     Test that only the standard layout with encryption and swap warns that it can't hibernate, in schema-only
     validation, as the config alone decides it. Any other config warns nothing: an unexpected warning fails the test.
     """
-    install_data["disks"].update({"layout": layout, "encryption": {"enabled": encrypted}})
-    install_data["disks"]["partitions"]["swap"] = swap
+    install_data["storage"].update({"layout": layout, "encryption": {"enabled": encrypted}})
+    install_data["storage"]["partitions"]["swap"] = swap
 
     if (layout, encrypted, swap) == ("standard", True, "4 GiB"):
         with pytest.warns(UnableToHibernate):
@@ -1347,7 +1347,7 @@ def test_unstable_disk_name_warning(live_system, make_install, install_data, dis
     """
     Test that a disk not given by a by-id or by-path link warns, offering the stable link of the same disk.
     """
-    install_data["disks"]["disk"] = disk
+    install_data["storage"]["disk"] = disk
     live_system.disk_stable_path.return_value = DISK_BY_ID
 
     with pytest.warns(UnstableDiskName) as record:
@@ -1371,7 +1371,7 @@ def test_stable_disk_name_not_checked(live_system, make_install, install_data, d
     """
     Test that a disk given by a by-id or by-path link neither warns nor looks for another link.
     """
-    install_data["disks"]["disk"] = disk
+    install_data["storage"]["disk"] = disk
     make_install(install_data)
 
     live_system.disk_stable_path.assert_not_called()

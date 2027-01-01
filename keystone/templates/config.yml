@@ -3,14 +3,14 @@
 # The whole config of this host. To split it, move sections to other files and list them here, relative to this one:
 #
 #   imports:
-#     - disks.yml
+#     - storage.yml
 #
 # What several hosts share can go in hosts/common/config.yml: it is loaded for every host, and this file wins over it.
 #
 # Required:
-#   - disks.disk
-#   - disks.partitions.boot
-#   - disks.partitions.root
+#   - storage.disk
+#   - storage.partitions.boot
+#   - storage.partitions.root
 #   - system.user.name
 #   - system.user.password
 #
@@ -18,7 +18,7 @@
 
 # Install-time config: disk layout, partitions and encryption can only be applied by installing the system.
 # It can't change after installation: `keystone apply` refuses to run if it differs from what was installed.
-disks:
+storage:
   disk: $disk # Required - must be a valid disk. ALL ITS DATA IS ERASED on install
 
   layout: lvm # Optional - Choose one of: standard | lvm - Default: lvm - With encryption, only lvm can hibernate
@@ -36,7 +36,7 @@ disks:
     enabled: false # Optional - Default: false - Encrypts every partition but boot, swap included - If true, export the env var below before `keystone install`
     passphrase_env_var: KEYSTONE_LUKS_PASSPHRASE # Optional - Default: KEYSTONE_LUKS_PASSPHRASE - Read from this env var, never stored here
 
-  lvm_config: # Optional - Only used if disks.layout = lvm
+  lvm_config: # Optional - Only used if storage.layout = lvm
     vg_name: vg0 # Optional - Default: vg0
     # Logical volume names must be distinct, including any left at their defaults.
     lv_root_name: lv_root # Optional - Default: lv_root

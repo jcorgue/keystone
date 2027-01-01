@@ -1,5 +1,5 @@
 # Smallest valid config of schema 1: what expected.json has besides these values are defaults
-disks:
+storage:
   disk: /dev/vda
   partitions:
     boot: 512 MiB

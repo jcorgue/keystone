@@ -37,20 +37,20 @@
 
 - name: Wipe all filesystem and LUKS signatures from the disk
   ansible.builtin.command:
-    argv: [wipefs, --all, --force, '{{ keystone.disks.disk }}']
+    argv: [wipefs, --all, --force, '{{ keystone.storage.disk }}']
   register: _wipefs
   changed_when: _wipefs.stdout | length > 0
 
 - name: Discard all blocks from the disk (if supported)
   ansible.builtin.command:
-    argv: [blkdiscard, '{{ keystone.disks.disk }}']
+    argv: [blkdiscard, '{{ keystone.storage.disk }}']
   register: _blkdiscard
   changed_when: _blkdiscard.rc == 0
   failed_when: false
 
 - name: Remove GPT and MBR partition tables
   ansible.builtin.command:
-    argv: [sgdisk, --zap-all, '{{ keystone.disks.disk }}']
+    argv: [sgdisk, --zap-all, '{{ keystone.storage.disk }}']
   register: _sgdisk
   changed_when: _sgdisk.rc == 0
 
@@ -60,7 +60,7 @@
 
 - name: Force the kernel to reread the partition table
   ansible.builtin.command:
-    argv: [partprobe, '{{ keystone.disks.disk }}']
+    argv: [partprobe, '{{ keystone.storage.disk }}']
   changed_when: false
 
 - name: Synchronise pending udev events

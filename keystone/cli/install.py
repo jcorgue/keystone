@@ -141,7 +141,7 @@ def _write_state(install_spec: InstallSpec, system_spec: SystemSpec, plan: Plan,
         InstalledDiskUnidentified: If the disk has no partition table identifier to record.
         StateNotWritten: If the state file can't be written.
     """
-    disk = install_spec.disks.disk
+    disk = install_spec.storage.disk
     ptuuid = disk_ptuuid(disk)
     if ptuuid is None:
         raise InstalledDiskUnidentified(disk)
@@ -189,15 +189,15 @@ def _print_summary(
         commit: The full commit of the config repo that was installed.
         remote: Whether the repo was a URL, which the machine follows directly.
     """
-    disks = install_spec.disks
-    layout = f"{disks.layout}, encrypted" if disks.encryption.enabled else str(disks.layout)
+    storage = install_spec.storage
+    layout = f"{storage.layout}, encrypted" if storage.encryption.enabled else str(storage.layout)
 
     table = Table(show_header=False, box=None, padding=(0, 2, 0, 0))
     table.add_column(style="bold")
     table.add_column()
     rows = [
         ("Host", host),
-        ("Disk", disks.disk),
+        ("Disk", storage.disk),
         ("Layout", layout),
         ("User", user),
         ("Commit", f"{commit[:_SHORT_COMMIT_LENGTH]} ({machine.ref})"),
@@ -282,7 +282,7 @@ def install(
         clone_from = Path(repo).resolve()
 
     skipped = _roles_before(from_role) if from_role else (skip_roles or [])
-    disk = install_spec.disks.disk
+    disk = install_spec.storage.disk
 
     # Decided here only: the `setup_disks` role wipes the disk when told to
     wipe_disk = _Role.SETUP_DISKS not in skipped and (force_wipe or not disk_setup_done())

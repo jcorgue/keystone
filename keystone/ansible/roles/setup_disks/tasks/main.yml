@@ -9,7 +9,7 @@
   block:
     - ansible.builtin.import_tasks: create_partitions.yml
     - ansible.builtin.import_tasks: init_luks.yml
-      when: keystone.disks.encryption.enabled
+      when: keystone.storage.encryption.enabled
     - ansible.builtin.import_tasks: init_lvm.yml
       when: keystone.lvm_enabled
     - ansible.builtin.import_tasks: init_swap.yml
