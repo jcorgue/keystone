@@ -38,7 +38,7 @@ def _render_into(path: Path, answers: RepoAnswers = ANSWERS) -> Path:
     """
     Render a repo into a directory, without git, and return the directory.
     """
-    for relative, content in scaffold.render_repo(answers).items():
+    for relative, content in scaffold._render_repo(answers).items():
         (path / relative).parent.mkdir(parents=True, exist_ok=True)
         (path / relative).write_text(content)
     return path
@@ -92,7 +92,7 @@ def test_hash_matches_openssl():
 
 
 # ----------------------
-# Tests - render_repo
+# Tests - _render_repo
 # ----------------------
 
 
@@ -100,7 +100,7 @@ def test_render_repo_layout():
     """
     Test that the repo holds the manifest and the host's config.
     """
-    assert set(scaffold.render_repo(ANSWERS)) == {
+    assert set(scaffold._render_repo(ANSWERS)) == {
         Path("keystone.yml"),
         Path("hosts/laptop/config.yml"),
     }
@@ -217,9 +217,9 @@ def test_create_repo_invalid_template(real_git, monkeypatch, tmp_path):
     """
     Test that a template out of sync with the contract fails before anything is committed or left behind.
     """
-    rendered = scaffold.render_repo(ANSWERS)
+    rendered = scaffold._render_repo(ANSWERS)
     rendered[Path("hosts/laptop/config.yml")] += "unknown_section: true\n"
-    monkeypatch.setattr(scaffold, "render_repo", lambda answers: rendered)
+    monkeypatch.setattr(scaffold, "_render_repo", lambda answers: rendered)
 
     with pytest.raises(InvalidConfig):
         scaffold.create_repo(tmp_path / "config", ANSWERS)
