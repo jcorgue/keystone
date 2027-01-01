@@ -226,7 +226,7 @@ _DEFAULT_DRIVERS_MODE = DriversModeEnum.NONE
 # ----------------------
 
 
-def _convert_bytes_to_mib(size: int) -> int:
+def convert_bytes_to_mib(size: int) -> int:
     """
     Convert bytes to whole MiB, rounding down.
     """
@@ -273,13 +273,12 @@ def _format_bytes(size_bytes: int) -> str:
         str: A string like "512 MiB", "40 GiB" or "48.5 GiB".
     """
     gib = _UNIT_MULTIPLIERS_MAP["GIB"]
-    mib = _UNIT_MULTIPLIERS_MAP["MIB"]
 
     if size_bytes >= gib:
         hundredths = size_bytes * 100 // gib
         return f"{hundredths // 100}.{hundredths % 100:02d}".rstrip("0").rstrip(".") + " GiB"
 
-    return f"{size_bytes // mib} MiB"
+    return f"{convert_bytes_to_mib(size_bytes)} MiB"
 
 
 # ----------------------
@@ -396,7 +395,7 @@ def _size_validator(pattern: re.Pattern[str], min_size_bytes: int, err_msg: Lite
 
         # Normalize the size in MiB: 1 GiB, 1024 MiB, 01 GiB -> 1024 MiB in all cases. `apply` refuses any change to the
         # install snapshot, so writing the same size in another way must not look like one (ADR-0003)
-        size_mib = _convert_bytes_to_mib(size_bytes)
+        size_mib = convert_bytes_to_mib(size_bytes)
 
         return f"{size_mib} MiB"
 

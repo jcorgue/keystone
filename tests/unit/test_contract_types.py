@@ -36,6 +36,7 @@ from keystone.contract import (
     SSHPublicKey,
     Username,
     WiFiSSID,
+    convert_bytes_to_mib,
     convert_size_to_bytes,
 )
 from keystone.exceptions import ProbeToolMissing
@@ -89,6 +90,14 @@ def test_convert_size_to_bytes_invalid(size):
     """
     with pytest.raises(ValueError, match="does not match the expected size format"):
         convert_size_to_bytes(size)
+
+
+@pytest.mark.parametrize("size_bytes, expected", [(0, 0), (MIB - 1, 0), (MIB, 1), (2 * MIB - 1, 1), (GIB, 1024)])
+def test_convert_bytes_to_mib(size_bytes, expected):
+    """
+    Test that bytes are converted to whole MiB, rounding down.
+    """
+    assert convert_bytes_to_mib(size_bytes) == expected
 
 
 @pytest.mark.parametrize(
