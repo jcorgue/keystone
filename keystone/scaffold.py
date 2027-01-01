@@ -110,7 +110,7 @@ def write_manifest(path: Path) -> None:
         raise ManifestAlreadyExists(manifest_file) from e
 
 
-def render_repo(answers: RepoAnswers) -> dict[Path, str]:
+def _render_repo(answers: RepoAnswers) -> dict[Path, str]:
     """
     Render the files of a config repo with one host.
 
@@ -149,7 +149,7 @@ def create_repo(path: Path, answers: RepoAnswers) -> None:
     # Same filesystem as `path`, so the final rename is atomic. Removed on exit, with whatever is left inside
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=".keystone-init-") as tmp:
         staging = Path(tmp, "repo")
-        for relative, content in render_repo(answers).items():
+        for relative, content in _render_repo(answers).items():
             (staging / relative).parent.mkdir(parents=True, exist_ok=True)
             (staging / relative).write_text(content)
         load_host_config(staging, answers.host, schema_only=True)
