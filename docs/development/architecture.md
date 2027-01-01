@@ -42,7 +42,7 @@ config repo ──► loader (read) ──► contract (validate) ──► plan
 | `loader.py` | From the files of a config repo to validated models: the repo layout, reading the YAML, and which file each error belongs to |
 | `probe.py` | Read-only live-system queries (disks, locale, timezone, keymap, GPUs, pacman, environment variables). The only module that reads the environment. Never imports the models |
 | `repo.py` | Where the config repo comes from: local working tree or a temporary clone at a ref, and the committed-config check. The only module that runs git (it passes the environment through to git, but reads nothing from it) |
-| `scaffold.py` | Renders the templates in `templates/` into a new config repo and commits it (`keystone init`); hashes the password |
+| `scaffold.py` | Renders the templates in `templates/` into a new config repo and commits it (`keystone init`), or writes only the manifest in an existing one (`--manifest-only`); hashes the password |
 | `plan.py` | Turns a validated config into the concrete variables Ansible needs (partition table, mounts, LVM, LUKS, hooks, packages), grouped by the role or play that reads them |
 | `runner.py` | The **only** module that touches `ansible-runner` |
 | `state.py` | The state file, `/var/lib/keystone/state.json`: its models, how a run's generation is added, and its atomic write and versioned read (see [State](#state-target)) |
@@ -58,7 +58,7 @@ state is never validated against today's config rules.
 
 ## Config contract
 
-Defined entirely by the Pydantic models in `contract.py`. Anything that writes a config (a future `keystone init`)
+Defined entirely by the Pydantic models in `contract.py`. Anything that writes a config (`keystone init`)
 and anything that reads it use the same models, so they can't drift.
 
 The manifest has one root model, and the config of a host two (ADR-0002, ADR-0003):
@@ -123,6 +123,12 @@ The documented repo format lives only in [keystone/templates/](../../keystone/te
   content is refused before any question.
 - On the live ISO the repo is also validated against the machine; a mismatch (a disk too small for the template)
   is a warning, since the repo can be edited and committed before `install`.
+
+`keystone init --manifest-only [path]` writes only `keystone.yml`, the same one a new repo gets, in an existing directory
+(the current one by default). It is for the repos `init` didn't create: keystone knows the values of the manifest better
+than the user. It asks nothing, refuses a directory that already has a manifest and doesn't commit, as the repo is the
+user's. The error for a repo without a manifest names this command, without a path: with a URL or `--ref`, the directory
+keystone read is a temporary clone.
 
 `repo.checkout(source, ref)` decides which directory `load_host_config` reads. `install` and `validate` take the same
 `<repo>` and `--ref`:
