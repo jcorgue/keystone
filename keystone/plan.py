@@ -18,6 +18,7 @@ from .contract import (
     MachineConfig,
     SSHPermitRootLoginEnum,
     SystemSpec,
+    convert_bytes_to_mib,
     convert_size_to_bytes,
 )
 from .probe import (
@@ -147,13 +148,6 @@ _IWD_VERBATIM_SSID_PATTERN = re.compile(r"[A-Za-z0-9 _-]+")
 # ----------------------
 # Helper functions
 # ----------------------
-
-
-def _bytes_to_mib(b: int) -> int:
-    """
-    Convert bytes to MiB.
-    """
-    return b // (1024**2)
 
 
 def _wifi_profile_path(ssid: str) -> Path:
@@ -621,12 +615,12 @@ class Plan:
             size_bytes = convert_size_to_bytes(size_str)
 
             allocated_bytes += size_bytes
-            partition_size_map[part_name] = _bytes_to_mib(size_bytes)
+            partition_size_map[part_name] = convert_bytes_to_mib(size_bytes)
 
         # Allocate remaining space to the 100%FREE partition (if any)
         if dynamic_partition:
             remaining_bytes = self._disk_total_usable_bytes - allocated_bytes
-            partition_size_map[dynamic_partition] = _bytes_to_mib(remaining_bytes)
+            partition_size_map[dynamic_partition] = convert_bytes_to_mib(remaining_bytes)
 
         return partition_size_map
 
