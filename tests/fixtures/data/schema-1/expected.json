@@ -3,7 +3,7 @@
     "disks": {
       "disk": "/dev/vda",
       "layout": "lvm",
-      "partitions": {"boot": "512 MiB", "swap": null, "root": "40 GiB", "var": null, "home": null},
+      "partitions": {"boot": "512 MiB", "swap": null, "root": "40960 MiB", "var": null, "home": null},
       "lvm_config": {
         "vg_name": "vg0",
         "lv_root_name": "lv_root",

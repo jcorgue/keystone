@@ -226,6 +226,13 @@ _DEFAULT_DRIVERS_MODE = DriversModeEnum.NONE
 # ----------------------
 
 
+def _convert_bytes_to_mib(size: int) -> int:
+    """
+    Convert bytes to whole MiB, rounding down.
+    """
+    return size // _UNIT_MULTIPLIERS_MAP["MIB"]
+
+
 def convert_size_to_bytes(size: str | None) -> int:
     """
     Convert an optional string with pattern "XX MiB|GiB" into bytes.
@@ -354,7 +361,8 @@ def _default_if_none(default_value: Any) -> Callable[[Any], Any]:
 
 def _size_validator(pattern: re.Pattern[str], min_size_bytes: int, err_msg: LiteralString) -> Callable[[str], str]:
     """
-    Build a validator function that enforces a pattern and a minimum size.
+    Build a validator function that enforces a pattern and a minimum size, and returns the size in MiB, e.g. "1024 MiB"
+    for "1 GiB". `REST_OF_DISK_KEYWORD` is returned as it is.
 
     Args:
         pattern: Compiled regex the value must fully match.
@@ -386,7 +394,11 @@ def _size_validator(pattern: re.Pattern[str], min_size_bytes: int, err_msg: Lite
                 {"value": value, "minimum": _format_bytes(min_size_bytes)},
             )
 
-        return value
+        # Normalize the size in MiB: 1 GiB, 1024 MiB, 01 GiB -> 1024 MiB in all cases. `apply` refuses any change to the
+        # install snapshot, so writing the same size in another way must not look like one (ADR-0003)
+        size_mib = _convert_bytes_to_mib(size_bytes)
+
+        return f"{size_mib} MiB"
 
     return _validate
 

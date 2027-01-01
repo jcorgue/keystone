@@ -152,8 +152,8 @@ def test_render_repo_values(rendered):
     assert (disks.disk, disks.layout) == ("/dev/nvme0n1", "lvm")
     assert disks.partitions.model_dump() == {
         "boot": "512 MiB",
-        "swap": "8 GiB",
-        "root": "40 GiB",
+        "swap": "8192 MiB",
+        "root": "40960 MiB",
         "var": None,
         "home": "100%FREE",
     }

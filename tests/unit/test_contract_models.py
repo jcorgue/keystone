@@ -1273,7 +1273,7 @@ def test_snapshot_is_json_data(make_install, full_install):
 @pytest.mark.parametrize(
     "section, key, value",
     [
-        ("partitions", "root", "50 GiB"),
+        ("partitions", "root", "51200 MiB"),
         ("lvm_config", "vg_name", "other"),  # The LVM layout, the default, creates the volume group
         ("encryption", "enabled", True),
     ],
