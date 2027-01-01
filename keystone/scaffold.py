@@ -1,8 +1,8 @@
 """
-Generate a config repo from the templates in `keystone/templates/`: what `keystone init` writes.
+Generate a config repo, or only its manifest, from the templates in `keystone/templates/`: what `keystone init` writes.
 
-The templates are the only source of the documented repo format. Whatever is rendered is loaded back with the same
-models as `keystone validate` before it is committed, so a template can't drift from the contract.
+The templates are the only source of the documented repo format. A new repo is loaded back with the same models as
+`keystone validate` before it is committed, so a template can't drift from the contract.
 """
 
 import tempfile
@@ -18,10 +18,12 @@ from passlib.handlers.sha2_crypt import sha512_crypt
 
 from keystone.__version__ import __version__
 from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum
+from keystone.exceptions import ManifestAlreadyExists
 from keystone.loader import CONFIG_FILE, HOSTS_DIR, MANIFEST_FILE, load_host_config
 from keystone.repo import init_repo
 
 _COMMIT_MESSAGE = f"Initial commit\n\nGenerated automatically by `keystone init` v{__version__}."
+_TEMPLATES = files("keystone.templates")
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,40 @@ def _yaml_scalar(value: str | int) -> str:
     return yaml.safe_dump(value, width=float("inf")).removesuffix("\n...\n").rstrip("\n")
 
 
+def _render_manifest() -> str:
+    """
+    Render the manifest of a config repo: the current schema, and this keystone as the minimum. It depends on nothing
+    else, so every repo created by the same version has the same one.
+    """
+    values = {
+        "schema_version": _yaml_scalar(CONFIG_SCHEMA_VERSION),
+        "minimum_keystone": _yaml_scalar(minimum_keystone()),
+    }
+    return Template(_TEMPLATES.joinpath(MANIFEST_FILE).read_text()).substitute(values)
+
+
+def write_manifest(path: Path) -> None:
+    """
+    Write the manifest, and nothing else, in a directory that may hold anything: it turns an existing repo into a config
+    repo. Committing it is up to the user.
+
+    Args:
+        path (Path): Root of the repo. It must be an existing directory.
+
+    Raises:
+        ManifestAlreadyExists: If there is already a manifest, which is left as it is.
+    """
+    content = _render_manifest()
+    manifest_file = path / MANIFEST_FILE
+
+    try:
+        with manifest_file.open("x") as f:
+            f.write(content)
+
+    except FileExistsError as e:
+        raise ManifestAlreadyExists(manifest_file) from e
+
+
 def render_repo(answers: RepoAnswers) -> dict[Path, str]:
     """
     Render the files of a config repo with one host.
@@ -86,17 +122,12 @@ def render_repo(answers: RepoAnswers) -> dict[Path, str]:
     """
     # Every answer is text; str() also turns the enums into their value, which safe_dump can't represent
     values = {key: _yaml_scalar(str(value)) for key, value in asdict(answers).items()}
-    values |= {
-        "schema_version": _yaml_scalar(CONFIG_SCHEMA_VERSION),
-        "minimum_keystone": _yaml_scalar(minimum_keystone()),
+    config_content = Template(_TEMPLATES.joinpath(CONFIG_FILE).read_text()).substitute(values)
+    content = {
+        Path(MANIFEST_FILE): _render_manifest(),
+        Path(HOSTS_DIR, answers.host, CONFIG_FILE): config_content,
     }
-
-    targets = {
-        MANIFEST_FILE: Path(MANIFEST_FILE),
-        CONFIG_FILE: Path(HOSTS_DIR, answers.host, CONFIG_FILE),
-    }
-    templates = files("keystone.templates")
-    return {path: Template(templates.joinpath(name).read_text()).substitute(values) for name, path in targets.items()}
+    return content
 
 
 def create_repo(path: Path, answers: RepoAnswers) -> None:

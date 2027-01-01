@@ -514,6 +514,19 @@ class RepoPathNotEmpty(KeystoneException):
         super().__init__(f"'{path}' already exists and is not an empty directory: choose another path")
 
 
+class ManifestAlreadyExists(KeystoneException):
+    """
+    Raised when the manifest of a config repo is about to be created and there is already one: keystone never overwrites
+    it. Carries its path.
+    """
+
+    exit_code = 62
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        super().__init__(f"'{path}' already exists, and keystone never overwrites it")
+
+
 class RefNotFound(KeystoneException):
     """Raised when `--ref` names no branch, tag or commit of the config repo. Carries the ref and the repo."""
 
