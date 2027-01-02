@@ -168,8 +168,8 @@ file per decision. When code, comments or documentation mention `ADR-NNNN`, they
 `docs/adr/NNNN-<slug>.md` (e.g. `ADR-0001` is [`docs/adr/0001-two-lifecycles.md`](docs/adr/0001-two-lifecycles.md)).
 The [ADR index](docs/adr/README.md) lists them all with their status.
 
-Read the ADRs that touch the area you are changing before proposing a different approach. An accepted ADR is not
-rewritten: to change a decision, write a new ADR that supersedes it.
+Read the ADRs that touch the area you are changing before proposing a different approach. Until the first
+release, an ADR is edited in place once the change is agreed; after it, a new ADR supersedes the old one.
 
 ## Style Guides
 

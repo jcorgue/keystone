@@ -23,7 +23,7 @@ new machines and reinstalls.
 The first install generates the repo on the ISO; publishing it to a remote comes later.
 
 ```bash
-keystone init --host laptop                          # ./keystone-config: keystone.yml + hosts/laptop/*.yml, git init
+keystone init --host laptop                          # ./keystone-config: keystone.yml + hosts/laptop/config.yml, git init
 keystone install --host laptop ./keystone-config     # a local path, or an https:// URL for an existing repo
 ```
 

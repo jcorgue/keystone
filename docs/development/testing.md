@@ -52,7 +52,7 @@ install it:
     && keystone install --host vm ~/keystone-config
 ```
 
-To change the config first, edit `~/keystone-config/hosts/vm/*.yml` and commit: `install` only accepts committed
+To change the config first, edit `~/keystone-config/hosts/vm/config.yml` and commit: `install` only accepts committed
 config.
 
 ```bash

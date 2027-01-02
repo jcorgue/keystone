@@ -84,7 +84,7 @@ BUILDDIR=/tmp/kbuild PKGDEST=/tmp/kpkg \
 /media/keystone/bootstrap.sh \
     && keystone init --host vm ~/keystone-config \
     && keystone install --host vm ~/keystone-config
-# To change it first: edit ~/keystone-config/hosts/vm/*.yml and commit (install only accepts committed config):
+# To change it first: edit ~/keystone-config/hosts/vm/config.yml and commit (install only accepts committed config):
 git -C ~/keystone-config -c user.name=test -c user.email=test@localhost commit -qam Config
 # To log in to the installed system later (./sandbox.sh start --from disk --uefi --wait), enable security.ssh with
 # the key in .test_environment/id_ed25519.pub before installing, then: SANDBOX_SSH_USER=<user> ./sandbox.sh ssh
