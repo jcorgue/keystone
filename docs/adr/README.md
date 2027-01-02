@@ -39,3 +39,4 @@ consequences. They explain *why* the project is the way it is, which the code al
 | [0015](0015-converging-a-running-system.md) | What `apply` does on a running system | Accepted |
 | [0016](0016-configs-keep-working.md) | A new keystone release keeps existing configs working | Accepted |
 | [0017](0017-user-configuration.md) | The user's configuration: files and dconf keys under `home` | Accepted |
+| [0018](0018-secrets-at-runtime.md) | Secrets reach Ansible in an encrypted file under `/run` | Accepted |
