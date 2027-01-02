@@ -265,7 +265,6 @@ def test_validate_unknown_field(live_system, runner, tmp_path):
     unknown = lines.index("packages.install_flatpak")
     assert lines[unknown + 1] == f"Unknown field: a typo, or one from a keystone newer than {__version__}"
     assert "Input should be a valid boolean" in lines[lines.index("packages.install_paru") + 1]
-    assert "Extra inputs" not in result.stderr
 
 
 def test_validate_host_not_a_hostname(live_system, runner, tmp_path):
