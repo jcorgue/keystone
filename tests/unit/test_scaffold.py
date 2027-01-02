@@ -359,6 +359,22 @@ def test_create_repo_through_a_symlink(real_git, tmp_path):
     load_host_config(tmp_path / "real", "laptop", schema_only=True)
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
+def test_create_repo_only_writes_inside_an_existing_directory(real_git, tmp_path):
+    """
+    Test that an empty directory is enough, even if its parent isn't writable: nothing is created next to it.
+    """
+    path = tmp_path / "config"
+    path.mkdir()
+    tmp_path.chmod(0o555)
+    try:
+        scaffold.create_repo(path, ANSWERS)
+    finally:
+        tmp_path.chmod(0o755)
+
+    load_host_config(path, "laptop", schema_only=True)
+
+
 def test_create_repo_write_fails(monkeypatch, tmp_path):
     """
     Test that a write refused after the check (a full disk) names the path and the reason, and leaves nothing behind.

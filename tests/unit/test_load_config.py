@@ -149,8 +149,8 @@ def test_load_unreadable_file(write_config):
     [
         "storage: [unclosed\n",
         "key: value\n  bad: indent\n",
-        "\tdisks: {}\n",
-        # A tag that would build a Python object: rejected by safe_load, never executed
+        "\tstorage: {}\n",
+        # A tag that would build a Python object: rejected by the safe loader, never executed
         "storage: !!python/object/apply:os.system ['true']\n",
     ],
 )
