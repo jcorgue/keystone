@@ -41,6 +41,7 @@ several hosts from day one, even if a user only has one:
 ```
 <repo>/
 ├── keystone.yml              # repo-wide: schema_version, required keystone version
+├── keystone-key.yml          # the keys of its secrets, if it has any (ADR-0005)
 └── hosts/
     ├── common/               # optional: shared by every host
     │   └── config.yml

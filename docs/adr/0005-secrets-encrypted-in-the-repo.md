@@ -42,7 +42,7 @@ Alternatives discarded:
 ## Decision
 
 **Every secret is in the config repo, encrypted with age, and nowhere else.** keystone reads none from the environment.
-The only thing it may ask for is the master password that opens them.
+To open them, the only thing it may ask for is the master password.
 
 ```yaml
 # hosts/common/secrets.yml, or any other file of the config
@@ -89,8 +89,8 @@ home:
 - keystone generates the master password, six random words, and shows it once. The user can't choose it, and keystone
   doesn't store it.
 - Both pairs are created together, with the first secret of a repo that has none, whether `init` or `keystone secret
-  set` stores it. Adding the second one later would mean asking for the master password. No command creates them on its own,
-  and a repo without secrets has none.
+  set` stores it. Adding the second one later would mean asking for the master password. No command creates them on its
+  own, and a repo without secrets has none.
 - It is a file of its own because keystone writes it, while `keystone.yml` is the user's. It doesn't end in `.key`,
   which many `.gitignore` files exclude.
 
@@ -111,8 +111,8 @@ home:
 | | References and format | Opens the secrets and checks their contents |
 |---|---|---|
 | `validate --schema-only` | Yes | No |
-| `validate` | Yes | If it can read the key. Otherwise it warns, once |
-| `install`, `apply` | Yes | Always, before changing anything, and only the secrets they use |
+| `validate` | Yes | Those whose key it can read. For the rest it warns, once |
+| `install`, `apply`, `apply-user` | Yes | Always, before changing anything, and only the secrets they use |
 
 **`keystone secret` manages them:**
 
@@ -134,13 +134,14 @@ home:
 
 ## Consequences
 
-- `apply` asks for nothing, and a repo can be public without exposing a password hash.
+- `apply` normally asks for nothing, and a repo can be public without exposing a password hash.
 - Every repo needs its keys, since every config has a user's password.
 - A reinstall or another machine needs only the repo and the master password.
 - The secrets of a public repo are as safe as the master password. Changing it doesn't protect the copies of the
   keys already in the history of git.
-- Forgetting the master password loses nothing while a machine keeps the keys. Without one, new keys are created and
-  the secrets are set again.
+- Forgetting the master password loses no secret while a machine keeps the keys, but a new install needs the repo's keys
+  replaced from that machine ([#201](https://github.com/jcorgue/keystone/issues/201)). Without one, new keys are created
+  and the secrets are set again.
 - On a machine without disk encryption, whoever takes the disk gets the keys.
 - A program the user runs can read the secrets of the home, but not those of the system.
 - With more users ([#127](https://github.com/jcorgue/keystone/issues/127)), a single `home` key would let each one read
@@ -149,8 +150,8 @@ home:
   Replacing the key means encrypting everything again, and changing the secrets themselves.
 - age doesn't say which key a value is encrypted for: without the private key, `validate` can't tell that it is the
   wrong one.
-- The CI of a user's repo can only run `validate --schema-only`: giving it the master password would
-  give it every secret.
+- The CI of a user's repo can't check the contents of the secrets: giving it the master password would give it all of
+  them.
 - The LUKS passphrase is only used by `install`: changing it in the repo doesn't change the one of the disk.
 - The repo of a private config is not reached with these secrets: a key inside the repo can't open the way to it.
 - Secrets must never reach the `ansible-playbook` command line (see
