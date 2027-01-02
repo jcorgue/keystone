@@ -1,0 +1,138 @@
+# ADR-0005: Secrets are encrypted in the config repo
+
+Date: 2026-12-05
+
+Discussion: [#155](https://github.com/jcorgue/keystone/issues/155)
+
+## Status
+
+Accepted
+
+## Context
+
+A config needs secrets: the LUKS passphrase, the Wi-Fi one, the passwords of the accounts. The repo may be public, so
+it can't hold them in plaintext. A password hash is exposed there too, to offline cracking.
+
+`install` needs them once. `apply` runs again and again, and shouldn't have to ask for anything.
+
+[age](https://age-encryption.org) encrypts to a public key, and only the private one decrypts. The same value can be
+encrypted to several keys, and any of them opens it. It can also encrypt with a password.
+
+Alternatives discarded:
+
+- **Environment variables or a prompt.** Every command would depend on the terminal it runs from, `sudo` drops the
+  variables, and nothing says which Wi-Fi passphrase a machine should have.
+- **SOPS or ansible-vault.** SOPS is one more program to install, and it signs the whole file: editing any other value
+  by hand breaks it. ansible-vault only works with a password.
+- **Encrypting each secret with a password.** `apply` would have to ask for it or store it, and opening each secret
+  takes about a second.
+- **The private key in a file the user keeps.** Nobody could attack it from the repo, but the file has to be carried
+  from the machine where the repo is created to the ISO, and to every reinstall, and losing it loses the secrets.
+- **A master password chosen by the user.** In a public repo anybody can try passwords without limit, and a weak one
+  would fall.
+- **One key per machine.** A stolen machine would only expose its own secrets, but adding one means encrypting the
+  shared secrets again from another that can already open them.
+- **YAML anchors to refer to a secret.** They don't work across files, so the secrets couldn't be in a file of their
+  own.
+- **Rewriting the YAML files with `ruamel.yaml`.** It keeps most comments, but writes the whole file again: it changes
+  lines nobody touched and, in a bracketed list of several lines, loses the comments.
+
+## Decision
+
+**Every secret is in the config repo, encrypted with age, and nowhere else.** keystone reads none from the environment.
+The only thing it may ask for is the master password that opens them.
+
+```yaml
+# hosts/common/secrets.yml, or any other file of the config
+secrets:
+  wifi_home: |
+    -----BEGIN AGE ENCRYPTED FILE-----
+    ...
+
+# hosts/laptop/config.yml
+network:
+  wifi:
+    passphrase: !secret wifi_home
+```
+
+- `secrets` is a section like any other (ADR-0002): it can be imported or shared in `hosts/common`, and the host's
+  value wins.
+- A field that holds a secret only accepts a reference to one, and `secrets` only accepts encrypted values. Plaintext
+  is an error that doesn't repeat the value.
+- Password hashes are secrets too. What is encrypted is the hash, which is what `/etc/shadow` holds: with a plaintext
+  password, each `apply` would compute a different hash and report a change.
+- A reference to a missing secret is an error only if it is used. In something turned off (`wifi.enabled: false`) it
+  is ignored.
+
+**Each repo has one key pair, in `keystone-key.yml`**, next to `keystone.yml`:
+
+```yaml
+public_key: age1...
+private_key: |
+  -----BEGIN AGE ENCRYPTED FILE-----
+  ...
+```
+
+- The public key encrypts, so storing a secret asks for nothing. The private one decrypts, and is itself encrypted with
+  the **master password**.
+- keystone generates the master password, six random words, and shows it once. The user can't choose it, and keystone
+  doesn't store it.
+- The pair is created with the first secret of a repo that has none, whether `init` or `keystone secret set` stores it.
+  No command creates it on its own, and a repo without secrets has none.
+- It is a file of its own because keystone writes it, while `keystone.yml` is the user's. It doesn't end in `.key`,
+  which many `.gitignore` files exclude.
+
+**Each machine keeps the private key open**, in `/var/lib/keystone/secrets.key`, readable only by root. The path is
+fixed.
+
+- `install` asks for the master password, or reads it from the file given with `--password-file`, and stores the key it
+  opens. Without the right password it stops before touching the disk.
+- `apply` uses that copy and asks for nothing. If it is missing or isn't the key of the repo, `apply` asks for the
+  master password once and stores the key again. Without a terminal it fails and says so.
+
+**Each command checks what it can:**
+
+| | References and format | Opens the secrets and checks their contents |
+|---|---|---|
+| `validate --schema-only` | Yes | No |
+| `validate` | Yes | If it can read the key. Otherwise it warns, once |
+| `install`, `apply` | Yes | Always, before changing anything, and only the secrets they use |
+
+**`keystone secret` manages them:**
+
+| Command | What it does | Needs the private key |
+|---------|--------------|-----------------------|
+| `set <name> [--hash]` | Creates or changes a secret. `--hash` stores the hash of a password | No |
+| `remove <name>` | Removes it. Refuses if something turned on uses it, in any host, unless `--force` is given | No |
+| `list` | Shows the names and the fields that use each one | No |
+| `show <name>` | Shows a value | Yes: the machine's copy, or the master password |
+
+- They need a config repo: without `keystone.yml` they fail and point to `keystone init --manifest-only`.
+- A value is never an argument, where the shell's history keeps it: it is asked for without showing it, or read from
+  standard input, which also takes values of several lines.
+- `set` and `remove` change only the text of the secret, and leave the rest of the file as the user wrote it. Before
+  writing, keystone reads the result back and checks that it is the previous config plus the change. If it can't edit
+  the file safely (an alias, a merge), it writes nothing and shows what to paste.
+- A new secret goes to the file of the host, or of `common`, that already has `secrets`. With none or several, to its
+  `config.yml`, or to the one given with `--file`.
+
+## Consequences
+
+- `apply` asks for nothing, and a repo can be public without exposing a password hash.
+- Every repo needs a key, since every config has a user's password.
+- A reinstall or another machine needs only the repo and the master password.
+- The secrets of a public repo are as safe as the master password. Changing it doesn't protect the copies of the key
+  already in the history of git.
+- Forgetting the master password loses nothing while a machine keeps the key. Without one, a new key is created and the
+  secrets are set again.
+- On a machine without disk encryption, whoever takes the disk gets the key.
+- Whoever gets the key of one machine reads the secrets of all of them, also the old ones in the history of git.
+  Replacing the key means encrypting everything again, and changing the secrets themselves.
+- age doesn't say which key a value is encrypted for: without the private key, `validate` can't tell that it is the
+  wrong one.
+- The CI of a user's repo can only run `validate --schema-only`: giving it the master password would
+  give it every secret.
+- The LUKS passphrase is only used by `install`: changing it in the repo doesn't change the one of the disk.
+- The repo of a private config is not reached with these secrets: a key inside the repo can't open the way to it.
+- Secrets must never reach the `ansible-playbook` command line (see
+  [architecture.md](../development/architecture.md#secrets-and-ansible-runner)).

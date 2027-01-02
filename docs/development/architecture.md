@@ -174,7 +174,8 @@ Every git call lives in `repo.py`; `probe.py` stays read-only queries of the liv
 - **`boot` is mandatory** (min 512 MiB) for UEFI and BIOS. The user picks only the size; partition type, flags
   and filesystem are derived from the detected boot mode.
 - **Passwords** are SHA-512 crypt hashes only (`$6$...`). Plaintext is rejected.
-- **LUKS and Wi-Fi passphrases** come from environment variables (ADR-0005).
+- **LUKS and Wi-Fi passphrases** come from environment variables. **(target)** Every secret, password hashes included, is
+  encrypted in the repo and referred to by name (ADR-0005).
 - **`packages.extra`** and manual **`packages.video_drivers.packages`** must resolve in the official
   repositories. Semantic validation checks them with `pacman -Sp` (packages, groups and providers) before any
   disk is touched. It needs the sync databases, which `bootstrap.sh` downloads on the ISO; pacman runs first, so a
@@ -425,9 +426,8 @@ So secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) never travel in
 4. The environment variables the secrets came from (`Plan.secret_env_vars`) are blanked in the child's
    environment, so `artifacts/*/command` doesn't record them.
 
-**(target)** The contract won't check the environment: after validating, a step of its own gets the secrets each command
-needs, from its variable or a prompt. `apply` needs at most the Wi-Fi passphrase, for a network NetworkManager has no
-profile for or to change it (ADR-0005).
+**(target)** Secrets won't come from the environment: each command decrypts the ones it uses from the config repo, before
+changing anything. `apply` never needs the LUKS passphrase (ADR-0005).
 
 ## Config values are data, not templates
 
