@@ -69,6 +69,7 @@ Other ways were discarded:
 |------|-------|
 | `~/.local/state/keystone/state.json` | What the user scope applied, and its commit |
 | `~/.local/state/keystone/backups/` | Files changed outside the repo, before overwriting them (ADR-0017) |
+| `~/.local/share/keystone/home.key` | The key that opens the secrets of the home (ADR-0005) |
 | `~/.cache/keystone/repo/` | `apply-user`'s own clone of the config repo |
 
 - The paths are fixed. Variables like `XDG_STATE_HOME` may not be set under `sudo` or during `install`, and the user
