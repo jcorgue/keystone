@@ -33,7 +33,7 @@ keystone install --host laptop ./keystone-config     # a local path, or an https
   the current keymap and timezone) and asks only what can't be detected: user name, password (hashed by keystone), hostname and whether
   to encrypt. The output validates with the same models as `keystone validate`, so it can be installed without
   editing.
-- It stores the password hash as an encrypted secret. Being the first one, it creates the key of the repo, and `init`
+- It stores the password hash as an encrypted secret. Being the first one, it creates the keys of the repo, and `init`
   shows the master password (ADR-0005).
 - `keystone init` is not limited to the ISO. On any machine, e.g. a system keystone already
   manages, it generates a template to edit: the starting point for a new host, or for a repo prepared before

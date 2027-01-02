@@ -98,7 +98,7 @@ form of its own, under `gnome`, when writing its keys is awkward. What has such 
 - Keeping a change that an application made means taking it to the repo by hand.
 - A new file outside the declared directories needs its line in the config.
 - The contents of `files` are in the repo and in the mirror, which every account of the machine can read: they can't
-  hold secrets. Whether one can come from the encrypted `secrets` (ADR-0005) is discussed in
+  hold secrets. How one can come from the encrypted `home.secrets` (ADR-0005) is discussed in
   [#194](https://github.com/jcorgue/keystone/issues/194).
 - Extensions are third-party code that keystone can't verify: extensions.gnome.org publishes no signature.
 - After upgrading GNOME, an extension may not work until GNOME updates it, or until its author supports the new version.

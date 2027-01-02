@@ -32,6 +32,8 @@ Alternatives discarded:
   would fall.
 - **One key per machine.** A stolen machine would only expose its own secrets, but adding one means encrypting the
   shared secrets again from another that can already open them.
+- **One key for the system and the home.** `apply-user` runs without root (ADR-0013), so the user would need a copy of
+  it, and any program they run could read the LUKS passphrase and the password hashes.
 - **YAML anchors to refer to a secret.** They don't work across files, so the secrets couldn't be in a file of their
   own.
 - **Rewriting the YAML files with `ruamel.yaml`.** It keeps most comments, but writes the whole file again: it changes
@@ -63,32 +65,46 @@ network:
   password, each `apply` would compute a different hash and report a change.
 - A reference to a missing secret is an error only if it is used. In something turned off (`wifi.enabled: false`) it
   is ignored.
+- The secrets of the user scope (ADR-0013) go in `home.secrets`, and only the `home` section refers to them. The rest of
+  the config refers to `secrets`.
 
-**Each repo has one key pair, in `keystone-key.yml`**, next to `keystone.yml`:
+**Each repo has two key pairs, in `keystone-key.yml`**, next to `keystone.yml`: `system` for `secrets`, and `home` for
+`home.secrets`.
 
 ```yaml
-public_key: age1...
-private_key: |
-  -----BEGIN AGE ENCRYPTED FILE-----
-  ...
+system:
+  public_key: age1...
+  private_key: |
+    -----BEGIN AGE ENCRYPTED FILE-----
+    ...
+home:
+  public_key: age1...
+  private_key: |
+    -----BEGIN AGE ENCRYPTED FILE-----
+    ...
 ```
 
-- The public key encrypts, so storing a secret asks for nothing. The private one decrypts, and is itself encrypted with
-  the **master password**.
+- The public keys encrypt, so storing a secret asks for nothing. The private ones decrypt, and are themselves encrypted
+  with the **master password**, the same for both.
 - keystone generates the master password, six random words, and shows it once. The user can't choose it, and keystone
   doesn't store it.
-- The pair is created with the first secret of a repo that has none, whether `init` or `keystone secret set` stores it.
-  No command creates it on its own, and a repo without secrets has none.
+- Both pairs are created together, with the first secret of a repo that has none, whether `init` or `keystone secret
+  set` stores it. Adding the second one later would mean asking for the master password. No command creates them on its own,
+  and a repo without secrets has none.
 - It is a file of its own because keystone writes it, while `keystone.yml` is the user's. It doesn't end in `.key`,
   which many `.gitignore` files exclude.
 
-**Each machine keeps the private key open**, in `/var/lib/keystone/secrets.key`, readable only by root. The path is
-fixed.
+**Each machine keeps the private keys open.** The paths are fixed:
 
-- `install` asks for the master password, or reads it from the file given with `--password-file`, and stores the key it
+| Key | Path | Who can read it |
+|-----|------|-----------------|
+| `system` | `/var/lib/keystone/secrets.key` | Only root |
+| `home` | `~/.local/share/keystone/home.key` | Only the user |
+
+- `install` asks for the master password, or reads it from the file given with `--password-file`, and stores the keys it
   opens. Without the right password it stops before touching the disk.
-- `apply` uses that copy and asks for nothing. If it is missing or isn't the key of the repo, `apply` asks for the
-  master password once and stores the key again. Without a terminal it fails and says so.
+- `apply` and `apply-user` use those copies and ask for nothing. If the one they need is missing or isn't the key of the
+  repo, they ask for the master password once and store it again. Without a terminal they fail and say so.
 
 **Each command checks what it can:**
 
@@ -119,13 +135,16 @@ fixed.
 ## Consequences
 
 - `apply` asks for nothing, and a repo can be public without exposing a password hash.
-- Every repo needs a key, since every config has a user's password.
+- Every repo needs its keys, since every config has a user's password.
 - A reinstall or another machine needs only the repo and the master password.
-- The secrets of a public repo are as safe as the master password. Changing it doesn't protect the copies of the key
-  already in the history of git.
-- Forgetting the master password loses nothing while a machine keeps the key. Without one, a new key is created and the
-  secrets are set again.
-- On a machine without disk encryption, whoever takes the disk gets the key.
+- The secrets of a public repo are as safe as the master password. Changing it doesn't protect the copies of the
+  keys already in the history of git.
+- Forgetting the master password loses nothing while a machine keeps the keys. Without one, new keys are created and
+  the secrets are set again.
+- On a machine without disk encryption, whoever takes the disk gets the keys.
+- A program the user runs can read the secrets of the home, but not those of the system.
+- With more users ([#127](https://github.com/jcorgue/keystone/issues/127)), a single `home` key would let each one read
+  the secrets of the others: each would need their own.
 - Whoever gets the key of one machine reads the secrets of all of them, also the old ones in the history of git.
   Replacing the key means encrypting everything again, and changing the secrets themselves.
 - age doesn't say which key a value is encrypted for: without the private key, `validate` can't tell that it is the
