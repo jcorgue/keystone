@@ -117,10 +117,12 @@ The documented repo format lives only in [keystone/templates/](../../keystone/te
   before `install`.
 - The password is hashed in-process with passlib (SHA-512 crypt); the plaintext never reaches a file, a command
   line or another process.
-- The repo is built in a temporary directory next to `path`, loaded back with `load_host_config(schema_only=True)` (a
-  template can't drift from the models), committed by keystone on `main` (`repo.init_repo`: no user identity,
-  signing or hooks) and only then renamed to `path`. A failure or Ctrl+C leaves nothing behind; a `path` with
-  content is refused before any question.
+- The repo is built in a temporary directory (next to `path`, or inside it if it exists), loaded back with
+  `load_host_config(schema_only=True)` (a template can't drift from the models), committed by keystone on `main`
+  (`repo.init_repo`: no user identity, signing or hooks) and only then moved to `path`. A failure or Ctrl+C before that
+  leaves no repo behind.
+- An existing directory is filled, never replaced, so `keystone init .` works. A `path` with content, or where nothing
+  can be created, is refused before any question.
 - On the live ISO the repo is also validated against the machine; a mismatch (a disk too small for the template)
   is a warning, since the repo can be edited and committed before `install`.
 
