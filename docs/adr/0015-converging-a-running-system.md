@@ -44,8 +44,8 @@ Kernel parameters and the initramfs are written by the run and used from the nex
 **The config decides the passwords**, the user's and root's. `apply` replaces one that differs from the config, and the
 plan says so before the confirmation, without showing any hash. An empty `root_password` locks root's password.
 
-**And the Wi-Fi passphrase.** One changed in NetworkManager is replaced too, which can cut the connection if the repo
-has an old one: the plan warns, and says how to keep the current one (`keystone secret set`, ADR-0005).
+**And the Wi-Fi passphrase.** One changed in NetworkManager is replaced too, which can break the next connection if the
+repo has an old one: the plan warns, and says how to keep the current one (`keystone secret set`, ADR-0005).
 
 **Nothing a failed run left undone stays undone silently:**
 

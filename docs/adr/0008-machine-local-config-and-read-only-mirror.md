@@ -55,7 +55,7 @@ host: laptop
 | `/etc/keystone/machine.yml` | Which repo, ref and host this machine follows | root, world-readable | `install`; the user may edit it |
 | `/var/lib/keystone/repo/` | Local clone of the config repo, at the last commit applied (the mirror) | root, world-readable | keystone only |
 | `/var/lib/keystone/state.json` | What keystone applied (ADR-0011) | root, `0600` | keystone only |
-| `/var/lib/keystone/secrets.key` | The key that opens the system's secrets (ADR-0005) | root, `0600` | `install`, or `apply` if it is missing |
+| `/var/lib/keystone/secrets.key` | The key that opens the system's secrets (ADR-0005) | root, `0600` | `install`, or `apply` if it is missing or is another repo's |
 
 **Configuration is always applied from a commit of the mirror.** The mirror is a read-only clone of `repo`, which may be
 an `https://` URL or a local path (the working copy from ADR-0009): both go through the same code path. Config is edited

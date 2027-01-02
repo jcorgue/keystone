@@ -23,7 +23,7 @@ new machines and reinstalls.
 The first install generates the repo on the ISO; publishing it to a remote comes later.
 
 ```bash
-keystone init --host laptop                          # ./keystone-config: keystone.yml + hosts/laptop/config.yml, git init
+keystone init --host laptop                          # ./keystone-config: a git repo with the config of laptop
 keystone install --host laptop ./keystone-config     # a local path, or an https:// URL for an existing repo
 ```
 
@@ -50,7 +50,7 @@ keystone install --host laptop ./keystone-config     # a local path, or an https
 - The working copy keeps its `origin` remote, pointing to the repo's path on the ISO, which doesn't exist after
   reboot. Removing it would drop the branches never checked out (`origin/*`), and keystone never uses the working
   copy's remotes. To publish, the user runs `git remote set-url origin <url>` (not `git remote add`).
-- A local repo must be a git working tree with `keystone.yml` and `hosts/` committed; `install`
+- A local repo must be a git working tree with `keystone.yml`, `keystone-key.yml` and `hosts/` committed; `install`
   refuses uncommitted changes. The installed system then matches exactly one commit, the one the working copy and
   the mirror start from. `keystone init` commits the skeleton it generates.
 - Later, the user sets the remote's URL, pushes, and may point `machine.yml` to the URL. The working copy is the user's: it
