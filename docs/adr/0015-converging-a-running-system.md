@@ -44,6 +44,9 @@ Kernel parameters and the initramfs are written by the run and used from the nex
 **The config decides the passwords**, the user's and root's. `apply` replaces one that differs from the config, and the
 plan says so before the confirmation, without showing any hash. An empty `root_password` locks root's password.
 
+**And the Wi-Fi passphrase.** One changed in NetworkManager is replaced too, which can cut the connection if the repo
+has an old one: the plan warns, and says how to keep the current one (`keystone secret set`, ADR-0005).
+
 **Nothing a failed run left undone stays undone silently:**
 
 - Enabling and starting a service is a task of its own, never a handler of the task that installs the package.
@@ -55,8 +58,8 @@ plan says so before the confirmation, without showing any hash. An empty `root_p
 
 - Changing `security.ssh.ssh_port` takes effect at once: the next connection has to use the new port. The plan warns.
 - A service disabled by hand is enabled again by the next `apply`.
-- A password changed with `passwd` lasts until the next `apply`. Changing it for good means writing its hash in the
-  config, so keystone needs a command that generates one ([#161](https://github.com/jcorgue/keystone/issues/161)).
+- A password changed with `passwd` lasts until the next `apply`. Changing it for good means changing it in
+  the repo, with `keystone secret set --hash` (ADR-0005).
 - `apply --ref` applies the passwords of that ref too (ADR-0008).
 - The roles still run in both contexts: in the chroot, services can only be enabled.
 - What the config no longer declares, such as a service to disable, is ADR-0004's.

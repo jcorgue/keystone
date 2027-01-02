@@ -55,6 +55,7 @@ host: laptop
 | `/etc/keystone/machine.yml` | Which repo, ref and host this machine follows | root, world-readable | `install`; the user may edit it |
 | `/var/lib/keystone/repo/` | Local clone of the config repo, at the last commit applied (the mirror) | root, world-readable | keystone only |
 | `/var/lib/keystone/state.json` | What keystone applied (ADR-0011) | root, `0600` | keystone only |
+| `/var/lib/keystone/secrets.key` | The key that opens the secrets of the repo (ADR-0005) | root, `0600` | `install`, or `apply` if it is missing |
 
 **Configuration is always applied from a commit of the mirror.** The mirror is a read-only clone of `repo`, which may be
 an `https://` URL or a local path (the working copy from ADR-0009): both go through the same code path. Config is edited
@@ -106,6 +107,7 @@ commands that only read the config (e.g. a `plan` preview) run without `sudo`.
 - Rules out selecting the host from the hostname (renaming a host would make `apply` look for another one),
   applying the working copy directly (the `/etc/nixos` style: uncommitted edits would reach the system), a
   configurable mirror path, and storing repo/host in `state.json`.
-- Later: private repos. Root has no credentials for them; `apply` can run the fetch as the user who invoked `sudo`
-  (`SUDO_USER`), with their git credentials, or use a deploy key (tied to ADR-0005). Also a `keystone config`
-  command, so `machine.yml` needn't be edited by hand ([#159](https://github.com/jcorgue/keystone/issues/159)).
+- Later: private repos over SSH ([#139](https://github.com/jcorgue/keystone/issues/139)). The access is the user's to
+  configure. Root doesn't have it, so `apply` runs the fetch as the user who invoked `sudo` (`SUDO_USER`).
+- Later: a `keystone config` command, so `machine.yml` needn't be edited by hand
+  ([#159](https://github.com/jcorgue/keystone/issues/159)).

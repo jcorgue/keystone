@@ -73,7 +73,7 @@ writes it, as root, with mode `0600`. What the machine follows (repo, ref, host)
   the same.
 - **The install snapshot is stored as data**: `InstallSpec.snapshot()`, the normalized `model_dump(mode="json")`
   without what doesn't shape the installed system, so changing it is not refused: `storage.disk`, which is compared by
-  identity instead (ADR-0012), the passphrase's variable, which only `install` reads, and `lvm_config` outside the
+  identity instead (ADR-0012), the passphrase's reference, which only `install` reads, and `lvm_config` outside the
   LVM layout. `apply` compares it with the current config's `snapshot()` as plain data, so the difference names each
   field. It is never validated back into an
   `InstallSpec`: that runs the live-system checks, and the free-space check fails on the installed disk.

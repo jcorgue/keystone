@@ -26,7 +26,7 @@ consequences. They explain *why* the project is the way it is, which the code al
 | [0002](0002-multi-host-config-repo.md) | The config lives in a user-owned git repository, multi-host | Accepted |
 | [0003](0003-immutable-install-config.md) | Install-time config is immutable after install | Accepted |
 | [0004](0004-managed-only-removal.md) | Removal semantics: managed resources only | Accepted |
-| [0005](0005-secrets-from-env-vars.md) | Secrets come from environment variables or a prompt | Accepted |
+| [0005](0005-secrets-encrypted-in-the-repo.md) | Secrets are encrypted in the config repo | Accepted |
 | [0006](0006-aur-distribution-and-version-pinning.md) | Distribution: AUR package; the repo declares the keystone it needs | Accepted |
 | [0007](0007-ext4-first-rollback-deferred.md) | ext4 for the first release; rollback deferred | Accepted |
 | [0008](0008-machine-local-config-and-read-only-mirror.md) | Machine-local config in `/etc/keystone`; read-only mirror | Accepted |
