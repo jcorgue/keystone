@@ -7,21 +7,22 @@
 | keystone/\_\_init\_\_.py           |        0 |        0 |        0 |        0 |     100% |           |
 | keystone/\_\_version\_\_.py        |        4 |        0 |        0 |        0 |     100% |           |
 | keystone/cli/\_\_init\_\_.py       |        0 |        0 |        0 |        0 |     100% |           |
-| keystone/cli/\_shared.py           |       91 |        0 |       10 |        0 |     100% |           |
-| keystone/cli/init.py               |       81 |        0 |       12 |        0 |     100% |           |
-| keystone/cli/install.py            |      117 |        0 |       36 |        0 |     100% |           |
+| keystone/cli/\_shared.py           |       99 |        0 |       12 |        0 |     100% |           |
+| keystone/cli/init.py               |       98 |        0 |       18 |        0 |     100% |           |
+| keystone/cli/install.py            |      118 |        0 |       36 |        0 |     100% |           |
 | keystone/cli/main.py               |       26 |        0 |        4 |        0 |     100% |           |
 | keystone/cli/validate.py           |       15 |        0 |        0 |        0 |     100% |           |
-| keystone/contract.py               |      524 |        0 |      138 |        0 |     100% |           |
-| keystone/exceptions.py             |      258 |        0 |        6 |        0 |     100% |           |
-| keystone/plan.py                   |      365 |        0 |       98 |        0 |     100% |           |
+| keystone/contract.py               |      476 |        0 |      122 |        0 |     100% |           |
+| keystone/exceptions.py             |      317 |        0 |       12 |        0 |     100% |           |
+| keystone/loader.py                 |      206 |        0 |       76 |        0 |     100% |           |
+| keystone/plan.py                   |      363 |        0 |       98 |        0 |     100% |           |
 | keystone/probe.py                  |      205 |        0 |       46 |        0 |     100% |           |
 | keystone/repo.py                   |       91 |        0 |       32 |        0 |     100% |           |
 | keystone/runner.py                 |       70 |        0 |        6 |        0 |     100% |           |
-| keystone/scaffold.py               |       40 |        0 |        2 |        0 |     100% |           |
+| keystone/scaffold.py               |       77 |        0 |        8 |        0 |     100% |           |
 | keystone/state.py                  |      119 |        0 |       14 |        0 |     100% |           |
 | keystone/templates/\_\_init\_\_.py |        0 |        0 |        0 |        0 |     100% |           |
-| **TOTAL**                          | **2006** |    **0** |  **404** |    **0** | **100%** |           |
+| **TOTAL**                          | **2284** |    **0** |  **484** |    **0** | **100%** |           |
 
 
 ## Setup coverage badge
