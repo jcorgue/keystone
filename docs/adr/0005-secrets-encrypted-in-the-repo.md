@@ -30,6 +30,9 @@ Alternatives discarded:
   from the machine where the repo is created to the ISO, and to every reinstall, and losing it loses the secrets.
 - **A master password chosen by the user.** In a public repo anybody can try passwords without limit, and a weak one
   would fall.
+- **The private key only on the machines**, as nami and the NixOS tools (agenix, sops-nix) do. The repo would hold
+  nothing protected by a password, but a new install would need a copy of the key, or another machine that can already
+  open the secrets. chezmoi documents the same approach as keystone.
 - **One key per machine.** A stolen machine would only expose its own secrets, but adding one means encrypting the
   shared secrets again from another that can already open them.
 - **One key for the system and the home.** `apply-user` runs without root (ADR-0013), so the user would need a copy of
@@ -86,8 +89,10 @@ home:
 
 - The public keys encrypt, so storing a secret asks for nothing. The private ones decrypt, and are themselves encrypted
   with the **master password**, the same for both.
-- keystone generates the master password, six random words, and shows it once. The user can't choose it, and keystone
-  doesn't store it.
+- keystone generates the master password and shows it once. The user can't choose it, and keystone doesn't store it.
+- It is ten random words from the [EFF's long list](https://www.eff.org/dice), about 129 bits: as strong as age itself,
+  so the key is no easier to attack than the secrets. They are separated by spaces, which every keyboard layout has in
+  the same place.
 - Both pairs are created together, with the first secret of a repo that has none, whether `init` or `keystone secret
   set` stores it. Adding the second one later would mean asking for the master password. No command creates them on its
   own, and a repo without secrets has none.

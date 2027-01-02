@@ -427,7 +427,8 @@ So secrets (password hashes, derived Wi-Fi PSK, LUKS passphrase) never travel in
    environment, so `artifacts/*/command` doesn't record them.
 
 **(target)** Secrets won't come from the environment: each command decrypts the ones it uses from the config repo, before
-changing anything. `apply` never needs the LUKS passphrase (ADR-0005).
+changing anything. `apply` never needs the LUKS passphrase (ADR-0005). The file and the private data dir will be in
+`/run/keystone`, the file encrypted with `ansible-vault` under a password made for each run (ADR-0018).
 
 ## Config values are data, not templates
 
