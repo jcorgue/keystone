@@ -2,9 +2,12 @@
 Suite of tests for `scaffold`: the config repo `keystone init` generates from the templates.
 """
 
+import errno
+import os
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
+from unittest.mock import MagicMock
 
 import pytest
 from packaging.version import Version
@@ -13,7 +16,14 @@ from passlib.handlers.sha2_crypt import sha512_crypt
 from keystone import scaffold
 from keystone.__version__ import __version__
 from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum, RepoManifest, check_manifest
-from keystone.exceptions import GitFailed, IncompatibleKeystoneVersion, InvalidConfig, ManifestAlreadyExists
+from keystone.exceptions import (
+    GitFailed,
+    IncompatibleKeystoneVersion,
+    InvalidConfig,
+    ManifestAlreadyExists,
+    RepoNotWritten,
+    RepoPathNotEmpty,
+)
 from keystone.loader import load_host_config, load_spec_file
 from keystone.scaffold import RepoAnswers
 from tests.fixtures import ConfigOrigin
@@ -226,6 +236,71 @@ def test_write_manifest_broken_symlink(tmp_path):
     assert not (tmp_path / "elsewhere.yml").exists()
 
 
+def test_write_manifest_refused(tmp_path):
+    """
+    Test that a write the system refuses (here, the directory is missing) names the file and the reason.
+    """
+    with pytest.raises(RepoNotWritten) as exc_info:
+        scaffold.write_manifest(tmp_path / "missing")
+    assert exc_info.value.path == tmp_path / "missing" / "keystone.yml"
+    assert exc_info.value.reason == os.strerror(errno.ENOENT)
+
+
+def test_write_manifest_leaves_nothing_half_written(monkeypatch, tmp_path):
+    """
+    Test that a manifest created but not written (a full disk) is removed, so the next try doesn't find it there.
+    """
+
+    def _open_on_full_disk(path: Path, mode: str) -> MagicMock:
+        path.touch(exist_ok=False)
+        file = MagicMock()
+        file.__enter__.return_value.write.side_effect = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        file.__exit__.return_value = False
+        return file
+
+    # Rendering opens the template with the same `Path.open` that fails here
+    monkeypatch.setattr(scaffold, "_render_manifest", lambda: "schema_version: 1\n")
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", _open_on_full_disk)
+        with pytest.raises(RepoNotWritten) as exc_info:
+            scaffold.write_manifest(tmp_path)
+    assert exc_info.value.reason == os.strerror(errno.ENOSPC)
+    assert list(tmp_path.iterdir()) == []
+
+
+# ----------------------
+# Tests - check_target
+# ----------------------
+
+
+@pytest.mark.parametrize("target", ["new", "a/b/new", "empty", "."])
+def test_check_target(monkeypatch, tmp_path, target):
+    """
+    Test that a new path, with or without its parents, and an empty directory are accepted, and nothing is left behind.
+    """
+    monkeypatch.chdir(tmp_path)
+    if target == "empty":
+        Path("empty").mkdir()
+    before = list(tmp_path.iterdir())
+
+    scaffold.check_target(Path(target))
+
+    assert list(tmp_path.iterdir()) == before
+
+
+def test_check_target_under_a_file(tmp_path):
+    """
+    Test that a path whose closest existing parent can't hold anything is refused, with the system's reason.
+    """
+    (tmp_path / "file").write_text("mine")
+    path = tmp_path / "file" / "a" / "new"
+
+    with pytest.raises(RepoNotWritten) as exc_info:
+        scaffold.check_target(path)
+    assert exc_info.value.path == path
+    assert exc_info.value.reason == os.strerror(errno.ENOTDIR)
+
+
 # ----------------------
 # Tests - create_repo
 # ----------------------
@@ -255,6 +330,47 @@ def test_create_repo_creates_parents(real_git, tmp_path):
     """
     scaffold.create_repo(tmp_path / "a" / "b" / "config", ANSWERS)
     assert (tmp_path / "a" / "b" / "config" / "keystone.yml").is_file()
+
+
+def test_create_repo_fills_the_current_directory(real_git, monkeypatch, tmp_path):
+    """
+    Test that `.` is filled, not replaced by another directory, which would leave the user's shell in a deleted one.
+    """
+    monkeypatch.chdir(tmp_path)
+    inode = tmp_path.stat().st_ino
+
+    scaffold.create_repo(Path(), ANSWERS)
+
+    assert tmp_path.stat().st_ino == inode
+    assert sorted(p.name for p in Path().iterdir()) == [".git", "hosts", "keystone.yml"]
+    assert real_git(tmp_path, "status", "--porcelain") == ""
+
+
+def test_create_repo_through_a_symlink(real_git, tmp_path):
+    """
+    Test that a symlink to an empty directory is followed, and kept.
+    """
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to("real")
+
+    scaffold.create_repo(tmp_path / "link", ANSWERS)
+
+    assert (tmp_path / "link").is_symlink()
+    load_host_config(tmp_path / "real", "laptop", schema_only=True)
+
+
+def test_create_repo_write_fails(monkeypatch, tmp_path):
+    """
+    Test that a write refused after the check (a full disk) names the path and the reason, and leaves nothing behind.
+    """
+    full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    monkeypatch.setattr(scaffold, "init_repo", MagicMock(side_effect=full))
+
+    with pytest.raises(RepoNotWritten) as exc_info:
+        scaffold.create_repo(tmp_path / "config", ANSWERS)
+    assert exc_info.value.path == tmp_path / "config"
+    assert exc_info.value.reason == os.strerror(errno.ENOSPC)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_create_repo_invalid_template(real_git, monkeypatch, tmp_path):
@@ -289,6 +405,6 @@ def test_create_repo_refuses_content(config_origin: ConfigOrigin):
     """
     Test that a directory with content is never replaced.
     """
-    with pytest.raises(OSError):
+    with pytest.raises(RepoPathNotEmpty):
         scaffold.create_repo(config_origin.path, ANSWERS)
     assert (config_origin.path / "marker").read_text() == "main"

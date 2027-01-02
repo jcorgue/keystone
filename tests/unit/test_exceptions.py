@@ -45,6 +45,7 @@ from keystone.exceptions import (
     RepoFileMissing,
     RepoNotADirectory,
     RepoNotGitRoot,
+    RepoNotWritten,
     RepoPathNotEmpty,
     RepoURLWithCredentials,
     RepoWithoutManifest,
@@ -100,6 +101,7 @@ _EXIT_CODES = {
     RepoFileMissing: 60,
     RepoPathNotEmpty: 61,
     ManifestAlreadyExists: 62,
+    RepoNotWritten: 63,
     StateMissing: 80,
     StateTooNew: 81,
     StateUnreadable: 82,
@@ -497,6 +499,17 @@ def test_repo_path_not_empty_names_the_path():
 
     assert error.path == Path("/srv/config")
     assert "'/srv/config'" in error.msg
+
+
+def test_repo_not_written_carries_the_reason():
+    """
+    Test that the error keeps the path and the system's reason, and names both.
+    """
+    error = RepoNotWritten(Path("/srv/config"), "Permission denied")
+
+    assert (error.path, error.reason) == (Path("/srv/config"), "Permission denied")
+    assert "'/srv/config'" in error.msg
+    assert "Permission denied" in error.msg
 
 
 def test_repr():

@@ -2,6 +2,7 @@
 Suite of tests for `keystone init`: the questions, the generated repo and the messages around it.
 """
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -268,6 +269,19 @@ def test_init_refuses_a_file(init_env, init, tmp_path):
     assert init(None).exit_code == 61
 
 
+def test_init_refuses_an_unwritable_path(init_env, init, tmp_path):
+    """
+    Test that a path where nothing can be created stops init before any question: without input, one would abort it.
+    """
+    (tmp_path / "file").write_text("mine")
+    path = tmp_path / "file" / "config"
+
+    result = init(None, path=path)
+
+    assert result.exit_code == 63
+    assert str(path) in result.output
+
+
 def test_init_into_empty_directory(init_env, init, tmp_path):
     """
     Test that an existing empty directory is used.
@@ -502,6 +516,19 @@ def test_manifest_only_refuses_a_file(tmp_path):
 
     assert _manifest_only(str(path)).exit_code == 50
     assert path.read_text() == "mine"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
+def test_manifest_only_without_permission(tmp_path):
+    """
+    Test that a directory the user can't write to is an error of its own, not a keystone bug.
+    """
+    tmp_path.chmod(0o555)
+
+    result = _manifest_only(str(tmp_path))
+
+    assert result.exit_code == 63
+    assert str(tmp_path) in result.output
 
 
 def test_manifest_only_with_host(tmp_path):

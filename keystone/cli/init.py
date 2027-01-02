@@ -14,7 +14,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from keystone.contract import DriversModeEnum, Hostname, SystemConfig, Username, VideoDrivers
-from keystone.exceptions import InvalidConfig, MutuallyExclusiveOpts, NoDiskFound, RepoNotADirectory, RepoPathNotEmpty
+from keystone.exceptions import InvalidConfig, MutuallyExclusiveOpts, NoDiskFound, RepoNotADirectory
 from keystone.loader import CONFIG_FILE, HOSTS_DIR, MANIFEST_FILE, load_host_config
 from keystone.probe import (
     Disk,
@@ -26,7 +26,7 @@ from keystone.probe import (
     list_disks,
     timezone_exists,
 )
-from keystone.scaffold import RepoAnswers, create_repo, hash_password, write_manifest
+from keystone.scaffold import RepoAnswers, check_target, create_repo, hash_password, write_manifest
 
 from ._shared import (
     REPO_DIR_NAME,
@@ -104,17 +104,6 @@ ManifestOnlyOption = Annotated[
     bool, typer.Option("--manifest-only", help="Generate the manifest file (keystone.yml) only.")
 ]
 """Annotated alias used for the `--manifest-only` option."""
-
-
-def _require_free_path(path: Path) -> None:
-    """
-    Refuse a path that exists and is not an empty directory: init never overwrites anything.
-
-    Raises:
-        RepoPathNotEmpty: If `path` is a file or a directory with content.
-    """
-    if path.exists() and (not path.is_dir() or any(path.iterdir())):
-        raise RepoPathNotEmpty(path)
 
 
 def _ask_disk(console: Console) -> str:
@@ -210,6 +199,7 @@ def _manifest_only(path: Path, console: Console) -> None:
     Raises:
         RepoNotADirectory: If `path` doesn't exist or is not a directory.
         ManifestAlreadyExists: If the repo already has a manifest.
+        RepoNotWritten: If the system refuses the write.
     """
     if not path.is_dir():
         raise RepoNotADirectory(path)
@@ -261,7 +251,7 @@ def init(
         _manifest_only(path, console)
         return
 
-    _require_free_path(path)
+    check_target(path)
 
     answers = _ask(host, console)
     create_repo(path, answers)

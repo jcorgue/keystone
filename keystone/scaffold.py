@@ -5,6 +5,7 @@ The templates are the only source of the documented repo format. A new repo is l
 `keystone validate` before it is committed, so a template can't drift from the contract.
 """
 
+import contextlib
 import tempfile
 from dataclasses import asdict, dataclass
 from importlib.resources import files
@@ -18,12 +19,13 @@ from passlib.handlers.sha2_crypt import sha512_crypt
 
 from keystone.__version__ import __version__
 from keystone.contract import CONFIG_SCHEMA_VERSION, DriversModeEnum
-from keystone.exceptions import ManifestAlreadyExists
+from keystone.exceptions import ManifestAlreadyExists, RepoNotWritten, RepoPathNotEmpty
 from keystone.loader import CONFIG_FILE, HOSTS_DIR, MANIFEST_FILE, load_host_config
 from keystone.repo import init_repo
 
 _COMMIT_MESSAGE = f"Initial commit\n\nGenerated automatically by `keystone init` v{__version__}."
 _TEMPLATES = files("keystone.templates")
+_STAGING_PREFIX = ".keystone-init-"
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,7 @@ def write_manifest(path: Path) -> None:
 
     Raises:
         ManifestAlreadyExists: If there is already a manifest, which is left as it is.
+        RepoNotWritten: If the system refuses the write. No half-written manifest is left behind.
     """
     content = _render_manifest()
     manifest_file = path / MANIFEST_FILE
@@ -108,6 +111,13 @@ def write_manifest(path: Path) -> None:
 
     except FileExistsError as e:
         raise ManifestAlreadyExists(manifest_file) from e
+
+    except OSError as e:
+        # If the file is there, this call created it: an existing one raises FileExistsError. Left half-written (e.g. a
+        # full disk), it would make the next try fail with ManifestAlreadyExists
+        with contextlib.suppress(OSError):
+            manifest_file.unlink()
+        raise RepoNotWritten(manifest_file, e.strerror or str(e)) from e
 
 
 def _render_repo(answers: RepoAnswers) -> dict[Path, str]:
@@ -130,28 +140,73 @@ def _render_repo(answers: RepoAnswers) -> dict[Path, str]:
     return content
 
 
+def check_target(path: Path) -> None:
+    """
+    Refuse a path where a config repo can't be created, before asking the user anything.
+
+    Args:
+        path (Path): Where the repo would go. Its parents may not exist yet.
+
+    Raises:
+        RepoPathNotEmpty: If `path` is a file or a directory with content: keystone never overwrites anything.
+        RepoNotWritten: If the system doesn't let the user create anything there.
+    """
+    try:
+        target = path.resolve()
+        if target.exists() and (not target.is_dir() or any(target.iterdir())):
+            raise RepoPathNotEmpty(path)
+
+        # Missing parents are created later, so what counts is the closest directory that exists. Creating something in
+        # it is the only check that says why it can't be done: `os.access` only answers yes or no
+        closest = next(p for p in (target, *target.parents) if p.exists())
+        with tempfile.TemporaryDirectory(dir=closest, prefix=_STAGING_PREFIX):
+            pass
+
+    except OSError as e:
+        raise RepoNotWritten(path, e.strerror or str(e)) from e
+
+
 def create_repo(path: Path, answers: RepoAnswers) -> None:
     """
     Create a config repo at `path`: render it, check it against the contract and commit it.
 
-    Everything happens in a temporary directory next to `path` and is moved there only once complete, so a failure
-    (or Ctrl+C) never leaves a half-written repo behind.
+    Everything happens in a temporary directory and is moved to `path` only once complete, so a failure (or Ctrl+C)
+    before that leaves no repo behind.
 
     Args:
         path (Path): Where to create the repo. It must not exist, or be an empty directory.
         answers (RepoAnswers): The values to fill in.
 
     Raises:
+        RepoPathNotEmpty, RepoNotWritten: See `check_target`. The latter also if a later write fails.
         InvalidConfig: If the rendered repo doesn't validate (schema only): a template out of sync with the contract.
         GitFailed: If git can't create the repo.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Same filesystem as `path`, so the final rename is atomic. Removed on exit, with whatever is left inside
-    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".keystone-init-") as tmp:
-        staging = Path(tmp, "repo")
-        for relative, content in _render_repo(answers).items():
-            (staging / relative).parent.mkdir(parents=True, exist_ok=True)
-            (staging / relative).write_text(content)
-        load_host_config(staging, answers.host, schema_only=True)
-        init_repo(staging, _COMMIT_MESSAGE)
-        staging.rename(path)  # Replaces `path` only if it is an empty directory
+    check_target(path)
+
+    # Resolved because `.parent` only reads the text of the path: the parent of `.` is `.`
+    target = path.resolve()
+    exists = target.exists()
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # On the same filesystem as the target, so nothing is copied when moving. Inside it if it exists: it may be a
+        # mount point, or its parent not writable. Removed on exit, with whatever is left inside
+        staging_parent = target if exists else target.parent
+        with tempfile.TemporaryDirectory(dir=staging_parent, prefix=_STAGING_PREFIX) as tmp:
+            staging = Path(tmp, "repo")
+            for relative, content in _render_repo(answers).items():
+                (staging / relative).parent.mkdir(parents=True, exist_ok=True)
+                (staging / relative).write_text(content)
+            load_host_config(staging, answers.host, schema_only=True)
+            init_repo(staging, _COMMIT_MESSAGE)
+
+            if exists:
+                # Filled, not replaced: the user's shell may be in it (`keystone init .`), and would be left in a
+                # deleted directory
+                for entry in list(staging.iterdir()):
+                    entry.rename(target / entry.name)
+            else:
+                staging.rename(target)
+
+    except OSError as e:
+        raise RepoNotWritten(path, e.strerror or str(e)) from e

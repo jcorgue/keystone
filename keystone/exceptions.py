@@ -532,6 +532,20 @@ class ManifestAlreadyExists(KeystoneException):
         super().__init__(f"'{path}' already exists, and keystone never overwrites it")
 
 
+class RepoNotWritten(KeystoneException):
+    """
+    Raised when `keystone init` can't write a config repo, or its manifest, where it was asked to, e.g. a directory the
+    user has no permission on or a read-only file system. Carries the path and why.
+    """
+
+    exit_code = 63
+
+    def __init__(self, path: Path, reason: str) -> None:
+        self.path = path
+        self.reason = reason
+        super().__init__(f"Could not write '{path}': {reason}")
+
+
 class RefNotFound(KeystoneException):
     """Raised when `--ref` names no branch, tag or commit of the config repo. Carries the ref and the repo."""
 
