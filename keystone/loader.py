@@ -346,7 +346,7 @@ def _read_host_dir(hosts_dir: Path, name: str) -> dict[Path, dict[str, Any]]:
 
 def _read_common(hosts_dir: Path) -> dict[Path, dict[str, Any]]:
     """
-    Read the files of `hosts/common`, as `_read_host_dir` does. None if it doesn't exist or its `config.yml` is empty:
+    Read the files of `hosts/common`, as `_read_host_dir` does. Empty if it doesn't exist or its `config.yml` is empty:
     `common` is optional and needn't be a complete config.
     """
     if not (hosts_dir / COMMON_DIR).is_dir():
