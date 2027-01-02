@@ -1268,7 +1268,7 @@ class RepoManifest(_StrictModel):
         """Validate that `keystone` is a non-empty PEP 440 version specifier, e.g. '>=0.3'."""
         error = PydanticCustomError(
             "invalid_version_specifier",
-            "'{value}' is not a valid version specifier (PEP 440), e.g. '>=0.3' or '>=0.3,<0.5'",
+            "'{value}' is not a valid version specifier (PEP 440), e.g. '>=0.3'",
             {"value": value},
         )
 
